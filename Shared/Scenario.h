@@ -71,6 +71,14 @@ struct disease_profile
 	uint32_t immunity_time = 20160;        // how long before immunity can be lost
 	double immunity_loss_chance = 0.4;     // the chance of losing it then
 
+	// How risky an hour of shared indoor air is, next to standing within the infection radius outdoors. The risk to
+	// each person in a building is this, times the infection chance, times the infectious people there, divided by the
+	// building's capacity: a crowded house is riskier per person than a half-empty hall. The usual value puts a
+	// household of four with one case at roughly a third of the others catching it over the illness, counting those
+	// they pass it on to. Household studies of COVID-19 report something in that range. It is an assumption, and needs
+	// checking against real data.
+	double indoor_multiplier = 0.3;
+
 	bool operator==(const disease_profile&) const = default;
 };
 

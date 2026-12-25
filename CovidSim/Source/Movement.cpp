@@ -539,84 +539,34 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(const std::s
 	return std::make_pair(x, y);
 }
 
+//How likely the agent is to step each way: mostly towards where it is going, with a little wandering so that a crowd
+//does not walk in a single line. Direction 0 is x + 1, 1 is x - 1, 2 is y + 1 and 3 is y - 1.
 Matrix<double> Movement::generate_move_matrix(const std::shared_ptr<Agent>& target_agent)
 {
+	const double WANDER = 0.1; //of the pull towards the target
+
 	Matrix<double> move_matrix(1, 4, 0);
-	int delta_x = target_agent->get_target_location().first - target_agent->get_location().first;
-	int delta_y = target_agent->get_target_location().second - target_agent->get_location().second;
+	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
+	std::pair<unsigned int, unsigned int> target = target_agent->get_target_location();
 
-	bool x_ve = true, y_ve = true;
+	double to_x = (double)target.first - (double)location.first;
+	double to_y = (double)target.second - (double)location.second;
+	double across = std::abs(to_x);
+	double up = std::abs(to_y);
 
-	if (delta_x > 0)
+	if (across + up == 0)
 	{
-		x_ve = false;
-	}
-	if (delta_y > 0)
-	{
-		y_ve = false;
-	}
-
-	delta_x = abs(delta_x);
-	delta_y = abs(delta_y);
-
-	double y_scaler = 0;
-	double x_scaler = 0;
-	bool create_scaler = true;
-
-	if (delta_x == 0)
-	{
-		x_scaler = 0.2;
-		create_scaler = false;
-
-	}
-	if (delta_y == 0)
-	{
-		y_scaler = 0.2;
-		create_scaler = false;
-	}
-
-	if (create_scaler == true)
-	{
-		if (delta_x >= delta_y)
+		//already there, so no direction is any better than another
+		for (int i = 0; i < 4; i++)
 		{
-			x_scaler = ((double)delta_y / (double)delta_x) / 2;
-			y_scaler = 1 - x_scaler;
+			move_matrix(0, i) = 0.25;
 		}
-		else
-		{
-			y_scaler = ((double)delta_x / (double)delta_y) / 2;
-			x_scaler = 1 - y_scaler;
-		}
+		return move_matrix;
 	}
 
-	double x_norm = (double)delta_x / m_grid_size;
-	double y_norm = (double)delta_y / m_grid_size;
-
-	double xopp_norm = 1 - x_norm;
-	double yopp_norm = 1 - y_norm;
-
-	std::vector<double> weights = { x_norm * x_scaler, xopp_norm * x_scaler, y_norm * y_scaler, yopp_norm * y_scaler };
-
-	if (x_ve == true)
-	{
-		move_matrix(0, 0) = weights[0];
-		move_matrix(0, 1) = weights[1];
-	}
-	else
-	{
-		move_matrix(0, 0) = weights[1];
-		move_matrix(0, 1) = weights[0];
-	}
-
-	if (y_ve == true)
-	{
-		move_matrix(0, 2) = weights[2];
-		move_matrix(0, 3) = weights[3];
-	}
-	else
-	{
-		move_matrix(0, 3) = weights[3];
-		move_matrix(0, 2) = weights[2];
-	}
+	move_matrix(0, 0) = to_x > 0 ? across : across * WANDER;
+	move_matrix(0, 1) = to_x < 0 ? across : across * WANDER;
+	move_matrix(0, 2) = to_y > 0 ? up : up * WANDER;
+	move_matrix(0, 3) = to_y < 0 ? up : up * WANDER;
 	return move_matrix;
 }

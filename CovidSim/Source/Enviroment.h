@@ -55,7 +55,7 @@ private:
 	std::map<int, std::string> m_node_map;
 
 	CONSTANTS::DAY_OF_THE_WEEK m_day;
-	int m_time_of_day;
+	int m_time_of_day = 0; //minutes since midnight
 
 	std::unique_ptr<world_clock> m_clk;
 	std::unique_ptr<weather> m_weather;

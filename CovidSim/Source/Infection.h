@@ -6,6 +6,7 @@
 #include "Agent.h"
 #include "Enviroment.h"
 #include "Random.h"
+#include "Places.h"
 #include "Scenario.h"
 
 class Infection
@@ -18,6 +19,7 @@ private:
 	std::vector<std::shared_ptr<Agent>> latent_agents;
 	std::vector<std::shared_ptr<Agent>> recovered_agents;
 
+	const Places* m_places = nullptr;
 	std::vector<Agent*> m_sample;
 
 	std::mutex m_infection_lock;
@@ -27,7 +29,7 @@ private:
 public:
 	enum class infection_type
 	{
-		OUTDOORS = 1
+		OUTDOORS = 1, INDOORS = 2, EVERYWHERE = 3 //added together, so one call can do both
 	};
 public:
 	Infection(std::shared_ptr<Enviroment> world, unsigned int starting_infected);
@@ -35,6 +37,7 @@ public:
 
 	void run_infection(infection_type type);
 	void set_disease(const disease_profile& disease) { m_disease = disease; }
+	void set_places(const Places* places) { m_places = places; } //where indoor spread happens; none by default
 
 	void set_infection_vector(std::vector<std::shared_ptr<Agent>> infected);
 
@@ -47,6 +50,9 @@ public:
 	std::pair<unsigned int, unsigned int> get_infected_numbers();
 private:
 	double get_distance(const int x_1, const int x_2, const int y_1, const int y_2);
+
+	void spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it);
+	void spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it);
 
 	unsigned int update_latent_vector(std::vector<std::shared_ptr<Agent>> infected_vec);
 	void update_infected_vector();

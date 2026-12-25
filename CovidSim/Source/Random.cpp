@@ -42,7 +42,7 @@ unsigned int rng::Random_number(int min, int max, std::vector<int> used)
 	std::uniform_int_distribution<int> dist(min, max - 1);
 
 	int number = dist(generator());
-	while (std::find(used.begin(), used.end(), number) != used.end())
+	for (int tries = 0; tries < 1000 && std::find(used.begin(), used.end(), number) != used.end(); tries++)
 	{
 		number = dist(generator());
 	}

@@ -279,7 +279,16 @@ namespace
 		for (double& share : town.ages.percentage) share = in.real();
 	}
 
-	const std::array<section, 7> SECTIONS = { {
+	void write_air(writer& out, const scenario& town)
+	{
+		out.real(town.disease.indoor_multiplier);
+	}
+	void read_air(reader& in, scenario& town)
+	{
+		town.disease.indoor_multiplier = in.real();
+	}
+
+	const std::array<section, 8> SECTIONS = { {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -287,6 +296,7 @@ namespace
 		{ "STOP", write_stations, read_stations },
 		{ "LINE", write_lines, read_lines },
 		{ "AGES", write_ages, read_ages },
+		{ "AIR ", write_air, read_air },
 	} };
 
 	// The settings that can be read and changed by name.
@@ -343,6 +353,7 @@ namespace
 			SETTING("disease.infectious_sd", disease.infectious_sd),
 			SETTING("disease.immunity_time", disease.immunity_time),
 			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
+			SETTING("disease.indoor_multiplier", disease.indoor_multiplier),
 			{ "ages",
 				[](const scenario& town)
 				{
@@ -433,6 +444,7 @@ std::string check_scenario(const scenario& town)
 	const disease_profile& disease = town.disease;
 	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 squares.";
 	if (!between(disease.infection_chance, 0, 1)) return "The infection chance needs to be between 0 and 1.";
+	if (!between(disease.indoor_multiplier, 0, 1000)) return "The indoor multiplier needs to be between 0 and 1,000.";
 	if (!between(disease.immunity_loss_chance, 0, 1)) return "The chance of losing immunity needs to be between 0 and 1.";
 	if (disease.latent_min > disease.latent_max) return "The shortest latent period is longer than the longest one.";
 	for (uint32_t time : { disease.latent_max, disease.infectious_mean, disease.infectious_sd, disease.immunity_time })

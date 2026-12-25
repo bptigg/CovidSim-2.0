@@ -24,6 +24,8 @@ struct agent_body
 	Agent* agent = nullptr;
 	infection_state health{};
 	task_state task{};
+	int inside = -1;             //which building, or -1 when out in the town
+	uint32_t inside_position = 0; //where in that building's list, so leaving is quick
 };
 
 enum class agent_body::infection_state : unsigned char
@@ -94,6 +96,11 @@ public:
 
 	unsigned int get_recoverd_time();
 	void set_recovered_time(unsigned int time);
+
+	//Looked after by Places; use its enter and leave rather than setting these.
+	int get_inside() const { return m_body->inside; }
+	void set_inside(int building, uint32_t position) { m_body->inside = building; m_body->inside_position = position; }
+	uint32_t get_inside_position() const { return m_body->inside_position; }
 
 	task_state get_task_state() const { return m_body->task; }
 	void set_task_state(task_state state) { m_body->task = state; }

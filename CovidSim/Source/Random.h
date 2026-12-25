@@ -13,7 +13,9 @@ namespace rng
 
 	std::vector<unsigned int> Discrete_distribution(std::vector<double>& weights, unsigned int runs);
 	int Discrete_distribution(std::vector<double> weights);
-	unsigned int Random_number(int min, int max, std::vector<int> used = {}); //max is not included
+	//max is not included. When nearly every number between min and max is in used, this may give one of them back
+	//rather than searching for ever, so callers must not depend on the answer being new.
+	unsigned int Random_number(int min, int max, std::vector<int> used = {});
 	unsigned int Normal_distribution(unsigned int mean, unsigned int standard_dev);
 
 	//Puts the items in a random order.

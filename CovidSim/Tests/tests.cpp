@@ -385,8 +385,8 @@ TEST("the file layout does not change by accident")
 	std::string bytes = read_bytes(path);
 	unsigned int hash = 2166136261u;
 	for (unsigned char byte : bytes) hash = (hash ^ byte) * 16777619u;
-	CHECK_EQUAL(bytes.size(), 344u);
-	CHECK_EQUAL(hash, 4037586158u);
+	CHECK_EQUAL(bytes.size(), 360u);
+	CHECK_EQUAL(hash, 3846333907u);
 	std::filesystem::remove(path);
 }
 

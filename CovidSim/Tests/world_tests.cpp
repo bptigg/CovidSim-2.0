@@ -1,0 +1,230 @@
+#include <map>
+#include <set>
+#include <sstream>
+
+#include "harness.h"
+
+#include "Editor.h"
+#include "EditorCommands.h"
+#include "Places.h"
+#include "Simulation.h"
+
+namespace
+{
+	using B = building_type;
+	using Day = CONSTANTS::DAY_OF_THE_WEEK;
+
+	scenario town_from(const std::vector<std::string>& commands, uint32_t people = 200)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (auto& command : commands)
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) std::cout << "    the test's own town is wrong: " << command << ": " << problem << "\n";
+		}
+		scenario town = editor.town();
+		town.people = people;
+		return town;
+	}
+
+	// Everyone is an adult working at the one workplace, and two to a house.
+	scenario commuter_town(uint32_t people = 20)
+	{
+		scenario town = town_from({ "fill house 0 0 9 0 small", "place work 20 20 staff=1000 capacity=1000" }, people);
+		change_scenario(town, "ages", "0,0,100,0,0");
+		return town;
+	}
+
+	size_t indoors(const Simulation& simulation)
+	{
+		size_t inside = 0;
+		for (size_t i = 0; i < simulation.places.count(); i++) inside += simulation.places.at(i).inside.size();
+		return inside;
+	}
+
+	// Runs to a time of day on the first Monday, and says how many people are inside each kind of building.
+	std::map<B, size_t> at_time(Simulation& simulation, int minute)
+	{
+		while (simulation.minute_of_day() != minute) simulation.step();
+		std::map<B, size_t> counts;
+		for (size_t i = 0; i < simulation.places.count(); i++) counts[simulation.places.at(i).type] += simulation.places.at(i).inside.size();
+		return counts;
+	}
+}
+
+TEST("movement: people walk towards where they are going, whichever way it is")
+{
+	// Four corners, so a direction that is never taken shows up as a journey that never ends.
+	for (auto [to_x, to_y] : { std::pair{ 30u, 30u }, std::pair{ 30u, 2u }, std::pair{ 2u, 30u }, std::pair{ 2u, 2u } })
+	{
+		scenario town = town_from({ "set grid_size 40" });
+		simulation_options options;
+		options.seed = 7;
+		options.town = town;
+		Simulation simulation(options);
+		auto& walker = simulation.agents[0];
+		simulation.world->edit_agent_location({ 16, 16 }, *walker);
+		walker->set_task_state(Agent::task_state::TRANSIT);
+		walker->set_target_location({ to_x, to_y });
+
+		int minutes = 0;
+		while (walker->get_location() != std::make_pair(to_x, to_y) && minutes < 400)
+		{
+			simulation.walk(0);
+			minutes++;
+		}
+		std::cout << "    " << to_x << "," << to_y << " reached after " << minutes << " minutes\n";
+		CHECK(minutes < 400);
+	}
+}
+
+TEST("places: opening hours and weekends decide when people may go in")
+{
+	Places places(town_from({ "place work 1 1 hours=09:00-17:00", "place house 2 2", "place pub 3 3 hours=11:00-23:00" }));
+	CHECK_EQUAL(places.count(), 3u);
+	CHECK(!places.open(0, 8 * 60, Day::MONDAY));
+	CHECK(places.open(0, 12 * 60, Day::MONDAY));
+	CHECK(!places.open(0, 12 * 60, Day::SATURDAY)); // nobody works at the weekend yet
+	CHECK(places.open(1, 3 * 60, Day::SUNDAY));     // home is always open
+	CHECK(places.open(2, 12 * 60, Day::SATURDAY));  // the pub is not a workplace
+	CHECK(!places.open(2, 2 * 60, Day::SATURDAY));
+}
+
+TEST("places: a building is never fuller than its capacity, and nobody is in two at once")
+{
+	Places places(town_from({ "place house 0 0 small", "place house 1 1" })); // room for 2, then 4
+	std::vector<std::shared_ptr<Agent>> people;
+	for (int i = 0; i < 3; i++) people.push_back(std::make_shared<Agent>());
+	CHECK(places.enter(0, *people[0]));
+	CHECK(places.enter(0, *people[1]));
+	CHECK(!places.enter(0, *people[2]));
+	CHECK_EQUAL(places.at(0).inside.size(), 2u);
+
+	CHECK(places.enter(1, *people[0])); // moving house
+	CHECK_EQUAL(places.at(0).inside.size(), 1u);
+	CHECK_EQUAL(places.at(1).inside.size(), 1u);
+	places.leave(*people[0]);
+	CHECK_EQUAL(places.at(1).inside.size(), 0u);
+	places.leave(*people[0]); // leaving twice does no harm
+	CHECK_EQUAL(places.at(1).inside.size(), 0u);
+}
+
+TEST("routine: workers are at work in the day and home at night")
+{
+	scenario town = commuter_town();
+	simulation_options options;
+	options.seed = 1;
+	options.town = town;
+	Simulation simulation(options);
+
+	CHECK_EQUAL(at_time(simulation, 3 * 60)[B::HOUSE], 20u);
+	CHECK_EQUAL(at_time(simulation, 12 * 60)[B::GENERIC_WORK], 20u);
+	CHECK_EQUAL(at_time(simulation, 12 * 60)[B::HOUSE], 0u);
+	CHECK_EQUAL(at_time(simulation, 21 * 60)[B::HOUSE], 20u);
+}
+
+TEST("routine: nobody goes to work at the weekend")
+{
+	simulation_options options;
+	options.seed = 2;
+	options.town = commuter_town();
+	Simulation simulation(options);
+	while (simulation.day() != Day::SATURDAY || simulation.minute_of_day() != 12 * 60) simulation.step();
+	CHECK_EQUAL(indoors(simulation), 20u);
+	for (size_t i = 0; i < simulation.places.count(); i++)
+	{
+		if (simulation.places.at(i).type == B::GENERIC_WORK) CHECK_EQUAL(simulation.places.at(i).inside.size(), 0u);
+	}
+}
+
+TEST("routine: children are at school and their parents at work")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "place primary-school 15 15", "place work 20 20 staff=1000 capacity=1000" }, 100);
+	change_scenario(town, "ages", "0,50,50,0,0"); // half children aged 5 to 17, half adults
+	simulation_options options;
+	options.seed = 3;
+	options.town = town;
+	Simulation simulation(options);
+	std::map<B, size_t> counts = at_time(simulation, 12 * 60);
+	CHECK(counts[B::PRIMARY_SCHOOL] > 10);
+	CHECK(counts[B::GENERIC_WORK] > 10);
+	CHECK_EQUAL(counts[B::PRIMARY_SCHOOL] + counts[B::GENERIC_WORK] + counts[B::HOUSE], 100u);
+}
+
+TEST("routine: everyone is either indoors or out in the town, never both and never lost")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "place primary-school 15 15", "place work 20 20 staff=500 capacity=500",
+		"place pub 25 25 hours=11:00-23:00" }, 150);
+	simulation_options options;
+	options.seed = 4;
+	options.town = town;
+	Simulation simulation(options);
+	for (int minute = 0; minute < 3 * 1440; minute++)
+	{
+		simulation.step();
+		if (minute % 97 != 0) continue;
+		CHECK(indoors(simulation) <= 150u);
+		std::set<Agent*> seen;
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			for (Agent* agent : simulation.places.at(i).inside) CHECK(seen.insert(agent).second);
+		}
+	}
+}
+
+TEST("infection: being indoors together is how a household catches it")
+{
+	// One infectious adult in a house of four, nobody leaving: the others should catch it over the illness.
+	scenario town = town_from({ "place house 0 0" }, 4);
+	change_scenario(town, "ages", "0,0,0,0,100"); // retired, so nobody goes to work
+	size_t caught = 0;
+	const int RUNS = 40;
+	const int DAYS = 12; // short enough that nobody has had time to lose their immunity and be counted as never ill
+	for (unsigned seed = 1; seed <= RUNS; seed++)
+	{
+		simulation_options options;
+		options.seed = seed;
+		options.town = town;
+		Simulation simulation(options);
+		for (int minute = 0; minute < DAYS * 1440; minute++) simulation.step();
+		caught += 4 - simulation.infection->num_sucept() - 1; // everyone but the first case
+	}
+	double each = (double)caught / RUNS / 3;
+	std::cout << "    " << each * 100 << "% of the three others caught it\n";
+	CHECK(each > 0.1);
+	CHECK(each < 0.6); // the multiplier behind this is an assumption, so this is only a sanity check
+}
+
+TEST("infection: people indoors are safe from an infectious person outside the door")
+{
+	scenario town = town_from({ "place house 0 0" }, 2);
+	change_scenario(town, "ages", "0,0,0,0,100");
+	simulation_options options;
+	options.seed = 5;
+	options.town = town;
+	options.town.disease.infection_chance = 1; // certain, if they could meet at all
+	Simulation simulation(options);
+	// put the infectious one outside, right next to the house
+	simulation.places.leave(*simulation.agents[0]);
+	simulation.world->edit_agent_location({ 1, 0 }, *simulation.agents[0]);
+	for (int minute = 0; minute < 500; minute++)
+	{
+		simulation.infection->run_infection(Infection::infection_type::OUTDOORS);
+		simulation.infection->run_infection(Infection::infection_type::INDOORS);
+	}
+	CHECK_EQUAL(simulation.infection->num_latent(), 0u);
+}
+
+TEST("infection: a town with no buildings behaves as it did before")
+{
+	simulation_options options;
+	options.seed = 6;
+	Simulation simulation(options);
+	CHECK_EQUAL(simulation.places.count(), 0u);
+	for (int minute = 0; minute < 21 * 1440; minute++) simulation.step();
+	unsigned int ever = 200 - simulation.infection->num_sucept();
+	std::cout << "    " << ever << " people caught it in 21 days outdoors\n";
+	CHECK(ever > 5); // the outbreak still spreads outdoors
+}

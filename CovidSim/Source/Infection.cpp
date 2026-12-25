@@ -128,38 +128,79 @@ Infection::~Infection()
 {
 }
 
-void Infection::run_infection(Infection::infection_type type)
+void Infection::spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 {
-	std::vector<std::shared_ptr<Agent>> o_infected = {};
 	unsigned int num_infected = infected_agents.size();
-	switch (type)
+	for (unsigned int i = 0; i < num_infected; i++)
 	{
-	case Infection::infection_type::OUTDOORS:
-		for (int i = 0; i < num_infected; i++)
+		//people indoors breathe the air of their building instead, which spread_indoors looks after
+		if (infected_agents[i]->get_infection_state() != Agent::infection_state::INFECTED || infected_agents[i]->get_inside() != NOWHERE)
 		{
-			if (infected_agents[i]->get_infection_state() == Agent::infection_state::INFECTED)
+			continue;
+		}
+		const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
+		for (size_t e = 0; e < sample.size(); e++)
+		{
+			if (rng::Chance(m_disease.infection_chance))
 			{
-				const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
-				for (int e = 0; e < sample.size(); e++)
-				{
-					if (rng::Chance(m_disease.infection_chance))
-					{
-						o_infected.push_back(sample[e]->shared_from_this());
-					}
-				}
+				caught_it.push_back(sample[e]->shared_from_this());
 			}
 		}
-		break;
-	default:
-		break;
 	}
+}
+
+void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
+{
+	if (m_places == nullptr)
+	{
+		return;
+	}
+	for (const Places::building& place : m_places->all())
+	{
+		if (place.inside.size() < 2 || place.capacity == 0)
+		{
+			continue;
+		}
+		unsigned int infectious = 0;
+		for (Agent* agent : place.inside)
+		{
+			infectious += agent->get_infection_state() == Agent::infection_state::INFECTED ? 1 : 0;
+		}
+		if (infectious == 0)
+		{
+			continue;
+		}
+		//everyone in the room shares the same air, so the risk does not depend on who stands where
+		double chance = m_disease.infection_chance * m_disease.indoor_multiplier * infectious / place.capacity;
+		for (Agent* agent : place.inside)
+		{
+			if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE && rng::Chance(chance))
+			{
+				caught_it.push_back(agent->shared_from_this());
+			}
+		}
+	}
+}
+
+void Infection::run_infection(Infection::infection_type type)
+{
+	std::vector<std::shared_ptr<Agent>> caught_it = {};
+	if ((unsigned int)type & (unsigned int)Infection::infection_type::OUTDOORS)
+	{
+		spread_outdoors(caught_it);
+	}
+	if ((unsigned int)type & (unsigned int)Infection::infection_type::INDOORS)
+	{
+		spread_indoors(caught_it);
+	}
+
 	//last stage first, so that nobody moves through two stages in the same count
 	update_recovered_vector();
 	update_infected();
 	update_infected_vector();
 
 	m_infected_previous = m_infected_current;
-	m_infected_current = update_latent_vector(o_infected);
+	m_infected_current = update_latent_vector(caught_it);
 }
 
 const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
@@ -190,7 +231,7 @@ const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
 			}
 			for (agent_body* body = m_world->pass_grid(i, e).first; body != nullptr; body = body->next_on_square)
 			{
-				if (body->health == Agent::infection_state::SUCEPTIBLE)
+				if (body->health == Agent::infection_state::SUCEPTIBLE && body->inside == NOWHERE)
 				{
 					sample.push_back(body->agent);
 				}

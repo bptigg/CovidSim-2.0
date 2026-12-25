@@ -54,6 +54,15 @@ namespace
 	}
 }
 
+TEST("population: a town with only a handful of people still works")
+{
+	scenario town = town_from({ "place house 0 0" });
+	town.people = 4;
+	rng::set_seed(12);
+	population_plan plan = plan_population(town);
+	CHECK_EQUAL(plan.people.size(), 4u);
+}
+
 TEST("population: ages follow the bands in the scenario")
 {
 	scenario town = full_town(20000);

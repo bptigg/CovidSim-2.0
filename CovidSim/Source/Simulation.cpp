@@ -1,5 +1,7 @@
 #include "Simulation.h"
 
+#include <algorithm>
+
 Simulation::Simulation(const simulation_options& options)
 {
 	rng::set_seed(options.seed);
@@ -30,7 +32,8 @@ Simulation::Simulation(const simulation_options& options)
 	m_friendships = std::make_unique<friendship>(agents);
 	for (int i = 0; i < people; i++)
 	{
-		int random_n = rng::Random_number(1, 6);
+		//nobody can have more friends than there are other people in the town
+		int random_n = rng::Random_number(1, std::min(6, people));
 		std::vector<int> used_numbers = { i };
 		for (int e = 0; e < random_n; e++)
 		{
@@ -48,9 +51,18 @@ Simulation::Simulation(const simulation_options& options)
 		std::make_unique<world_clock>(), std::make_unique<weather>(bt, tm, wm));
 	world->initilise_agent_location(agents);
 
+	places = Places(options.town);
+	m_located = population.people;
+	for (size_t i = 0; i < m_located.size(); i++)
+	{
+		if (m_located[i].house != NOWHERE) m_located[i].house = (int)population.houses[m_located[i].house];
+		if (m_located[i].house != NOWHERE) places.enter((size_t)m_located[i].house, *agents[i]);
+	}
+
 	m_movement = std::make_unique<Movement>(size, world);
 	infection = std::make_shared<Infection>(world, 1);
 	infection->set_disease(options.town.disease);
+	infection->set_places(&places);
 
 	agents[0]->set_infection_state(Agent::infection_state::INFECTED);
 	agents[0]->set_recovery_time(rng::Normal_distribution(options.town.disease.infectious_mean, options.town.disease.infectious_sd));
@@ -59,10 +71,57 @@ Simulation::Simulation(const simulation_options& options)
 
 void Simulation::step()
 {
-	for (auto& agent : agents)
+	int minute = minute_of_day();
+	CONSTANTS::DAY_OF_THE_WEEK today = day();
+
+	for (size_t i = 0; i < agents.size(); i++)
 	{
-		m_movement->update_agent(agent);
+		Agent& agent = *agents[i];
+		int wanted = where_to_be(m_located[i], places, minute, today);
+
+		if (wanted == NOWHERE)
+		{
+			//nowhere to be: wander, as people did before there were buildings
+			agent.set_task_state(Agent::task_state::IDLE);
+			m_movement->update_agent(agents[i]);
+			continue;
+		}
+		if (agent.get_inside() == wanted)
+		{
+			continue;
+		}
+		const Places::building& destination = places.at((size_t)wanted);
+		std::pair<unsigned int, unsigned int> door(destination.x, destination.y);
+		if (agent.get_location() == door)
+		{
+			//at the door: go in, or wait outside if it is full
+			places.leave(agent);
+			places.enter((size_t)wanted, agent);
+			continue;
+		}
+
+		//out in the town, heading somewhere
+		places.leave(agent);
+		agent.set_task_state(Agent::task_state::TRANSIT);
+		agent.set_target_location(door);
+		m_movement->update_agent(agents[i]);
 	}
-	infection->run_infection(Infection::infection_type::OUTDOORS);
+
+	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	world->update_world_clock();
+}
+
+void Simulation::walk(size_t person)
+{
+	m_movement->update_agent(agents[person]);
+}
+
+int Simulation::minute_of_day() const
+{
+	return world->time_of_day;
+}
+
+CONSTANTS::DAY_OF_THE_WEEK Simulation::day() const
+{
+	return world->day;
 }
