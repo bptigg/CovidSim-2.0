@@ -45,6 +45,7 @@ public:
 		uint32_t staff_needed = 0;
 		uint32_t shifts = 1;            // how many shifts it takes to cover the hours
 		bool garden = false;            // houses only: somewhere of their own to sit outside
+		bool ordered_shut = false;      // the government has shut it to the public
 		air_space air{};                // how people share air here
 		double shared_air = 0;          // how much of one person's breath each person breathes a minute, worked out once
 		std::vector<Agent*> inside;
@@ -66,6 +67,9 @@ public:
 
 	// Open to the public: inside its hours, and with somebody working if the place needs staff at all.
 	bool serving(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
+
+	// Shuts a place to the public by order, whatever its hours, or lets it open again.
+	void order_shut(size_t which, bool shut) { m_buildings[which].ordered_shut = shut; }
 
 	// When the shift numbered from 0 starts and ends. Office hours are one shift covering the whole day.
 	void shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const;

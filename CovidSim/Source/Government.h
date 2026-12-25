@@ -16,7 +16,7 @@
 struct situation
 {
 	int day = 0;                  // days since the run started
-	uint32_t people = 0;          // in the town
+	uint32_t people = 0;          // in the town when the run started
 	uint32_t cases_this_week = 0; // reported in the last seven days, not all there were
 	uint32_t cases_last_week = 0; // and in the seven days before those
 	uint32_t in_hospital = 0;

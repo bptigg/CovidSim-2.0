@@ -40,9 +40,13 @@ struct government_settings
 
 	// What brings in each level: new cases heard of in the last week, as a share of the people in the town, or the
 	// share of hospital beds in use, whichever is worse. England was near 0.6% a week when it locked down in January
-	// 2021. Assumptions.
+	// 2021. Assumptions. A level that needs 0 of either is in force from the first day and for good.
 	double cases_for_level[LEVELS] = { 0.001, 0.003, 0.006 };
 	double beds_for_level[LEVELS] = { 0.1, 0.25, 0.5 };
+
+	// In a small town a share that size is one or two people, and nobody shuts a town for two. Level 1 needs at least
+	// this many cases in the week whatever the shares say, level 2 twice as many and level 3 three times.
+	uint32_t fewest_cases = 3;
 
 	// How many days running the figures must stay below what a level needs before it is eased, one level at a time.
 	uint32_t eases_after = 14;

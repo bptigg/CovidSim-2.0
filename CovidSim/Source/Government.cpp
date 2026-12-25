@@ -7,7 +7,9 @@ uint32_t RuleGovernment::level_called_for(const situation& today) const
 	uint32_t level = 0;
 	for (uint32_t i = 0; i < government_settings::LEVELS; i++)
 	{
-		if (cases >= m_settings.cases_for_level[i] || beds >= m_settings.beds_for_level[i]) level = i + 1;
+		double needed = m_settings.cases_for_level[i];
+		bool enough_to_matter = needed == 0 || today.cases_this_week >= (double)m_settings.fewest_cases * (i + 1);
+		if ((cases >= needed && enough_to_matter) || beds >= m_settings.beds_for_level[i]) level = i + 1;
 	}
 	return level;
 }

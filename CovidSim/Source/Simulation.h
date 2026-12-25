@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <random>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "Infection.h"
 #include "Movement.h"
 #include "Behaviour.h"
+#include "Governance.h"
 #include "Places.h"
 #include "Transport.h"
 #include "Population.h"
@@ -19,6 +21,9 @@ struct simulation_options
 {
 	unsigned int seed = std::random_device{}();
 	scenario town;
+
+	//Makes the government, in place of the one the scenario asks for: a trained one, say, to set beside the rules.
+	std::function<std::unique_ptr<Government>(const government_settings&)> government;
 };
 
 //The town and everyone in it. One step is one minute.
@@ -32,6 +37,7 @@ public:
 	Places places;
 	Behaviour behaviour;
 	Transport transport;
+	std::unique_ptr<Governance> governance; //nobody, unless the scenario has a government
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;

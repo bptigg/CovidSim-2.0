@@ -1,0 +1,83 @@
+#pragma once
+
+// Carries out what the government orders, whoever the government is. It counts the cases that come to light, asks
+// once a day what is to be done, shuts what is ordered shut, and answers for everyone what they may do. It also hands
+// out the things there are never enough of: protective equipment for the hospital, and vaccine.
+//
+// A town with no government has none of these, and nothing here runs or draws a random number.
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "Agent.h"
+#include "Government.h"
+#include "Places.h"
+#include "Population.h"
+#include "Scenario.h"
+
+class Behaviour;
+
+// Which measure shuts this kind of place, or measure::COUNT if nothing does. Hospitals, supermarkets, stations and open
+// spaces are never shut.
+measure shut_by(building_type type);
+
+// Whether people wear a mask here when masks are ordered. Not at home, at a desk, in a primary school, or where they
+// are eating and drinking.
+bool masks_worn_in(const Places::building& place);
+
+class Governance
+{
+public:
+	Governance(const scenario& town, const Places& places, const population_plan& population, const Behaviour& behaviour,
+		std::unique_ptr<Government> government);
+
+	// Call once a minute, after people have moved and before anyone breathes on anyone.
+	void pass_a_minute(uint32_t minute_count, Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
+
+	const orders& in_force() const { return m_orders; }
+	const situation& what_it_knows() const { return m_today; } // as it was told at the start of the day
+
+	// What Behaviour asks. Shut doors are shut to everyone; the rest is up to whoever does as they are told.
+	bool sent_home(size_t person, const Places::building& daily_place) const; // no work or school for them there today
+	bool may_go_to(size_t person, building_type type, bool been_out_today) const; // on an outing of their own
+	bool may_mix(size_t person) const;                                        // with other households, on purpose
+
+	bool complies(size_t person) const { return m_people[person].complies; }
+	bool vaccinated(size_t person) const { return m_people[person].dosed_on >= 0; }
+	double ppe_in_store() const { return m_ppe_sets; }
+	uint32_t hospital_staff() const { return m_hospital_staff; }
+
+private:
+	struct subject
+	{
+		bool complies = true;
+		bool key_worker = true;
+		bool old_enough_for_a_mask = true;
+		bool counted = false;  // this illness has been heard of, or missed, already
+		bool has_ppe = false;  // a set of equipment, for the shift they are on
+		int dosed_on = -1;     // the day they were vaccinated
+		bool immunised = false; // and it has had time to work
+	};
+
+	government_settings m_settings;
+	std::unique_ptr<Government> m_government;
+	orders m_orders;
+	situation m_today;
+	std::vector<subject> m_people;
+	std::vector<uint32_t> m_reports; // how many cases are reported on each day of the run
+
+	bool m_something_worn = false; // by anyone, last minute
+	double m_ppe_sets = 0;         // in store, for the whole town
+	uint32_t m_hospital_staff = 0;
+	int m_ppe_ordered_on = -1;
+
+	std::vector<uint32_t> m_queue; // those still to be vaccinated, first in line first
+	double m_doses = 0;
+	uint32_t m_doses_given = 0;
+
+	void start_the_day(int day, Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
+	void take_stock(int day, const Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
+	void vaccinate(int day, const std::vector<std::shared_ptr<Agent>>& agents);
+	void dress(const Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
+};

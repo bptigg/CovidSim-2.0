@@ -79,6 +79,13 @@ Simulation::Simulation(const simulation_options& options)
 		agents[i]->set_spreads_as(age < 10 ? 0.5 : age < 20 ? 0.85 : 1.0);
 	}
 
+	std::unique_ptr<Government> government = options.government ? options.government(options.town.government) : make_government(options.town.government);
+	if (government != nullptr)
+	{
+		governance = std::make_unique<Governance>(options.town, places, population, behaviour, std::move(government));
+		behaviour.set_governance(governance.get());
+	}
+
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
 
@@ -147,6 +154,7 @@ void Simulation::step()
 		behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 	}
 
+	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	world->update_world_clock();
 	m_minute_count++;

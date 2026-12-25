@@ -363,6 +363,7 @@ namespace
 		out.number((uint8_t)government_settings::LEVELS);
 		for (double cases : government.cases_for_level) out.real(cases);
 		for (double beds : government.beds_for_level) out.real(beds);
+		out.number(government.fewest_cases);
 		out.number(government.eases_after);
 		out.number((uint8_t)government_settings::MEASURES);
 		for (uint32_t level : government.measure_at) out.number((uint8_t)level);
@@ -390,6 +391,7 @@ namespace
 		if (in.number<uint8_t>() != government_settings::LEVELS) throw std::runtime_error("it uses lockdown levels this version does not know");
 		for (double& cases : government.cases_for_level) cases = in.real();
 		for (double& beds : government.beds_for_level) beds = in.real();
+		government.fewest_cases = in.number<uint32_t>();
 		government.eases_after = in.number<uint32_t>();
 		//measures are only ever added at the end, so a file from before the newest ones says nothing of them
 		size_t measures = in.number<uint8_t>();
@@ -566,6 +568,7 @@ namespace
 				} },
 			LIST_SETTING("government.cases_for_level", government.cases_for_level),
 			LIST_SETTING("government.beds_for_level", government.beds_for_level),
+			SETTING("government.fewest_cases", government.fewest_cases),
 			SETTING("government.eases_after", government.eases_after),
 			SETTING("government.masks_at", government.measure_at[(size_t)measure::MASKS]),
 			SETTING("government.ppe_at", government.measure_at[(size_t)measure::HOSPITAL_PPE]),

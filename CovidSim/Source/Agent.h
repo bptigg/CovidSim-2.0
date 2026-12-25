@@ -26,6 +26,9 @@ struct agent_body
 	float gives_off = 1.0f;   // how much this person puts into the air, drawn when they catch it
 	float takes_in = 1.0f;    // how readily they catch it, which depends on their age
 	float spreads_as = 1.0f;  // and how much of it they pass on, which depends on their age too
+	float lets_out = 1.0f;    // how much of that gets past what they are wearing over their face
+	float lets_in = 1.0f;     // and how much of what they would breathe in does; a vaccine lowers this too
+	float falls_ill = 1.0f;   // how likely they are to be badly ill, next to someone with no vaccine
 	bool keeping_apart = false; // feels ill, and is staying out of the way of the people they live with
 	task_state task{};
 	bool needs_care = false;      //this illness is bad enough to need a hospital bed
@@ -143,9 +146,19 @@ public:
 		m_body->x = location.first;
 		m_body->y = location.second;
 	}
-	double gives_off() const { return m_body->gives_off; }
+	double gives_off() const { return (double)m_body->gives_off * m_body->lets_out; }
 	void set_gives_off(double amount) { m_body->gives_off = (float)amount; }
-	double takes_in() const { return m_body->takes_in; }
+	double takes_in() const { return (double)m_body->takes_in * m_body->lets_in; }
+	//What a mask, equipment or a vaccine leaves of the two above. All are 1 where there is no government to ask for any.
+	double lets_out() const { return m_body->lets_out; }
+	double lets_in() const { return m_body->lets_in; }
+	double falls_ill() const { return m_body->falls_ill; }
+	void set_protection(double out, double in, double ill)
+	{
+		m_body->lets_out = (float)out;
+		m_body->lets_in = (float)in;
+		m_body->falls_ill = (float)ill;
+	}
 	double spreads_as() const { return m_body->spreads_as; }
 	bool keeping_apart() const { return m_body->keeping_apart; }
 	void set_keeping_apart(bool apart) { m_body->keeping_apart = apart; }
