@@ -7,7 +7,7 @@ namespace
 {
 	const char* const BUILDING_NAMES[] = { "house", "work", "hospital", "nursery", "primary-school", "secondary-school", "college",
 		"university", "place-of-worship", "park", "cafe", "restaurant", "cinema", "theatre", "shop", "supermarket", "shopping-centre",
-		"pub", "nightclub", "arena", "walking" };
+		"pub", "nightclub", "arena", "walking", "playground", "sports-ground", "nature-reserve" };
 	const char* const SIZE_NAMES[] = { "small", "medium", "large" };
 	const char* const TRANSPORT_NAMES[] = { "bus", "light-rail", "rapid-transit", "train" };
 	static_assert(std::size(BUILDING_NAMES) == (size_t)building_type::COUNT);
@@ -53,6 +53,7 @@ namespace
 		building.staff = details.staff.value_or(usual_staff(type, building.capacity));
 		building.opens = details.opens.value_or(0);
 		building.closes = details.closes.value_or(0);
+		building.garden = type == building_type::HOUSE && details.garden.value_or(false);
 		return building;
 	}
 
@@ -69,7 +70,8 @@ bool find_type(const std::string& name, transport_type& type) { return find_name
 
 uint32_t usual_capacity(building_type type, building_size size)
 {
-	const uint32_t MEDIUM[] = { 4, 50, 500, 50, 300, 1000, 2000, 10000, 200, 2000, 20, 40, 200, 300, 50, 500, 500, 60, 400, 1500, 0 };
+	const uint32_t MEDIUM[] = { 4, 50, 500, 50, 300, 1000, 2000, 10000, 200, 2000, 20, 40, 200, 300, 50, 500, 500, 60, 400, 1500, 0,
+		50, 300, 5000 };
 	static_assert(std::size(MEDIUM) == (size_t)building_type::COUNT);
 	uint32_t capacity = MEDIUM[(size_t)type];
 	if (size == building_size::SMALL) return capacity / 2;
@@ -79,7 +81,8 @@ uint32_t usual_capacity(building_type type, building_size size)
 
 uint32_t usual_staff(building_type type, uint32_t capacity)
 {
-	if (type == building_type::HOUSE || type == building_type::PARK || type == building_type::WALKING) return 0;
+	// nobody has to work in a house or an open space, so an open space stays open when the workers stay at home
+	if (type == building_type::HOUSE || type == building_type::WALKING || open_to_the_sky(type)) return 0;
 	if (type == building_type::GENERIC_WORK) return capacity; // everyone there works there
 	return (capacity + 9) / 10;
 }

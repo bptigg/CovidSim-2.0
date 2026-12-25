@@ -64,6 +64,7 @@ Places::Places(const scenario& town)
 		to.opens = from.opens;
 		to.closes = from.closes;
 		to.staff_needed = from.staff;
+		to.garden = from.garden;
 		m_buildings.push_back(to);
 	}
 	for (const scenario_station& from : town.stations)

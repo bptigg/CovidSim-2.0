@@ -237,8 +237,10 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		{
 			continue;
 		}
-		//everyone in the room shares the same air, so the risk does not depend on who stands where
-		double chance = m_disease.infection_chance * m_disease.indoor_multiplier * infectious / place.capacity;
+		//everyone in the place breathes the same air, so the risk does not depend on who stands where. In the open
+		//air it disperses, which is why a crowded park is so much safer than a crowded room.
+		double air = open_to_the_sky(place.type) ? m_disease.outdoor_multiplier : m_disease.indoor_multiplier;
+		double chance = m_disease.infection_chance * air * infectious / place.capacity;
 		for (Agent* agent : place.inside)
 		{
 			if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE && rng::Chance(chance))

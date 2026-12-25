@@ -5,7 +5,8 @@ set days 60
 set people 600
 
 fill house 1 1 8 6
-fill house 24 26 33 33
+# the newer estate, where every house has a garden
+fill house 24 26 33 33 garden
 fill house 2 26 9 33 small
 fill work 26 4 31 8
 
@@ -19,6 +20,9 @@ place cafe 14 20 hours=08:00-17:00
 place pub 16 20 hours=11:00-23:00
 place restaurant 18 20 hours=17:00-23:00
 fill park 11 24 15 27
+place playground 13 23
+place sports-ground 20 24
+place nature-reserve 37 33 large
 
 station 5 9 bus
 station 17 14 bus,train

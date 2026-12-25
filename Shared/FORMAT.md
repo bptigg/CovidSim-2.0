@@ -1,4 +1,4 @@
-# The .cvsn scenario format, version 2
+# The .cvsn scenario format, version 3
 
 A binary file holding a town, its people and a disease. `Scenario.cpp` reads and writes it for both the editor and the
 simulation. Version 1 was the text format of the first CovidSim, which this version recognises but cannot open.
@@ -11,7 +11,7 @@ lowest byte first. `text` is a `u16` length in bytes, then that many bytes of UT
 | Offset | Type | Contents |
 | --- | --- | --- |
 | 0 | 4 bytes | `CVSN` |
-| 4 | u16 | Format version, 2 |
+| 4 | u16 | Format version, 3 |
 | 6 | u16 | Spare, 0 |
 | 8 | u32 | Number of bytes after the header |
 | 12 | u32 | CRC-32 of the whole file, counting these four bytes as zeros |
@@ -29,8 +29,15 @@ it does not know, and uses the default values for any section that is missing.
 | `BLDG` | u32 count, then for each building: u8 type, u8 size, u32 x, u32 y, u32 staff, u32 capacity, u16 opens, u16 closes |
 | `STOP` | u32 count, then for each station: u8 number of transport types, that many u8 types, u32 x, u32 y, u32 staff, u32 capacity |
 | `LINE` | u32 count, then for each line: text name, u8 transport type, u8 red, u8 green, u8 blue, u8 loop, u32 number of stops, that many u32 positions in the station list |
+| `AGES` | u8 number of age bands, then that many reals: the share of people in each |
+| `AIR ` | real indoor multiplier, real outdoor multiplier (the second was added in version 3; older files have only the first) |
+| `BHVR` | u8 behaviour model |
+| `HLTH` | u8 number of age bands, then that many reals for the chance of needing a hospital bed, that many for the chance of dying, then real death multiplier without a bed, real how much less a patient in a bed spreads it, real how far through the illness someone is admitted |
+| `GRDN` | u32 number of buildings, then one bit for each, least significant bit first, saying whether that house has a garden |
 
-Times are in minutes. The numbers for each building, size and transport type are listed in `Scenario.h`.
+Times are in minutes. The numbers for each building, size and transport type are listed in `Scenario.h`. Places that are
+open to the sky (parks, playgrounds, sports grounds and nature reserves) use the outdoor multiplier rather than the
+indoor one, and need nobody to work in them, so they stay open when everything else shuts.
 
 ## Changing the format
 
