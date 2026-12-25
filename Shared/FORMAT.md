@@ -31,6 +31,7 @@ it does not know, and uses the default values for any section that is missing.
 | `LINE` | u32 count, then for each line: text name, u8 transport type, u8 red, u8 green, u8 blue, u8 loop, u32 number of stops, that many u32 positions in the station list |
 | `AGES` | u8 number of age bands, then that many reals: the share of people in each |
 | `AIR ` | real indoor multiplier, real outdoor multiplier (the second was added in version 3; older files have only the first) |
+| `CARS` | real share of households with a car, real share of those with a second, real share of grown-ups who can drive, u32 seats, real speed in kilometres an hour, u32 furthest walk, real chance of a lift from the household, real chance of a lift from a friend, u32 most minutes a driver goes out of their way. Left out when every setting has its usual value, and a file without it is a town without cars |
 | `BHVR` | u8 behaviour model |
 | `HLTH` | u8 number of age bands, then that many reals for the chance of needing a hospital bed, that many for the chance of dying, then real death multiplier without a bed, real how much less a patient in a bed spreads it, real how far through the illness someone is admitted |
 | `GRDN` | u32 number of buildings, then one bit for each, least significant bit first, saying whether that house has a garden |

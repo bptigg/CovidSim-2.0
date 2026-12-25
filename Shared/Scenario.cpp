@@ -1,6 +1,5 @@
 #include "Scenario.h"
 
-#include <array>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -321,6 +320,33 @@ namespace
 		if (in.left() >= sizeof(double)) town.disease.outdoor_multiplier = in.real(); // older files say only the indoor figure
 	}
 
+	// A town that says nothing about cars has no such section, so its file is the same as it was before there were any.
+	void write_cars(writer& out, const scenario& town)
+	{
+		if (town.cars == car_settings()) return;
+		out.real(town.cars.owned);
+		out.real(town.cars.second_car);
+		out.real(town.cars.drivers);
+		out.number(town.cars.seats);
+		out.real(town.cars.speed);
+		out.number(town.cars.furthest_walk);
+		out.real(town.cars.family_lifts);
+		out.real(town.cars.friend_lifts);
+		out.number(town.cars.out_of_their_way);
+	}
+	void read_cars(reader& in, scenario& town)
+	{
+		town.cars.owned = in.real();
+		town.cars.second_car = in.real();
+		town.cars.drivers = in.real();
+		town.cars.seats = in.number<uint32_t>();
+		town.cars.speed = in.real();
+		town.cars.furthest_walk = in.number<uint32_t>();
+		town.cars.family_lifts = in.real();
+		town.cars.friend_lifts = in.real();
+		town.cars.out_of_their_way = in.number<uint32_t>();
+	}
+
 	void write_behaviour(writer& out, const scenario& town)
 	{
 		out.number((uint8_t)town.behaviour);
@@ -353,7 +379,7 @@ namespace
 		if (in.left() >= sizeof(double)) town.disease.outside_the_home = in.real();
 	}
 
-	const std::array<section, 12> SECTIONS = { {
+	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -362,11 +388,12 @@ namespace
 		{ "LINE", write_lines, read_lines },
 		{ "AGES", write_ages, read_ages },
 		{ "AIR ", write_air, read_air },
+		{ "CARS", write_cars, read_cars },
 		{ "BHVR", write_behaviour, read_behaviour },
 		{ "HLTH", write_health, read_health },
 		{ "GRDN", write_gardens, read_gardens },
 		{ "GRID", write_grid, read_grid },
-	} };
+	};
 
 	// The settings that can be read and changed by name.
 	struct setting
@@ -457,6 +484,15 @@ namespace
 			SETTING("disease.isolation_spread", disease.isolation_spread),
 			SETTING("disease.outside_the_home", disease.outside_the_home),
 			SETTING("disease.admitted_after", disease.admitted_after),
+			SETTING("cars.owned", cars.owned),
+			SETTING("cars.second_car", cars.second_car),
+			SETTING("cars.drivers", cars.drivers),
+			SETTING("cars.seats", cars.seats),
+			SETTING("cars.speed", cars.speed),
+			SETTING("cars.furthest_walk", cars.furthest_walk),
+			SETTING("cars.family_lifts", cars.family_lifts),
+			SETTING("cars.friend_lifts", cars.friend_lifts),
+			SETTING("cars.out_of_their_way", cars.out_of_their_way),
 			{ "behaviour",
 				[](const scenario& town) { return std::string(town.behaviour == behaviour_model::TIMETABLE ? "timetable" : "rules"); },
 				[](scenario& town, const std::string& text)
@@ -578,6 +614,15 @@ std::string check_scenario(const scenario& town)
 		if (time > MAX_MINUTES) return "One of the disease's times is longer than 100 years.";
 	}
 
+	for (double share : { town.cars.owned, town.cars.second_car, town.cars.drivers, town.cars.family_lifts, town.cars.friend_lifts })
+	{
+		if (!between(share, 0, 1)) return "Each share or chance to do with cars needs to be between 0 and 1.";
+	}
+	if (!between(town.cars.seats, 1, 9)) return "A car needs between 1 and 9 seats.";
+	if (!between(town.cars.speed, 1, 200)) return "Cars need to go at between 1 and 200 kilometres an hour.";
+	if (!between(town.cars.furthest_walk, 0, MINUTES_IN_DAY)) return "The furthest walk needs to be a day or less.";
+	if (!between(town.cars.out_of_their_way, 0, MINUTES_IN_DAY)) return "The time spent on a lift needs to be a day or less.";
+
 	for (auto* text : { &town.name, &disease.name, &town.population_pyramid, &town.population_race_dist, &town.adult_medical_data, &town.child_medical_data })
 	{
 		std::string problem = check_name(*text);
@@ -629,6 +674,7 @@ std::string save_scenario(const scenario& town, const std::string& filepath)
 	{
 		writer contents;
 		section.write(contents, town);
+		if (contents.bytes.empty()) continue; // nothing to say, and whoever reads the file will use the usual values
 		body.section(section.tag, contents);
 	}
 	writer file;

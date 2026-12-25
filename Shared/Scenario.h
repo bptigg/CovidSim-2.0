@@ -154,6 +154,26 @@ struct disease_profile
 // Ready-made diseases, by short name: "covid" and "flu". Returns false if the name is not known.
 bool find_disease(const std::string& name, disease_profile& disease);
 
+// Who has a car and what they do with it. A car keeps the people in it apart from everyone in the street, and it spreads
+// the disease only when somebody is given a lift. Every figure here is an assumption: those for owning and driving are
+// meant to be about right for England, written from memory of the National Travel Survey rather than looked up in it, and
+// the rest are guesses. All need checking against data.
+// A town has no cars until it is given some, as it has no buses until it is given a line.
+struct car_settings
+{
+	double owned = 0;               // the share of households with a car; about 0.78 in England
+	double second_car = 0.4;        // of those, the share with another one as well
+	double drivers = 0.75;          // the share of grown-ups who can drive
+	uint32_t seats = 5;             // with the driver's
+	double speed = 25;              // kilometres an hour through a town, with its corners and its traffic lights
+	uint32_t furthest_walk = 12;    // minutes; people walk anywhere nearer than this, and leave the car where it is
+	double family_lifts = 0.5;      // the chance that someone at home with nothing on runs one of the household about
+	double friend_lifts = 0.2;      // the chance that a friend who could give someone a lift does
+	uint32_t out_of_their_way = 20; // minutes; the most anyone will add to a journey, or spend on an errand, for a lift
+
+	bool operator==(const car_settings&) const = default;
+};
+
 struct scenario
 {
 	std::string name = "Default town";
@@ -166,6 +186,7 @@ struct scenario
 
 	disease_profile disease;
 	age_bands ages;
+	car_settings cars;
 	behaviour_model behaviour = behaviour_model::RULES;
 
 	// Names of the data files chosen in the editor
