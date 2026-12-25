@@ -99,6 +99,53 @@ meant to leave they may put it off, up to three times. The long tail this produc
 carry much of the risk of going out at all, and shortening opening hours cuts that tail in a way that a fixed visit
 length cannot show.
 
+## Government
+
+A town has no government unless its scenario gives it one (`set government rules`), and without one nothing below
+happens and not one random number is drawn. With one, every figure is an assumption that has been fitted to nothing;
+they are listed with their reasons in `Shared/GovernmentSettings.h`, and each is a setting that starts `government.`
+
+**Who decides** is kept apart from **what follows**. A `Government` is told once a day how things stand and answers with
+what is ordered; `Governance` carries it out, whoever ordered it. What it is told is only what a real one would know:
+the cases reported in the last two weeks, which are 40% of those there were, three days late, along with the beds in
+use, the deaths, the equipment in store and the share of people vaccinated. A trained network can take the place of the
+rules by answering the same question, and `Tools/governments` runs any number of them on the same town and seeds.
+
+**The rules** have three levels. Each comes in the day the reported cases of the last week reach a share of the town
+(0.1%, 0.3% and 0.6%) or the hospital fills so far (10%, 25% and 50% of beds), and is eased one level at a time once the
+figures have been below what it needs for a fortnight. A small town also needs at least three, six and nine cases, as
+otherwise a level would turn on one person's test.
+
+| Level | What comes in with it |
+| --- | --- |
+| 1 | Masks in shops, on transport and in other indoor places where people are not eating or at a desk; equipment for hospital staff |
+| 2 | Pubs, clubs, cafes, restaurants, cinemas, theatres and arenas shut; no visits to other households and no clubs |
+| 3 | Shops and places of worship shut, but not supermarkets; schools shut; offices for key workers only (30%); everyone else to stay at home but for one trip a day, for food or to walk in the open |
+
+A place that is shut is shut to everyone, and its pupils and staff stay at home. The rest is up to people. The share who
+do as they are told (80%) are the most careful and conscientious ones, not a random draw, and the same order decides who
+accepts a vaccine (85%).
+
+**A mask** stops half of what its wearer gives off and three tenths of what they would breathe in. People under eleven
+do without.
+
+**Hospital equipment** stops four fifths of both. It is not something hospitals simply have: it is worn only while the
+government says so, by staff on the ward, one set for each shift. There are five sets in store for each of the staff,
+about a week's worth, and seven days after it is first declared half a set a day for each of them starts to arrive, which
+is less than the 0.7 or so they get through. When the store is empty the staff who come on shift go without. Before it is
+declared, and in a town with no government, the hospital is as dangerous as it ever was.
+
+**A vaccine** exists from day 300, longer than most runs, so a scenario that wants one sets `government.vaccine_ready`.
+There are doses for 0.5% of people a day, hospital staff first and then from the oldest down to twelve. Two weeks after
+their dose a person is 60% less likely to catch the disease each time they meet it, and if they do is 80% less likely to
+need a bed or die.
+
+Left out: people tiring of the rules, a vaccine wearing off or needing a second dose, tracing contacts, ordering the ill
+to isolate (the careful do so already), schools staying open for key workers' children, help for those who lose their
+work, and any difference in how seriously people take the disease as it spreads.
+
+MEASURED_HERE
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
