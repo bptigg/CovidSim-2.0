@@ -42,3 +42,4 @@ bin/
 
 #Other Files
 *.pdb
+build/

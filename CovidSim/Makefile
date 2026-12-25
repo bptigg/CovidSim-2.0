@@ -1,0 +1,71 @@
+# Plain GNU make build, for anyone who does not want CMake or Visual Studio.
+#
+#   make              build the simulation and its tests
+#   make test         build and run the tests
+#   make run          build and run; pass options with ARGS="--seed 1 --days 21"
+#   make DEBUG=1      build with debug information and memory checks
+#   make clean        remove everything this file built
+
+CXX      ?= g++
+CXXFLAGS ?= -Wall
+CPPFLAGS += -ISource -MMD -MP
+ALL_CXXFLAGS = -std=c++20 -pthread $(OPTIMISE) $(CXXFLAGS)
+
+ifeq ($(DEBUG),1)
+BUILD    := build/debug
+OPTIMISE := -O1 -g -fsanitize=address,undefined
+else
+BUILD    := build/release
+OPTIMISE := -O3 -DNDEBUG
+endif
+
+PROGRAM := $(BUILD)/CovidSim
+TESTS   := $(BUILD)/covidsim_tests
+
+# Two source folders have spaces in their names, which make splits into separate words.
+# Keeping only the words that end in .cpp, without their folders, puts the names back together.
+names = $(patsubst %.cpp,%,$(notdir $(filter %.cpp,$(1))))
+
+MAIN_OBJ  := $(BUILD)/source/CovidSim.o
+CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$(call names,$(wildcard Source/*.cpp))))) \
+             $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
+             $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp))))
+TEST_OBJ  := $(BUILD)/tests/tests.o
+
+.PHONY: all test run clean
+
+all: $(PROGRAM) $(TESTS)
+
+test: all
+	./$(TESTS)
+
+run: $(PROGRAM)
+	./$(PROGRAM) $(ARGS)
+
+clean:
+	rm -rf build/debug build/release
+
+$(PROGRAM): $(MAIN_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(TESTS): $(TEST_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(BUILD)/source/%.o: Source/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
+
+$(BUILD)/buildings/%.o: Source/Building\ types/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
+
+$(BUILD)/transport/%.o: Source/Public\ transport\ buildings/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
+
+# The tests run the real program, so they need to know where it is.
+$(TEST_OBJ): Tests/tests.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' $(ALL_CXXFLAGS) -c "$<" -o $@
+
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJ:.o=.d)

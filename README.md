@@ -19,4 +19,13 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
+Or with plain GNU make, on Linux or WSL:
+
+```
+cd CovidSim
+make
+make test
+make run ARGS="--seed 1 --days 21"
+```
+
 The program takes `--seed` and `--days`. The same seed gives the same run, for example `CovidSim --seed 1 --days 21`.
