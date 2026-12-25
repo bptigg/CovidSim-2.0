@@ -39,6 +39,17 @@ For each susceptible person, each minute:
 The chance of catching it is then `1 - exp(-dose)`, drawn once per person per minute, so a long exposure saturates
 rather than running past certainty.
 
+## Cars and lifts
+
+Work in progress (stage 8). A town has no cars unless its scenario gives it some. A household with a car keeps it
+outside the house; whoever takes it keeps it until it is home again. People with a long way to go ask for a lift from
+their household or a friend.
+
+A car is a place of its own, three cubic metres of shut-up air, so a minute in it is about ten times as catching as a
+minute with the same people in their living room. It is not scaled by `disease.outside_the_home`, as nobody in a car is
+a contact the model leaves out. Someone driving alone can neither catch nor pass the disease until they arrive. All the
+car figures are assumptions.
+
 ## Outdoors
 
 Out in the town the air is unbounded: there is no room to fill, so only the second term exists. The one thing that
