@@ -5,6 +5,7 @@
 #include "Scenario.h"
 #include "Simulation.h"
 
+#include <filesystem>
 #include <sstream>
 
 // Places that are open to the sky: parks, playgrounds, playing fields, nature reserves and people's own gardens.
@@ -88,11 +89,13 @@ TEST("open air: a house can be given a garden")
 TEST("open air: a saved town remembers which houses have gardens")
 {
 	scenario town = town_from({ "place house 0 0 garden", "place house 1 0", "place house 2 0 garden" }, 10);
-	std::string problem = save_scenario(town, "gardens.cvsn");
+	std::string path = harness::temp_file("covidsim_gardens.cvsn");
+	std::string problem = save_scenario(town, path);
 	CHECK_EQUAL(problem, std::string());
 	scenario read;
-	problem = load_scenario(read, "gardens.cvsn");
+	problem = load_scenario(read, path);
 	CHECK_EQUAL(problem, std::string());
+	std::filesystem::remove(path);
 	CHECK_EQUAL(read.buildings.size(), 3u);
 	if (read.buildings.size() != 3) return; // nothing to look at, and the checks above say why
 	CHECK(read.buildings[0].garden);
@@ -107,9 +110,11 @@ TEST("open air: how catching the open air is can be set and saved")
 	CHECK(change_scenario(town, "disease.outdoor_multiplier", "0.2").empty());
 	CHECK(town.disease.outdoor_multiplier == 0.2);
 
-	CHECK_EQUAL(save_scenario(town, "openair.cvsn"), std::string());
+	std::string path = harness::temp_file("covidsim_openair.cvsn");
+	CHECK_EQUAL(save_scenario(town, path), std::string());
 	scenario read;
-	CHECK_EQUAL(load_scenario(read, "openair.cvsn"), std::string());
+	CHECK_EQUAL(load_scenario(read, path), std::string());
+	std::filesystem::remove(path);
 	CHECK(read.disease.outdoor_multiplier == 0.2);
 }
 
