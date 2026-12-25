@@ -2,6 +2,7 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Government.h"
 #include "Scenario.h"
 
 #include <sstream>
@@ -45,6 +46,7 @@ TEST("governance: every setting survives being saved and opened")
 		{ "government.stay_at_home_at", "0" },
 		{ "government.compliance", "0.71" },
 		{ "government.testing_finds", "0.72" },
+		{ "government.reports_take", "8" },
 		{ "government.key_workers", "0.73" },
 		{ "government.mask_protects_others", "0.74" },
 		{ "government.mask_protects_wearer", "0.75" },
@@ -90,8 +92,8 @@ TEST("governance: the government's part of a file does not change by accident")
 	CHECK(with.find("GOVT") != std::string::npos);
 	unsigned int hash = 2166136261u;
 	for (size_t i = with.find("GOVT"); i < with.size(); i++) hash = (hash ^ (unsigned char)with[i]) * 16777619u;
-	CHECK_EQUAL(with.size() - without.size(), 179u);
-	CHECK_EQUAL(hash, 2037289535u);
+	CHECK_EQUAL(with.size() - without.size(), 183u);
+	CHECK_EQUAL(hash, 3734578396u);
 	std::filesystem::remove(path);
 }
 
@@ -139,4 +141,96 @@ TEST("governance: settings that make no sense are refused")
 		if (run_command(editor, nonsense, out).empty()) CHECK_EQUAL(nonsense, "refused");
 	}
 	CHECK(editor.town().government == government_settings());
+}
+
+namespace
+{
+	// A thousand people and a hundred beds, so that the figures are easy to follow.
+	situation quiet_town()
+	{
+		situation today;
+		today.people = 1000;
+		today.hospital_beds = 100;
+		return today;
+	}
+
+	government_settings plain_rules()
+	{
+		government_settings settings;
+		settings.model = government_model::RULES;
+		settings.cases_for_level[0] = 0.01; // ten cases a week, then twenty, then forty
+		settings.cases_for_level[1] = 0.02;
+		settings.cases_for_level[2] = 0.04;
+		settings.eases_after = 5;
+		return settings;
+	}
+}
+
+TEST("governance: the rules raise the level as soon as the cases or the hospitals call for it")
+{
+	for (auto [cases, patients, expected] : { std::tuple{ 0u, 0u, 0u }, { 9u, 9u, 0u }, { 10u, 0u, 1u }, { 20u, 0u, 2u },
+		{ 400u, 0u, 3u }, { 0u, 10u, 1u }, { 0u, 25u, 2u }, { 0u, 50u, 3u }, { 10u, 50u, 3u } })
+	{
+		RuleGovernment government(plain_rules());
+		situation today = quiet_town();
+		today.cases_this_week = cases;
+		today.in_hospital = patients;
+		CHECK_EQUAL(government.decide(today).level, expected);
+	}
+}
+
+TEST("governance: the rules ease a level at a time, and only after the figures have stayed down")
+{
+	RuleGovernment government(plain_rules());
+	situation today = quiet_town();
+	today.cases_this_week = 40;
+	CHECK_EQUAL(government.decide(today).level, 3u);
+
+	today.cases_this_week = 5;
+	for (int day = 0; day < 4; day++) CHECK_EQUAL(government.decide(today).level, 3u);
+	today.cases_this_week = 40; // back up for one day, so the wait begins again
+	CHECK_EQUAL(government.decide(today).level, 3u);
+	today.cases_this_week = 5;
+	for (int day = 0; day < 4; day++) CHECK_EQUAL(government.decide(today).level, 3u);
+	CHECK_EQUAL(government.decide(today).level, 2u);
+	for (int day = 0; day < 4; day++) CHECK_EQUAL(government.decide(today).level, 2u);
+	CHECK_EQUAL(government.decide(today).level, 1u);
+	for (int day = 0; day < 4; day++) CHECK_EQUAL(government.decide(today).level, 1u);
+	CHECK_EQUAL(government.decide(today).level, 0u);
+	for (int day = 0; day < 9; day++) CHECK_EQUAL(government.decide(today).level, 0u);
+}
+
+TEST("governance: each measure comes in at its level and stays for every stricter one")
+{
+	government_settings settings = plain_rules();
+	settings.measure_at[(size_t)measure::SHUT_SCHOOLS] = 2;
+	settings.measure_at[(size_t)measure::MASKS] = 1;
+	settings.measure_at[(size_t)measure::STAY_AT_HOME] = 0; // never
+	for (auto [cases, masks, schools] : { std::tuple{ 0u, false, false }, { 10u, true, false }, { 20u, true, true }, { 40u, true, true } })
+	{
+		RuleGovernment government(settings);
+		situation today = quiet_town();
+		today.cases_this_week = cases;
+		orders now = government.decide(today);
+		CHECK_EQUAL(now.has(measure::MASKS), masks);
+		CHECK_EQUAL(now.has(measure::SHUT_SCHOOLS), schools);
+		CHECK_EQUAL(now.has(measure::STAY_AT_HOME), false);
+	}
+}
+
+TEST("governance: the rules vaccinate whatever the level, once there is a vaccine")
+{
+	RuleGovernment government(plain_rules());
+	situation today = quiet_town();
+	CHECK(!government.decide(today).vaccinate);
+	today.vaccine_ready = true;
+	CHECK(government.decide(today).vaccinate);
+}
+
+TEST("governance: the settings say which government a town gets")
+{
+	government_settings settings;
+	CHECK(make_government(settings) == nullptr);
+	settings.model = government_model::RULES;
+	CHECK(dynamic_cast<RuleGovernment*>(make_government(settings).get()) != nullptr);
 }

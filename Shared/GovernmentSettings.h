@@ -52,6 +52,7 @@ struct government_settings
 
 	double compliance = 0.8;     // share of people who do as they are told about masks, mixing and staying at home
 	double testing_finds = 0.4;  // share of cases the government hears of
+	uint32_t reports_take = 3;   // days from falling ill to being counted
 	double key_workers = 0.3;    // share of office workers who have to go in whatever the orders
 
 	// How much of what someone breathes out a mask stops, and how much of what they would breathe in. The ordinary

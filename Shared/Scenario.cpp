@@ -368,6 +368,7 @@ namespace
 		for (uint32_t level : government.measure_at) out.number((uint8_t)level);
 		out.real(government.compliance);
 		out.real(government.testing_finds);
+		out.number(government.reports_take);
 		out.real(government.key_workers);
 		out.real(government.mask_protects_others);
 		out.real(government.mask_protects_wearer);
@@ -396,6 +397,7 @@ namespace
 		for (size_t i = 0; i < government_settings::MEASURES; i++) government.measure_at[i] = i < measures ? in.number<uint8_t>() : 0;
 		government.compliance = in.real();
 		government.testing_finds = in.real();
+		government.reports_take = in.number<uint32_t>();
 		government.key_workers = in.real();
 		government.mask_protects_others = in.real();
 		government.mask_protects_wearer = in.real();
@@ -575,6 +577,7 @@ namespace
 			SETTING("government.stay_at_home_at", government.measure_at[(size_t)measure::STAY_AT_HOME]),
 			SETTING("government.compliance", government.compliance),
 			SETTING("government.testing_finds", government.testing_finds),
+			SETTING("government.reports_take", government.reports_take),
 			SETTING("government.key_workers", government.key_workers),
 			SETTING("government.mask_protects_others", government.mask_protects_others),
 			SETTING("government.mask_protects_wearer", government.mask_protects_wearer),

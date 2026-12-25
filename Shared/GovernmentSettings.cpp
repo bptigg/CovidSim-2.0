@@ -27,7 +27,7 @@ std::string check_government(const government_settings& settings)
 	{
 		return "The protective equipment for each member of staff needs to be between 0 and 100,000 sets.";
 	}
-	for (uint32_t days : { settings.eases_after, settings.ppe_arrives_after, settings.vaccine_ready, settings.vaccine_takes })
+	for (uint32_t days : { settings.eases_after, settings.reports_take, settings.ppe_arrives_after, settings.vaccine_ready, settings.vaccine_takes })
 	{
 		if (days > A_CENTURY) return "One of the government's times is longer than 100 years.";
 	}
