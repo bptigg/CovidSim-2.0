@@ -89,6 +89,11 @@ they mix. Clubs meet weekly at a place that suits them, and how dangerous each i
 loudly people behave there rather than from any figure of its own: a choir in a hall is the most dangerous gathering
 in the town, a running club in the park is close to harmless.
 
+**Friends ask friends along** (work in progress, stage 8). Someone going somewhere sociable may ask a few people they
+know, for within the hour or a better time in the next few days. Each answers for themselves, so illness, tiredness,
+work and distance all count. Those who accept set off early enough to walk there, may still think better of it, and go
+home when they have had enough.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that
