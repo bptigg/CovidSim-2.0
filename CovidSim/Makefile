@@ -1,6 +1,6 @@
 # Plain GNU make build, for anyone who does not want CMake or Visual Studio.
 #
-#   make              build the simulation and its tests
+#   make              build the simulation, the cvsn scenario tool and the tests
 #   make test         build and run the tests
 #   make run          build and run; pass options with ARGS="--seed 1 --days 21"
 #   make benchmark    time the simulation at several town sizes
@@ -9,7 +9,7 @@
 
 CXX      ?= g++
 CXXFLAGS ?= -Wall
-CPPFLAGS += -ISource -MMD -MP
+CPPFLAGS += -ISource -I../Shared -MMD -MP
 ALL_CXXFLAGS = -std=c++20 -pthread $(OPTIMISE) $(CXXFLAGS)
 
 ifeq ($(DEBUG),1)
@@ -23,6 +23,7 @@ endif
 PROGRAM := $(BUILD)/CovidSim
 TESTS   := $(BUILD)/covidsim_tests
 BENCH   := $(BUILD)/covidsim_benchmark
+TOOL    := $(BUILD)/cvsn
 
 # Two source folders have spaces in their names, which make splits into separate words.
 # Keeping only the words that end in .cpp, without their folders, puts the names back together.
@@ -31,13 +32,15 @@ names = $(patsubst %.cpp,%,$(notdir $(filter %.cpp,$(1))))
 MAIN_OBJ  := $(BUILD)/source/CovidSim.o
 CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$(call names,$(wildcard Source/*.cpp))))) \
              $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
-             $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp))))
+             $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp)))) \
+             $(patsubst ../Shared/%.cpp,$(BUILD)/shared/%.o,$(wildcard ../Shared/*.cpp))
 TEST_OBJ  := $(BUILD)/tests/tests.o
 BENCH_OBJ := $(BUILD)/tests/benchmark.o
+TOOL_OBJ  := $(BUILD)/tools/cvsn.o
 
 .PHONY: all test run benchmark clean
 
-all: $(PROGRAM) $(TESTS)
+all: $(PROGRAM) $(TOOL) $(TESTS)
 
 test: all
 	./$(TESTS)
@@ -56,6 +59,13 @@ $(PROGRAM): $(MAIN_OBJ) $(CORE_OBJS)
 
 $(TESTS): $(TEST_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(TOOL): $(TOOL_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(TOOL_OBJ): Tools/cvsn.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 $(BENCH): $(BENCH_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
@@ -76,9 +86,13 @@ $(BUILD)/transport/%.o: Source/Public\ transport\ buildings/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
+$(BUILD)/shared/%.o: ../Shared/%.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
+
 # The tests run the real program, so they need to know where it is.
 $(TEST_OBJ): Tests/tests.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJ:.o=.d) $(BENCH_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJ:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d)

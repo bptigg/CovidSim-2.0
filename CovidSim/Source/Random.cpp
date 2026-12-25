@@ -51,6 +51,10 @@ unsigned int rng::Random_number(int min, int max, std::vector<int> used)
 
 unsigned int rng::Normal_distribution(unsigned int mean, unsigned int standard_dev)
 {
+	if (standard_dev == 0)
+	{
+		return mean;
+	}
 	std::normal_distribution<double> dist(mean, standard_dev);
 	return (unsigned int)std::max(0.0, dist(generator()));
 }

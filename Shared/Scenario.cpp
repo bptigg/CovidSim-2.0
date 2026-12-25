@@ -1,0 +1,511 @@
+#include "Scenario.h"
+
+#include <array>
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <stdexcept>
+
+namespace
+{
+	const std::string MAGIC = "CVSN";
+	const uint16_t FORMAT_VERSION = 2; // version 1 is the text format of the first CovidSim
+	const size_t HEADER_SIZE = 16;     // magic, version, two spare bytes, length of the rest, checksum
+	const size_t CHECKSUM_AT = 12;
+
+	const uint32_t MAX_PEOPLE = 10'000'000;
+	const uint32_t MAX_GRID = 10'000;
+	const uint32_t MAX_DAYS = 36'500;
+	const uint32_t MAX_MINUTES = 100 * 365 * 1440;
+	const uint32_t MINUTES_IN_DAY = 1440;
+
+	// CRC-32, as used by zip and png. Finds any single damaged byte, and nearly all other damage.
+	uint32_t checksum(const std::string& bytes)
+	{
+		uint32_t crc = 0xFFFFFFFFu;
+		for (size_t i = 0; i < bytes.size(); i++)
+		{
+			// the checksum cannot cover itself, so count it as zeros
+			bool own_place = i >= CHECKSUM_AT && i < CHECKSUM_AT + 4;
+			crc ^= own_place ? 0 : (uint8_t)bytes[i];
+			for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+		}
+		return ~crc;
+	}
+
+	// Numbers are always written lowest byte first, so files can be shared between any two computers.
+	class writer
+	{
+	public:
+		std::string bytes;
+
+		template<typename T> void number(T value)
+		{
+			for (size_t i = 0; i < sizeof(T); i++) bytes += (char)(uint8_t)((uint64_t)value >> (8 * i));
+		}
+		void real(double value) { number(std::bit_cast<uint64_t>(value)); }
+		void text(const std::string& value)
+		{
+			number((uint16_t)value.size());
+			bytes += value;
+		}
+		void section(const std::string& tag, const writer& contents)
+		{
+			bytes += tag;
+			number((uint32_t)contents.bytes.size());
+			bytes += contents.bytes;
+		}
+	};
+
+	// Throws rather than read past the end, whatever the file says.
+	class reader
+	{
+		const std::string& m_bytes;
+		size_t m_at;
+		size_t m_end;
+	public:
+		reader(const std::string& bytes, size_t begin, size_t end) : m_bytes(bytes), m_at(begin), m_end(end) {}
+
+		size_t left() const { return m_end - m_at; }
+		size_t skip(size_t size)
+		{
+			if (size > left()) throw std::runtime_error("it ends too early");
+			m_at += size;
+			return m_at - size;
+		}
+		template<typename T> T number()
+		{
+			size_t from = skip(sizeof(T));
+			uint64_t value = 0;
+			for (size_t i = 0; i < sizeof(T); i++) value |= (uint64_t)(uint8_t)m_bytes[from + i] << (8 * i);
+			return (T)value;
+		}
+		double real() { return std::bit_cast<double>(number<uint64_t>()); }
+		std::string text()
+		{
+			size_t size = number<uint16_t>();
+			return m_bytes.substr(skip(size), size);
+		}
+		std::string tag() { return m_bytes.substr(skip(4), 4); }
+		reader part(size_t size)
+		{
+			size_t from = skip(size);
+			return reader(m_bytes, from, from + size);
+		}
+		template<typename T> T type()
+		{
+			uint8_t value = number<uint8_t>();
+			if (value >= (uint8_t)T::COUNT) throw std::runtime_error("it uses a type this version does not know");
+			return (T)value;
+		}
+	};
+
+	void write_info(writer& out, const scenario& town)
+	{
+		out.text(town.name);
+		out.number(town.people);
+		out.number(town.days);
+		out.number(town.grid_size);
+	}
+	void read_info(reader& in, scenario& town)
+	{
+		town.name = in.text();
+		town.people = in.number<uint32_t>();
+		town.days = in.number<uint32_t>();
+		town.grid_size = in.number<uint32_t>();
+	}
+
+	void write_disease(writer& out, const scenario& town)
+	{
+		const disease_profile& disease = town.disease;
+		out.text(disease.name);
+		out.real(disease.infection_radius);
+		out.real(disease.infection_chance);
+		out.number(disease.latent_min);
+		out.number(disease.latent_max);
+		out.number(disease.infectious_mean);
+		out.number(disease.infectious_sd);
+		out.number(disease.immunity_time);
+		out.real(disease.immunity_loss_chance);
+	}
+	void read_disease(reader& in, scenario& town)
+	{
+		disease_profile& disease = town.disease;
+		disease.name = in.text();
+		disease.infection_radius = in.real();
+		disease.infection_chance = in.real();
+		disease.latent_min = in.number<uint32_t>();
+		disease.latent_max = in.number<uint32_t>();
+		disease.infectious_mean = in.number<uint32_t>();
+		disease.infectious_sd = in.number<uint32_t>();
+		disease.immunity_time = in.number<uint32_t>();
+		disease.immunity_loss_chance = in.real();
+	}
+
+	void write_data(writer& out, const scenario& town)
+	{
+		out.text(town.population_pyramid);
+		out.text(town.population_race_dist);
+		out.text(town.adult_medical_data);
+		out.text(town.child_medical_data);
+	}
+	void read_data(reader& in, scenario& town)
+	{
+		town.population_pyramid = in.text();
+		town.population_race_dist = in.text();
+		town.adult_medical_data = in.text();
+		town.child_medical_data = in.text();
+	}
+
+	void write_buildings(writer& out, const scenario& town)
+	{
+		out.number((uint32_t)town.buildings.size());
+		for (auto& building : town.buildings)
+		{
+			out.number((uint8_t)building.type);
+			out.number((uint8_t)building.size);
+			out.number(building.x);
+			out.number(building.y);
+			out.number(building.staff);
+			out.number(building.capacity);
+			out.number((uint16_t)building.opens);
+			out.number((uint16_t)building.closes);
+		}
+	}
+	void read_buildings(reader& in, scenario& town)
+	{
+		// lists grow as they are read, so a false count cannot ask for more memory than the file could fill
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_building building;
+			building.type = in.type<building_type>();
+			building.size = in.type<building_size>();
+			building.x = in.number<uint32_t>();
+			building.y = in.number<uint32_t>();
+			building.staff = in.number<uint32_t>();
+			building.capacity = in.number<uint32_t>();
+			building.opens = in.number<uint16_t>();
+			building.closes = in.number<uint16_t>();
+			town.buildings.push_back(building);
+		}
+	}
+
+	void write_stations(writer& out, const scenario& town)
+	{
+		out.number((uint32_t)town.stations.size());
+		for (auto& station : town.stations)
+		{
+			out.number((uint8_t)station.types.size());
+			for (auto type : station.types) out.number((uint8_t)type);
+			out.number(station.x);
+			out.number(station.y);
+			out.number(station.staff);
+			out.number(station.capacity);
+		}
+	}
+	void read_stations(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_station station;
+			for (int types = in.number<uint8_t>(); types > 0; types--) station.types.push_back(in.type<transport_type>());
+			station.x = in.number<uint32_t>();
+			station.y = in.number<uint32_t>();
+			station.staff = in.number<uint32_t>();
+			station.capacity = in.number<uint32_t>();
+			town.stations.push_back(station);
+		}
+	}
+
+	void write_lines(writer& out, const scenario& town)
+	{
+		out.number((uint32_t)town.lines.size());
+		for (auto& line : town.lines)
+		{
+			out.text(line.name);
+			out.number((uint8_t)line.type);
+			out.number(line.red);
+			out.number(line.green);
+			out.number(line.blue);
+			out.number((uint8_t)line.loop);
+			out.number((uint32_t)line.stops.size());
+			for (auto stop : line.stops) out.number(stop);
+		}
+	}
+	void read_lines(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_line line;
+			line.name = in.text();
+			line.type = in.type<transport_type>();
+			line.red = in.number<uint8_t>();
+			line.green = in.number<uint8_t>();
+			line.blue = in.number<uint8_t>();
+			line.loop = in.number<uint8_t>() != 0;
+			for (uint32_t stops = in.number<uint32_t>(); stops > 0; stops--) line.stops.push_back(in.number<uint32_t>());
+			town.lines.push_back(line);
+		}
+	}
+
+	struct section
+	{
+		std::string tag;
+		void (*write)(writer&, const scenario&);
+		void (*read)(reader&, scenario&);
+	};
+	const std::array<section, 6> SECTIONS = { {
+		{ "INFO", write_info, read_info },
+		{ "DISE", write_disease, read_disease },
+		{ "DATA", write_data, read_data },
+		{ "BLDG", write_buildings, read_buildings },
+		{ "STOP", write_stations, read_stations },
+		{ "LINE", write_lines, read_lines },
+	} };
+
+	// The settings that can be read and changed by name.
+	struct setting
+	{
+		std::string name;
+		std::function<std::string(const scenario&)> get;
+		std::function<bool(scenario&, const std::string&)> set;
+	};
+
+	template<typename T> bool parse(const std::string& text, T& value)
+	{
+		T parsed{};
+		auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+		if (error != std::errc() || end != text.data() + text.size()) return false;
+		value = parsed;
+		return true;
+	}
+	std::string show(const std::string& value) { return value; }
+	std::string show(uint32_t value) { return std::to_string(value); }
+	std::string show(double value)
+	{
+		char buffer[400];
+		auto result = std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::fixed);
+		return std::string(buffer, result.ptr);
+	}
+	bool assign(std::string& value, const std::string& text) { value = text; return true; }
+	bool assign(uint32_t& value, const std::string& text) { return parse(text, value); }
+	bool assign(double& value, const std::string& text) { return parse(text, value); }
+
+	// find returns the setting's place in a scenario, for example [](auto& town) -> auto& { return town.people; }
+	template<typename Find> setting make(const std::string& name, Find find)
+	{
+		return { name,
+			[find](const scenario& town) { return show(find(town)); },
+			[find](scenario& town, const std::string& text) { return assign(find(town), text); } };
+	}
+#define SETTING(name, member) make(name, [](auto& town) -> auto& { return town.member; })
+
+	const std::vector<setting>& settings()
+	{
+		static const std::vector<setting> all = {
+			SETTING("name", name),
+			SETTING("people", people),
+			SETTING("days", days),
+			SETTING("grid_size", grid_size),
+			SETTING("disease.name", disease.name),
+			SETTING("disease.infection_radius", disease.infection_radius),
+			SETTING("disease.infection_chance", disease.infection_chance),
+			SETTING("disease.latent_min", disease.latent_min),
+			SETTING("disease.latent_max", disease.latent_max),
+			SETTING("disease.infectious_mean", disease.infectious_mean),
+			SETTING("disease.infectious_sd", disease.infectious_sd),
+			SETTING("disease.immunity_time", disease.immunity_time),
+			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
+			SETTING("data.population_pyramid", population_pyramid),
+			SETTING("data.population_race_dist", population_race_dist),
+			SETTING("data.adult_medical", adult_medical_data),
+			SETTING("data.child_medical", child_medical_data),
+		};
+		return all;
+	}
+}
+
+bool find_disease(const std::string& name, disease_profile& disease)
+{
+	if (name == "covid")
+	{
+		disease = disease_profile();
+		return true;
+	}
+	if (name == "flu")
+	{
+		// Assumed values for seasonal flu, not yet checked against data: latent for 1 to 2 days, infectious for about
+		// 5 days, and an R0 of about 1.3 in a town as crowded as the default one.
+		disease = disease_profile();
+		disease.name = "Seasonal flu";
+		disease.infection_chance = 0.00016;
+		disease.latent_min = 1440;
+		disease.latent_max = 2880;
+		disease.infectious_mean = 7200;
+		disease.infectious_sd = 1440;
+		disease.immunity_time = 365 * 1440;
+		return true;
+	}
+	return false;
+}
+
+std::string check_scenario(const scenario& town)
+{
+	auto between = [](double value, double low, double high) { return value >= low && value <= high; }; // false for NaN
+	auto on_grid = [&town](uint32_t x, uint32_t y) { return x < town.grid_size && y < town.grid_size; };
+
+	if (!between(town.people, MIN_PEOPLE, MAX_PEOPLE)) return "The town needs between 10 and 10 million people.";
+	if (!between(town.days, 1, MAX_DAYS)) return "The run needs to last between 1 day and 100 years.";
+	if (!between(town.grid_size, 2, MAX_GRID)) return "The grid needs to be between 2 and 10,000 squares wide.";
+
+	const disease_profile& disease = town.disease;
+	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 squares.";
+	if (!between(disease.infection_chance, 0, 1)) return "The infection chance needs to be between 0 and 1.";
+	if (!between(disease.immunity_loss_chance, 0, 1)) return "The chance of losing immunity needs to be between 0 and 1.";
+	if (disease.latent_min > disease.latent_max) return "The shortest latent period is longer than the longest one.";
+	for (uint32_t time : { disease.latent_max, disease.infectious_mean, disease.infectious_sd, disease.immunity_time })
+	{
+		if (time > MAX_MINUTES) return "One of the disease's times is longer than 100 years.";
+	}
+
+	for (auto* text : { &town.name, &disease.name, &town.population_pyramid, &town.population_race_dist, &town.adult_medical_data, &town.child_medical_data })
+	{
+		if (text->size() > 1000) return "One of the names is longer than 1,000 characters.";
+	}
+
+	for (auto& building : town.buildings)
+	{
+		if (building.type >= building_type::COUNT || building.size >= building_size::COUNT) return "A building has an unknown type or size.";
+		if (!on_grid(building.x, building.y)) return "A building is outside the town.";
+		if (building.opens > MINUTES_IN_DAY || building.closes > MINUTES_IN_DAY) return "A building opens or closes after the end of the day.";
+	}
+	for (auto& station : town.stations)
+	{
+		if (!on_grid(station.x, station.y)) return "A station is outside the town.";
+		if (station.types.empty() || station.types.size() > (size_t)transport_type::COUNT) return "A station needs between one and four types of transport.";
+		for (auto type : station.types) if (type >= transport_type::COUNT) return "A station has an unknown type of transport.";
+	}
+	for (auto& line : town.lines)
+	{
+		if (line.name.size() > 1000) return "One of the names is longer than 1,000 characters.";
+		if (line.type >= transport_type::COUNT) return "A line has an unknown type of transport.";
+		for (auto stop : line.stops)
+		{
+			if (stop >= town.stations.size()) return "The line " + line.name + " stops at a station that does not exist.";
+			bool served = false;
+			for (auto type : town.stations[stop].types) if (type == line.type) served = true;
+			if (!served) return "The line " + line.name + " stops at a station without its type of transport.";
+		}
+	}
+	return "";
+}
+
+std::string save_scenario(const scenario& town, const std::string& filepath)
+{
+	std::string problem = check_scenario(town);
+	if (!problem.empty()) return problem;
+
+	writer body;
+	for (auto& section : SECTIONS)
+	{
+		writer contents;
+		section.write(contents, town);
+		body.section(section.tag, contents);
+	}
+	writer file;
+	file.bytes = MAGIC;
+	file.number(FORMAT_VERSION);
+	file.number((uint16_t)0);
+	file.number((uint32_t)body.bytes.size());
+	file.number((uint32_t)0);
+	file.bytes += body.bytes;
+	writer sum;
+	sum.number(checksum(file.bytes));
+	file.bytes.replace(CHECKSUM_AT, 4, sum.bytes);
+
+	// Write a new file and then swap it in, so that a failed save never spoils the old one.
+	std::string temporary = filepath + ".saving";
+	std::error_code error;
+	{
+		std::ofstream out(temporary, std::ios::binary);
+		out.write(file.bytes.data(), (std::streamsize)file.bytes.size());
+		out.close();
+		if (!out)
+		{
+			std::filesystem::remove(temporary, error);
+			return "The file " + filepath + " could not be written.";
+		}
+	}
+	std::filesystem::rename(temporary, filepath, error);
+	if (error)
+	{
+		std::string reason = error.message();
+		std::filesystem::remove(temporary, error);
+		return "The file " + filepath + " could not be replaced: " + reason + ".";
+	}
+	return "";
+}
+
+std::string load_scenario(scenario& town, const std::string& filepath)
+{
+	std::ifstream in(filepath, std::ios::binary);
+	if (!in) return "The file " + filepath + " could not be opened.";
+	std::string bytes{ std::istreambuf_iterator<char>(in), {} };
+
+	if (bytes.rfind("Tile_Size", 0) == 0) return "This scenario was made by the older version of CovidSim, which this one cannot open.";
+	if (bytes.size() < HEADER_SIZE || bytes.compare(0, MAGIC.size(), MAGIC) != 0) return "This is not a CovidSim scenario.";
+
+	try
+	{
+		reader header(bytes, MAGIC.size(), HEADER_SIZE);
+		uint16_t version = header.number<uint16_t>();
+		header.skip(2);
+		uint32_t length = header.number<uint32_t>();
+		uint32_t expected = header.number<uint32_t>();
+		if (length != bytes.size() - HEADER_SIZE || expected != checksum(bytes)) return "This scenario is damaged or incomplete.";
+		if (version > FORMAT_VERSION) return "This scenario was made by a newer version of CovidSim. Update CovidSim to open it.";
+
+		scenario loaded;
+		reader body(bytes, HEADER_SIZE, bytes.size());
+		while (body.left() > 0)
+		{
+			std::string tag = body.tag();
+			reader contents = body.part(body.number<uint32_t>());
+			// sections this version does not know are left out, so that small additions do not break older programs
+			for (auto& section : SECTIONS) if (section.tag == tag) section.read(contents, loaded);
+		}
+		std::string problem = check_scenario(loaded);
+		if (!problem.empty()) return problem;
+		town = loaded;
+		return "";
+	}
+	catch (const std::runtime_error& problem)
+	{
+		return std::string("This scenario cannot be read: ") + problem.what() + ".";
+	}
+}
+
+std::string describe_scenario(const scenario& town)
+{
+	std::string text;
+	for (auto& setting : settings()) text += setting.name + " = " + setting.get(town) + "\n";
+	return text;
+}
+
+std::string change_scenario(scenario& town, const std::string& name, const std::string& value)
+{
+	if (name == "disease")
+	{
+		return find_disease(value, town.disease) ? "" : "There is no ready-made disease called " + value + ". Try covid or flu.";
+	}
+	for (auto& setting : settings())
+	{
+		if (setting.name != name) continue;
+		return setting.set(town, value) ? "" : value + " is not a number that " + name + " can use.";
+	}
+	return "There is no setting called " + name + ".";
+}

@@ -10,8 +10,8 @@ unsigned int town_size(unsigned int people)
 Simulation::Simulation(const simulation_options& options)
 {
 	rng::set_seed(options.seed);
-	int people = options.people;
-	int size = town_size(options.people);
+	int people = options.town.people;
+	int size = options.town.grid_size;
 
 	for (int i = 0; i < people; i++)
 	{
@@ -44,10 +44,10 @@ Simulation::Simulation(const simulation_options& options)
 
 	m_movement = std::make_unique<Movement>(size, world);
 	infection = std::make_shared<Infection>(world, 1);
-	infection->set_radius(2);
+	infection->set_disease(options.town.disease);
 
 	agents[0]->set_infection_state(Agent::infection_state::INFECTED);
-	agents[0]->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
+	agents[0]->set_recovery_time(rng::Normal_distribution(options.town.disease.infectious_mean, options.town.disease.infectious_sd));
 	infection->set_infection_vector(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
 

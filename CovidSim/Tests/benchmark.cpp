@@ -20,7 +20,8 @@ int main(int argc, char* argv[])
 	{
 		simulation_options options;
 		options.seed = 1;
-		options.people = people;
+		options.town.people = people;
+		options.town.grid_size = town_size(people);
 		auto start = clock::now();
 		Simulation simulation(options);
 		// 10% infectious throughout, so that infection is timed under load.

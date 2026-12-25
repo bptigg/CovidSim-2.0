@@ -6,12 +6,12 @@
 #include "Agent.h"
 #include "Enviroment.h"
 #include "Random.h"
+#include "Scenario.h"
 
 class Infection
 {
 private:
-	unsigned int m_infection_radius = 0;
-	double m_infection_probability = CONSTANTS::INFECTION_PROBABILTY;
+	disease_profile m_disease;
 	std::shared_ptr<Enviroment> m_world = NULL;
 
 	std::vector<std::shared_ptr<Agent>> infected_agents;
@@ -34,8 +34,7 @@ public:
 	~Infection();
 
 	void run_infection(infection_type type);
-	void set_radius(unsigned int radius);
-	void set_infection_probability(double probability); //chance per count for each person in range
+	void set_disease(const disease_profile& disease) { m_disease = disease; }
 
 	void set_infection_vector(std::vector<std::shared_ptr<Agent>> infected);
 

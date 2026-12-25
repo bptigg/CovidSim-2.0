@@ -30,4 +30,19 @@ make run ARGS="--seed 1 --days 21"
 
 The program takes `--seed`, `--days` and `--people`. The same seed gives the same run with the same build, for example `CovidSim --seed 1 --days 21 --people 200`. Different compilers can turn the same seed into different runs.
 
+## Scenarios
+
+A scenario is a binary `.cvsn` file holding the town, the people and the disease. [Shared/FORMAT.md](Shared/FORMAT.md) describes it. The `cvsn` tool, built alongside the simulation, makes and changes them:
+
+```
+cvsn new flu.cvsn people=5000 days=60 disease=flu
+cvsn show flu.cvsn
+cvsn set flu.cvsn disease.infection_chance=0.0002
+CovidSim --scenario flu.cvsn --seed 1
+```
+
+The simulation does not use a scenario's buildings or transport yet, and the editor cannot save or open scenarios yet.
+
+## Speed and checks
+
 `make benchmark` times the simulation at several town sizes. GitHub builds and tests every change to the simulation on Linux and Windows.

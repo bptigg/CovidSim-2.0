@@ -15,6 +15,7 @@
 #include "Infection.h"
 #include "Movement.h"
 #include "Random.h"
+#include "Scenario.h"
 #include "Simulation.h"
 #include "clock.h"
 
@@ -48,6 +49,9 @@ namespace
 	using Agents = std::vector<std::shared_ptr<Agent>>;
 	using State = Agent::infection_state;
 
+	// The default disease, but anyone in range always catches it.
+	disease_profile certain() { disease_profile disease; disease.infection_chance = 1; return disease; }
+
 	// A small still world: nobody moves unless a test moves them.
 	struct World
 	{
@@ -70,7 +74,6 @@ namespace
 			enviroment->initilise_agent_location(agents);
 
 			infection = std::make_shared<Infection>(enviroment, infected);
-			infection->set_radius(2);
 			Agents first;
 			for (unsigned int i = 0; i < infected; i++)
 			{
@@ -91,7 +94,7 @@ namespace
 TEST("someone next to an infected person catches it")
 {
 	World world({ {5, 5}, {6, 5} }, 1);
-	world.infection->set_infection_probability(1);
+	world.infection->set_disease(certain());
 	world.step(1);
 	CHECK(world.agents[1]->get_infection_state() == State::LATENT);
 }
@@ -99,7 +102,7 @@ TEST("someone next to an infected person catches it")
 TEST("someone outside the infection radius does not catch it")
 {
 	World world({ {5, 5}, {7, 7} }, 1);
-	world.infection->set_infection_probability(1);
+	world.infection->set_disease(certain());
 	world.step(300);
 	CHECK(world.agents[1]->get_infection_state() == State::SUCEPTIBLE);
 }
@@ -108,7 +111,7 @@ TEST("someone exposed to several infected people is counted once")
 {
 	std::vector<std::pair<int, int>> crowd(41, { 5, 5 });
 	World world(crowd, 40);
-	world.infection->set_infection_probability(1);
+	world.infection->set_disease(certain());
 	world.step(2);
 	CHECK_EQUAL(world.infection->num_latent(), 1u);
 	CHECK_EQUAL(world.infection->num_sucept(), 0u);
@@ -117,7 +120,7 @@ TEST("someone exposed to several infected people is counted once")
 TEST("the infectious period does not have the latent period taken off it")
 {
 	World world({ {5, 5}, {5, 5} }, 1);
-	world.infection->set_infection_probability(1);
+	world.infection->set_disease(certain());
 	while (world.agents[1]->get_infection_state() == State::SUCEPTIBLE) world.step();
 	world.agents[1]->set_latent_time(30);
 	world.agents[1]->set_recovery_time(100);
@@ -137,21 +140,21 @@ TEST("some recovered people become susceptible again once immunity wears off")
 	std::vector<std::pair<int, int>> crowd(200, { 5, 5 });
 	World world(crowd, 200);
 	for (auto& agent : world.agents) agent->set_recovery_time(1);
-	world.step(CONSTANTS::REINFECTION_TIME - 10);
+	world.step(disease_profile().immunity_time - 10);
 	CHECK_EQUAL(world.infection->num_recovered(), 200u);
 	world.step(20);
 	// 40% of 200 is 80; the range is about five standard deviations either way.
 	CHECK(world.infection->num_sucept() > 45);
 	CHECK(world.infection->num_sucept() < 115);
 	unsigned int after = world.infection->num_sucept();
-	world.step(CONSTANTS::REINFECTION_TIME);
+	world.step(disease_profile().immunity_time);
 	CHECK_EQUAL(world.infection->num_sucept(), after);
 }
 
 TEST("someone infected a second time goes through the whole illness again")
 {
 	World world({ {5, 5}, {5, 5} }, 1);
-	world.infection->set_infection_probability(1);
+	world.infection->set_disease(certain());
 	auto& agent = world.agents[1];
 	// As if they had already been ill once and lost their immunity.
 	agent->set_infected_time(20000);
@@ -309,7 +312,7 @@ TEST("in the default town, one case infects about three others if nobody is immu
 			}
 	}
 	double in_range = pairs / (minutes - 1000) / agents.size();
-	double r0 = in_range * CONSTANTS::AVG_INFECTION_TIME * CONSTANTS::INFECTION_PROBABILTY;
+	double r0 = in_range * disease_profile().infectious_mean * disease_profile().infection_chance;
 	std::cout << "    people in range " << in_range << ", R0 " << r0 << "\n";
 	CHECK(r0 > 2.7);
 	CHECK(r0 < 3.3);
@@ -348,6 +351,174 @@ TEST("the town grows with the number of people, so it stays as crowded")
 	CHECK(!run["suceptible"].empty() && run["suceptible"][0] == 4999);
 	CHECK_EQUAL(town_size(200), 40u);
 	CHECK_EQUAL(town_size(5000), 200u);
+}
+
+namespace
+{
+	std::string temp_file(const std::string& name) { return (std::filesystem::temp_directory_path() / name).string(); }
+
+	scenario busy_town()
+	{
+		scenario town;
+		town.name = "Llanfair \xC3\xB4 town";
+		town.people = 1234;
+		town.days = 60;
+		town.grid_size = 100;
+		town.disease.name = "Test disease";
+		town.disease.infection_chance = 0.1 + 0.2; // not exact in decimal
+		town.population_pyramid = "uk_ages";
+		town.child_medical_data = "children";
+		town.buildings.push_back({ building_type::PUB, building_size::LARGE, 99, 0, 12, 150, 1080, 1410 });
+		town.buildings.push_back({ building_type::HOUSE, building_size::SMALL, 3, 4, 0, 5, 0, 0 });
+		town.stations.push_back({ { transport_type::BUS, transport_type::TRAIN }, 10, 11, 40, 900 });
+		town.stations.push_back({ { transport_type::BUS }, 50, 51, 2, 60 });
+		town.lines.push_back({ "Number 7", transport_type::BUS, 255, 128, 0, true, { 0, 1 } });
+		return town;
+	}
+
+	std::string read_bytes(const std::string& path)
+	{
+		std::ifstream file(path, std::ios::binary);
+		return { std::istreambuf_iterator<char>(file), {} };
+	}
+	void write_bytes(const std::string& path, const std::string& bytes)
+	{
+		std::ofstream(path, std::ios::binary) << bytes;
+	}
+}
+
+TEST("a scenario comes back from disk exactly as it was saved")
+{
+	std::string path = temp_file("covidsim_round_trip.cvsn");
+	CHECK_EQUAL(save_scenario(busy_town(), path), "");
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, path), "");
+	CHECK(loaded == busy_town());
+	CHECK_EQUAL(read_bytes(path).substr(0, 4), "CVSN");
+	std::filesystem::remove(path);
+}
+
+TEST("the file layout does not change by accident")
+{
+	// If this fails, old scenario files may no longer open: raise the format version instead of updating the numbers.
+	std::string path = temp_file("covidsim_layout.cvsn");
+	save_scenario(busy_town(), path);
+	std::string bytes = read_bytes(path);
+	unsigned int hash = 2166136261u;
+	for (unsigned char byte : bytes) hash = (hash ^ byte) * 16777619u;
+	CHECK_EQUAL(bytes.size(), 295u);
+	CHECK_EQUAL(hash, 723424658u);
+	std::filesystem::remove(path);
+}
+
+TEST("a damaged scenario file is always refused and never crashes")
+{
+	std::string path = temp_file("covidsim_damaged.cvsn");
+	save_scenario(busy_town(), path);
+	std::string good = read_bytes(path);
+	CHECK(good.size() > 100);
+	size_t accepted = 0;
+	for (size_t i = 0; i < good.size(); i++)
+	{
+		std::string cut = good.substr(0, i), changed = good;
+		changed[i] = (char)(changed[i] ^ 0x41);
+		for (auto& bad : { cut, changed, good + "x" })
+		{
+			write_bytes(path, bad);
+			scenario town;
+			if (load_scenario(town, path).empty() || !(town == scenario())) accepted++;
+		}
+	}
+	CHECK_EQUAL(accepted, 0u);
+	std::filesystem::remove(path);
+}
+
+TEST("missing files and old text scenarios get a helpful message")
+{
+	scenario town;
+	CHECK(load_scenario(town, temp_file("covidsim_not_there.cvsn")).find("could not be opened") != std::string::npos);
+	std::string path = temp_file("covidsim_old.cvsn");
+	write_bytes(path, "Tile_Size\n20\nNum_of_tiles\n9\n");
+	CHECK(load_scenario(town, path).find("older version of CovidSim") != std::string::npos);
+	std::filesystem::remove(path);
+}
+
+TEST("impossible scenarios cannot be saved")
+{
+	std::vector<std::function<void(scenario&)>> mistakes = {
+		[](scenario& t) { t.people = 5; },
+		[](scenario& t) { t.days = 0; },
+		[](scenario& t) { t.grid_size = 0; },
+		[](scenario& t) { t.disease.infection_chance = 1.5; },
+		[](scenario& t) { t.disease.infection_chance = std::nan(""); },
+		[](scenario& t) { t.disease.latent_min = t.disease.latent_max + 1; },
+		[](scenario& t) { t.disease.infection_radius = -1; },
+		[](scenario& t) { t.buildings[0].x = 100; },
+		[](scenario& t) { t.buildings[0].opens = 1441; },
+		[](scenario& t) { t.stations[0].types.clear(); },
+		[](scenario& t) { t.lines[0].stops.push_back(2); },
+		[](scenario& t) { t.lines[0].type = transport_type::TRAIN; }, // the second stop has no trains
+	};
+	std::string path = temp_file("covidsim_impossible.cvsn");
+	for (size_t i = 0; i < mistakes.size(); i++)
+	{
+		scenario town = busy_town();
+		mistakes[i](town);
+		if (save_scenario(town, path).empty()) CHECK_EQUAL("mistake " + std::to_string(i), "refused");
+		CHECK(!std::filesystem::exists(path));
+	}
+}
+
+TEST("settings can be read and changed as text")
+{
+	scenario town;
+	CHECK_EQUAL(change_scenario(town, "people", "5000"), "");
+	CHECK_EQUAL(town.people, 5000u);
+	CHECK_EQUAL(change_scenario(town, "disease.infection_chance", "0.0002"), "");
+	CHECK_EQUAL(town.disease.infection_chance, 0.0002);
+	CHECK(describe_scenario(town).find("disease.infection_chance = 0.0002\n") != std::string::npos);
+	CHECK_EQUAL(change_scenario(town, "disease", "flu"), "");
+	CHECK(town.disease.name.find("flu") != std::string::npos);
+	CHECK(change_scenario(town, "peopel", "5").find("peopel") != std::string::npos);
+	CHECK(!change_scenario(town, "people", "lots").empty());
+	CHECK(!change_scenario(town, "people", "-5").empty());
+	CHECK_EQUAL(town.people, 5000u);
+}
+
+TEST("the simulation uses the disease in the scenario")
+{
+	simulation_options options;
+	options.seed = 3;
+	options.town.disease.latent_min = options.town.disease.latent_max = 50;
+	options.town.disease.infectious_mean = 100;
+	options.town.disease.infectious_sd = 0;
+	options.town.disease.immunity_time = 200;
+	options.town.disease.immunity_loss_chance = 1;
+	options.town.disease.infection_chance = 1;
+	options.town.disease.infection_radius = 100; // everyone in town
+	Simulation simulation(options);
+	auto run = [&](int minutes) { for (int i = 0; i < minutes; i++) simulation.step(); };
+	run(1);
+	CHECK_EQUAL(simulation.infection->num_latent(), 199u);
+	run(50);
+	CHECK_EQUAL(simulation.infection->num_infected(), 200u);
+	run(100);
+	CHECK_EQUAL(simulation.infection->num_recovered(), 200u);
+	run(200);
+	CHECK_EQUAL(simulation.infection->num_sucept(), 200u);
+}
+
+TEST("the program runs a saved scenario")
+{
+	std::string path = temp_file("covidsim_run.cvsn");
+	scenario town;
+	town.people = 300;
+	town.days = 2;
+	CHECK_EQUAL(save_scenario(town, path), "");
+	Results run = run_program("scenario", "--seed 1 --scenario \"" + path + "\"");
+	CHECK_EQUAL(run["suceptible"].size(), 2u * 1440u);
+	CHECK(!run["suceptible"].empty() && run["suceptible"][0] == 299);
+	std::filesystem::remove(path);
 }
 
 TEST("a town too small to give everyone friends is refused")

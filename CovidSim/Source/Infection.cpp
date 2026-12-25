@@ -47,8 +47,8 @@ unsigned int Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>>
 			continue;
 		}
 		agent->set_infection_state(Agent::infection_state::LATENT);
-		agent->set_latent_time(rng::Random_number(CONSTANTS::MIN_lATENT_TIME, CONSTANTS::MAX_LATENT_TIME));
-		agent->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
+		agent->set_latent_time(rng::Random_number(m_disease.latent_min, m_disease.latent_max + 1));
+		agent->set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
 		//clear the timers, as this may not be their first infection
 		agent->set_infected_time(0);
 		agent->set_recovered_time(0);
@@ -92,19 +92,19 @@ void Infection::update_infected()
 
 void Infection::update_recovered_vector()
 {
-	std::erase_if(recovered_agents, [](std::shared_ptr<Agent>& agent)
+	std::erase_if(recovered_agents, [this](std::shared_ptr<Agent>& agent)
 	{
 		//each agent gets one chance to lose immunity; those who keep it stay immune
-		if (agent->get_recoverd_time() >= CONSTANTS::REINFECTION_TIME)
+		if (agent->get_recoverd_time() >= m_disease.immunity_time)
 		{
 			return false;
 		}
 		agent->set_recovered_time(agent->get_recoverd_time() + 1);
-		if (agent->get_recoverd_time() < CONSTANTS::REINFECTION_TIME)
+		if (agent->get_recoverd_time() < m_disease.immunity_time)
 		{
 			return false;
 		}
-		if (rng::Chance(CONSTANTS::REINFECTION_PROBABILITY))
+		if (rng::Chance(m_disease.immunity_loss_chance))
 		{
 			agent->set_infection_state(Agent::infection_state::SUCEPTIBLE);
 			return true;
@@ -142,7 +142,7 @@ void Infection::run_infection(Infection::infection_type type)
 				const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
 				for (int e = 0; e < sample.size(); e++)
 				{
-					if (rng::Chance(m_infection_probability))
+					if (rng::Chance(m_disease.infection_chance))
 					{
 						o_infected.push_back(sample[e]->shared_from_this());
 					}
@@ -162,38 +162,29 @@ void Infection::run_infection(Infection::infection_type type)
 	m_infected_current = update_latent_vector(o_infected);
 }
 
-void Infection::set_radius(unsigned int radius)
-{
-	m_infection_radius = radius;
-}
-
-void Infection::set_infection_probability(double probability)
-{
-	m_infection_probability = probability;
-}
-
 const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
 {
 	std::vector<Agent*>& sample = m_sample; //reused, to save making a new list every time
 	sample.clear();
 	std::pair<unsigned int, unsigned int> centre_point = target_agent.get_location();
 
-	int min_x = centre_point.first - m_infection_radius;
-	int max_x = centre_point.first + m_infection_radius + 1;
-	int min_y = centre_point.second - m_infection_radius;
-	int max_y = centre_point.second + m_infection_radius + 1;
+	int reach = (int)std::ceil(m_disease.infection_radius);
+	int min_x = (int)centre_point.first - reach;
+	int max_x = (int)centre_point.first + reach + 1;
+	int min_y = (int)centre_point.second - reach;
+	int max_y = (int)centre_point.second + reach + 1;
 
 	min_x = (min_x < 0) ? 0 : min_x;
-	max_x = (max_x > m_world->get_size()) ? m_world->get_size() : max_x;
+	max_x = (max_x > (int)m_world->get_size()) ? m_world->get_size() : max_x;
 	min_y = (min_y < 0) ? 0 : min_y;
-	max_y = (max_y > m_world->get_size()) ? m_world->get_size() : max_y;
+	max_y = (max_y > (int)m_world->get_size()) ? m_world->get_size() : max_y;
 
 	for (int i = min_x; i < max_x; i++)
 	{
 		for (int e = min_y; e < max_y; e++)
 		{
 			//everyone on a square is the same distance away
-			if (get_distance(i, centre_point.first, e, centre_point.second) >= m_infection_radius)
+			if (get_distance(i, centre_point.first, e, centre_point.second) >= m_disease.infection_radius)
 			{
 				continue;
 			}

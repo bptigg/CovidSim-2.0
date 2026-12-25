@@ -2,9 +2,9 @@ name: Simulation
 
 on:
   push:
-    paths: ["CovidSim/**", ".github/workflows/simulation.yml"]
+    paths: ["CovidSim/**", "Shared/**", ".github/workflows/simulation.yml"]
   pull_request:
-    paths: ["CovidSim/**", ".github/workflows/simulation.yml"]
+    paths: ["CovidSim/**", "Shared/**", ".github/workflows/simulation.yml"]
 
 permissions:
   contents: read

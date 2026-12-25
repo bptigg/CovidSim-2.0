@@ -13,8 +13,10 @@ find_package(Threads REQUIRED)
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.cpp")
 list(REMOVE_ITEM CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Source/CovidSim.cpp")
 
-add_library(covidsim_core STATIC ${CORE_SOURCES})
-target_include_directories(covidsim_core PUBLIC Source)
+file(GLOB SHARED_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../Shared/*.cpp")
+
+add_library(covidsim_core STATIC ${CORE_SOURCES} ${SHARED_SOURCES})
+target_include_directories(covidsim_core PUBLIC Source ../Shared)
 target_link_libraries(covidsim_core PUBLIC Threads::Threads)
 
 add_executable(CovidSim Source/CovidSim.cpp)
@@ -30,3 +32,6 @@ set_tests_properties(covidsim_tests PROPERTIES TIMEOUT 300)
 
 add_executable(covidsim_benchmark Tests/benchmark.cpp)
 target_link_libraries(covidsim_benchmark PRIVATE covidsim_core)
+
+add_executable(cvsn Tools/cvsn.cpp)
+target_link_libraries(cvsn PRIVATE covidsim_core)

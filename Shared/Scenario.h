@@ -1,0 +1,111 @@
+#pragma once
+
+// A scenario: the town, the people, and the disease. The editor and the simulation both use this file, so that they
+// always agree on what a scenario holds. Shared/FORMAT.md describes how it is laid out on disk.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// The number of each type is saved in scenario files. Add new types at the end, and never renumber.
+enum class building_type : uint8_t
+{
+	HOUSE = 0, GENERIC_WORK = 1, HOSPITAL = 2,
+	NURSERY = 3, PRIMARY_SCHOOL = 4, SECONDARY_SCHOOL = 5, COLLEGE = 6, UNIVERSITY = 7,
+	PLACE_OF_WORSHIP = 8, PARK = 9, CAFE = 10, RESTAURANT = 11, CINEMA = 12, THEATRE = 13, SHOP = 14,
+	SUPERMARKET = 15, SHOPPING_CENTRE = 16, PUB = 17, NIGHTCLUB = 18, ARENA = 19,
+	WALKING = 20,
+	COUNT
+};
+
+enum class building_size : uint8_t { SMALL = 0, MEDIUM = 1, LARGE = 2, COUNT };
+
+enum class transport_type : uint8_t { BUS = 0, LIGHT_RAIL = 1, RAPID_TRANSIT = 2, TRAIN = 3, COUNT };
+
+struct scenario_building
+{
+	building_type type = building_type::HOUSE;
+	building_size size = building_size::MEDIUM;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	uint32_t staff = 0;
+	uint32_t capacity = 0;
+	uint32_t opens = 0; // minutes after midnight; the same opening and closing time means always open
+	uint32_t closes = 0;
+
+	bool operator==(const scenario_building&) const = default;
+};
+
+struct scenario_station
+{
+	std::vector<transport_type> types;
+	uint32_t x = 0;
+	uint32_t y = 0;
+	uint32_t staff = 0;
+	uint32_t capacity = 0;
+
+	bool operator==(const scenario_station&) const = default;
+};
+
+struct scenario_line
+{
+	std::string name;
+	transport_type type = transport_type::BUS;
+	uint8_t red = 0, green = 0, blue = 0;
+	bool loop = false;
+	std::vector<uint32_t> stops; // positions in the scenario's list of stations, in order
+
+	bool operator==(const scenario_line&) const = default;
+};
+
+// Times are in minutes. The defaults are the simulation's COVID-19 assumptions.
+struct disease_profile
+{
+	std::string name = "COVID-19";
+	double infection_radius = 2;           // squares; people closer than this can catch it
+	double infection_chance = 0.000185;    // per minute, for each person in range
+	uint32_t latent_min = 2880;
+	uint32_t latent_max = 4320;
+	uint32_t infectious_mean = 14400;
+	uint32_t infectious_sd = 2400;
+	uint32_t immunity_time = 20160;        // how long before immunity can be lost
+	double immunity_loss_chance = 0.4;     // the chance of losing it then
+
+	bool operator==(const disease_profile&) const = default;
+};
+
+// Ready-made diseases, by short name: "covid" and "flu". Returns false if the name is not known.
+bool find_disease(const std::string& name, disease_profile& disease);
+
+struct scenario
+{
+	std::string name = "Default town";
+	uint32_t people = 200;
+	uint32_t days = 21;
+	uint32_t grid_size = 40;
+
+	disease_profile disease;
+
+	// Names of the data files chosen in the editor
+	std::string population_pyramid;
+	std::string population_race_dist;
+	std::string adult_medical_data;
+	std::string child_medical_data;
+
+	std::vector<scenario_building> buildings;
+	std::vector<scenario_station> stations;
+	std::vector<scenario_line> lines;
+
+	bool operator==(const scenario&) const = default;
+};
+
+const uint32_t MIN_PEOPLE = 10; // everyone needs up to five different friends
+
+// Each of these returns an empty string if all is well, or a sentence saying what is wrong.
+std::string check_scenario(const scenario& town);
+std::string save_scenario(const scenario& town, const std::string& filepath);
+std::string load_scenario(scenario& town, const std::string& filepath); // leaves town alone if it fails
+
+// Settings by name, such as "people" or "disease.infection_chance", so that they can be read and changed as text.
+std::string describe_scenario(const scenario& town);
+std::string change_scenario(scenario& town, const std::string& name, const std::string& value);
