@@ -11,6 +11,7 @@ class Infection
 {
 private:
 	unsigned int m_infection_radius = 0;
+	double m_infection_probability = CONSTANTS::INFECTION_PROBABILTY;
 	std::shared_ptr<Enviroment> m_world = NULL;
 
 	std::vector<std::shared_ptr<Agent>> infected_agents;
@@ -32,6 +33,7 @@ public:
 
 	void run_infection(infection_type type);
 	void set_radius(unsigned int radius);
+	void set_infection_probability(double probability); //chance per count for each person in range
 
 	void set_infection_vector(std::vector<std::shared_ptr<Agent>> infected);
 
@@ -46,7 +48,7 @@ private:
 	bool collision_detection(std::shared_ptr<Agent>& infected_agent, std::shared_ptr<Agent>& target_agent);
 	double get_distance(const int x_1, const int x_2, const int y_1, const int y_2);
 
-	void update_latent_vector(std::vector<std::shared_ptr<Agent>> infected_vec);
+	unsigned int update_latent_vector(std::vector<std::shared_ptr<Agent>> infected_vec);
 	void update_infected_vector();
 	
 	void update_infected();

@@ -431,7 +431,7 @@ std::pair<unsigned int, unsigned int> Movement::agent_random_walk(std::shared_pt
 	Matrix<double> random_move(1, 4, 0.25);
 	random_move = generate_move_matrix(target_agent, true);
 	
-	unsigned int direction = rng::Discrete_distribution(random_move(0), 1, true)[0];
+	unsigned int direction = rng::Discrete_distribution(random_move(0), 1)[0];
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
 	int x = location.first;
 	int y = location.second;
@@ -489,7 +489,7 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(std::shared_
 	Matrix<double> weighted_move(1, 4, 0);
 	weighted_move = generate_move_matrix(target_agent);
 
-	unsigned int direction = rng::Discrete_distribution(weighted_move(0), 1, true)[0];
+	unsigned int direction = rng::Discrete_distribution(weighted_move(0), 1)[0];
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
 	int x = location.first;
 	int y = location.second;

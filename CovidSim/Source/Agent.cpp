@@ -1,14 +1,15 @@
 #include "Agent.h"
 
+#include <atomic>
+
 Agent::Agent()
 {
-	const void* m_address = (const void*)this; 
-	std::stringstream ss;
-	ss << m_address;
-	m_agent_id = ss.str();
+	//numbered in order, so that a run with the same seed is the same on every computer
+	static std::atomic<unsigned int> next_id = 0;
+	m_agent_id = std::to_string(next_id++);
 	m_edit = true;
 
-	m_extrovert = (double)rng::Random_number(0, 100, {}, true) * 0.01;
+	m_extrovert = (double)rng::Random_number(0, 100) * 0.01;
 
 }
 

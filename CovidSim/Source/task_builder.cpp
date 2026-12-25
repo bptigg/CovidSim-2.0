@@ -132,7 +132,7 @@ TASK_CONSTANTS::public_building_type task_builder::generate_random_task(std::vec
             weights[i] = weights[i] / sum;
         }
 
-        int selected_task = rng::Discrete_distribution(weights, 1, true)[0];
+        int selected_task = rng::Discrete_distribution(weights, 1)[0];
         return (TASK_CONSTANTS::public_building_type)selected_task;
     }
 
@@ -175,7 +175,7 @@ std::string task_builder::get_task_building(std::pair<int,int> location, TASK_CO
             {
                 weights.push_back(dist_vec[e].first * mod);
             }
-            result = rng::Discrete_distribution(weights, 1, true)[0];
+            result = rng::Discrete_distribution(weights, 1)[0];
             result = dist_vec[result].second;
         }
         int a = 0;
@@ -218,7 +218,7 @@ std::string task_builder::get_task_building(std::pair<int,int> location, TASK_CO
             {
                 weights.push_back(dist_vec[i].first * mod);
             }
-            result = rng::Discrete_distribution(weights, 1, true)[0];
+            result = rng::Discrete_distribution(weights, 1)[0];
             result = dist_vec[result].second;
 
         }

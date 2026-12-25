@@ -3,9 +3,9 @@
 bool Infection::collision_detection(std::shared_ptr<Agent>& infected_agent, std::shared_ptr<Agent>& target_agent)
 {
 	std::pair<unsigned int, unsigned int> agent_1 = infected_agent->get_location();
-	std::pair<unsigned int, unsigned int> agent_2 = infected_agent->get_location();
+	std::pair<unsigned int, unsigned int> agent_2 = target_agent->get_location();
 	
-	if (get_distance(agent_1.first, agent_2.first, agent_1.second, agent_1.second) < m_infection_radius)
+	if (get_distance(agent_1.first, agent_2.first, agent_1.second, agent_2.second) < m_infection_radius)
 	{
 		return true;
 	}
@@ -49,86 +49,84 @@ const unsigned int Infection::num_sucept()
 }
 
 
-void Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>> infected_vec)
+unsigned int Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>> infected_vec)
 {
-	m_infection_lock.lock();
+	std::lock_guard<std::mutex> lock(m_infection_lock);
 
-	if (infected_vec.empty() == false)
+	unsigned int newly_infected = 0;
+	for (auto& agent : infected_vec)
 	{
-		//infected_agents.insert(infected_agents.end(), infected_vec.begin(), infected_vec.end());
-		for (int i = 0; i < infected_vec.size(); i++)
+		//the same agent is listed once for every infected person who passed it on this count
+		if (agent->get_infection_state() != Agent::infection_state::SUCEPTIBLE)
 		{
-			infected_vec[i]->set_infection_state(Agent::infection_state::LATENT);
-			latent_agents.push_back(infected_vec[i]);
-			infected_vec[i]->set_latent_time(rng::Random_number(CONSTANTS::MIN_lATENT_TIME, CONSTANTS::MAX_LATENT_TIME));
-			infected_vec[i]->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
+			continue;
 		}
+		agent->set_infection_state(Agent::infection_state::LATENT);
+		agent->set_latent_time(rng::Random_number(CONSTANTS::MIN_lATENT_TIME, CONSTANTS::MAX_LATENT_TIME));
+		agent->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
+		//clear the timers, as this may not be their first infection
+		agent->set_infected_time(0);
+		agent->set_recovered_time(0);
+		latent_agents.push_back(agent);
+		newly_infected++;
 	}
-	
-	m_infection_lock.unlock();
+	return newly_infected;
 }
 
 void Infection::update_infected_vector()
 {
-	int removed = 0;
-	for (int i = 0; i < latent_agents.size(); i++)
+	std::erase_if(latent_agents, [this](std::shared_ptr<Agent>& agent)
 	{
-		int index = i - removed;
-		if (latent_agents[index]->get_infected_time() == latent_agents[index]->get_latent_time())
+		agent->set_infected_time(agent->get_infected_time() + 1);
+		if (agent->get_infected_time() < agent->get_latent_time())
 		{
-			infected_agents.push_back(latent_agents[index]);
-			latent_agents[index]->set_infection_state(Agent::infection_state::INFECTED);
-			latent_agents.erase(std::remove(latent_agents.begin(), latent_agents.end(), latent_agents[index]));
-			removed++;
+			return false;
 		}
-		else
-		{
-			latent_agents[index]->set_infected_time(latent_agents[index]->get_infected_time() + 1);
-		}
-	}
+		//restart the timer so that the infectious period is counted separately from the latent period
+		agent->set_infected_time(0);
+		agent->set_infection_state(Agent::infection_state::INFECTED);
+		infected_agents.push_back(agent);
+		return true;
+	});
 }
 
 void Infection::update_infected()
 {
-	int removed = 0;
-	for (int i = 0; i < infected_agents.size(); i++)
+	std::erase_if(infected_agents, [this](std::shared_ptr<Agent>& agent)
 	{
-		int index = i - removed;
-		if (infected_agents[index]->get_infected_time() == infected_agents[index]->get_recovery_time())
+		agent->set_infected_time(agent->get_infected_time() + 1);
+		if (agent->get_infected_time() < agent->get_recovery_time())
 		{
-			recovered_agents.push_back(infected_agents[index]);
-			infected_agents[index]->set_infection_state(Agent::infection_state::REMOVED);
-			infected_agents.erase(std::remove(infected_agents.begin(), infected_agents.end(), infected_agents[index]));
-			removed++;
+			return false;
 		}
-		else
-		{
-			infected_agents[index]->set_infected_time(infected_agents[index]->get_infected_time() + 1);
-		}
-	}
+		agent->set_infection_state(Agent::infection_state::REMOVED);
+		recovered_agents.push_back(agent);
+		return true;
+	});
 }
 
 void Infection::update_recovered_vector()
 {
-	int removed = 0;
-	for (int i = 0; i < recovered_agents.size(); i++)
+	std::erase_if(recovered_agents, [](std::shared_ptr<Agent>& agent)
 	{
-		int index = i - removed;
-		if (recovered_agents[index]->get_recoverd_time() == CONSTANTS::REINFECTION_TIME)
+		//each agent gets one chance to lose immunity; those who keep it stay immune
+		if (agent->get_recoverd_time() >= CONSTANTS::REINFECTION_TIME)
 		{
-			std::vector<double> weights = { CONSTANTS::REINFECTION_PROBABILITY, 1 - CONSTANTS::REINFECTION_PROBABILITY };
-			if (rng::Discrete_distribution(weights, 1, true)[0] == 0)
-			{
-				recovered_agents[index]->set_infection_state(Agent::infection_state::SUCEPTIBLE);
-				recovered_agents.erase(std::remove(recovered_agents.begin(), recovered_agents.end(), recovered_agents[index]));
-				removed++;
-			}
-			else
-			{
-				recovered_agents[index]->set_recovered_time(recovered_agents[index]->get_recoverd_time() + 1);
-			}
+			return false;
 		}
-	}
+		agent->set_recovered_time(agent->get_recoverd_time() + 1);
+		if (agent->get_recoverd_time() < CONSTANTS::REINFECTION_TIME)
+		{
+			return false;
+		}
+		std::vector<double> weights = { CONSTANTS::REINFECTION_PROBABILITY, 1 - CONSTANTS::REINFECTION_PROBABILITY };
+		if (rng::Discrete_distribution(weights, 1)[0] == 0)
+		{
+			agent->set_infection_state(Agent::infection_state::SUCEPTIBLE);
+			return true;
+		}
+		return false;
+	});
 }
 
 std::pair<unsigned int, unsigned int> Infection::get_infected_numbers()
@@ -168,8 +166,8 @@ void Infection::run_infection(Infection::infection_type type)
 					}
 					if (collision_detection(infected_agents[i], sample[e]) == true)
 					{
-						std::vector<double> infection_dist = { 1 - CONSTANTS::INFECTION_PROBABILTY, CONSTANTS::INFECTION_PROBABILTY };
-						if (rng::Discrete_distribution(infection_dist, 1, true)[0] == 1)
+						std::vector<double> infection_dist = { 1 - m_infection_probability, m_infection_probability };
+						if (rng::Discrete_distribution(infection_dist, 1)[0] == 1)
 						{
 							o_infected.push_back(sample[e]);
 						}
@@ -177,21 +175,27 @@ void Infection::run_infection(Infection::infection_type type)
 				}
 			}
 		}
-		update_latent_vector(o_infected);
+		break;
 	default:
 		break;
 	}
-	m_infected_previous = m_infected_current;
-	m_infected_current = o_infected.size();
-
-	update_infected_vector();
-	update_infected();
+	//last stage first, so that nobody moves through two stages in the same count
 	update_recovered_vector();
+	update_infected();
+	update_infected_vector();
+
+	m_infected_previous = m_infected_current;
+	m_infected_current = update_latent_vector(o_infected);
 }
 
 void Infection::set_radius(unsigned int radius)
 {
 	m_infection_radius = radius;
+}
+
+void Infection::set_infection_probability(double probability)
+{
+	m_infection_probability = probability;
 }
 
 std::vector<std::shared_ptr<Agent>> Infection::get_sample(std::shared_ptr<Agent>& target_agent)

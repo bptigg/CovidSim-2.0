@@ -9,7 +9,7 @@ world_clock::world_clock()
 bool world_clock::update_clock()
 {
     m_day_count++;
-    if (m_day_count > CONSTANTS::DAY_LENGTH)
+    if (m_day_count >= (int)CONSTANTS::DAY_LENGTH)
     {
         m_day_count = 0;
 

@@ -12,46 +12,59 @@
 #include "friendship.h"
 
 
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 
 //#include "Building.h"
 #include "Building types/public_building.h"
 //This is testing enviroment
 
-
-class Control_model_threads
+struct run_options
 {
-private:
-	bool m_kill_model = false;
-
-	std::mutex m_model_lock;
-public: 
-	const bool& kill_model = m_kill_model;
-
-	void modify_kill(bool state)
-	{
-		m_model_lock.lock();
-		m_kill_model = state;
-		m_model_lock.unlock();
-	}
+	unsigned int seed = std::random_device{}();
+	unsigned int days = 21;
 };
 
-void esc_check(Control_model_threads* cmt)
+bool read_options(int argc, char* argv[], run_options& options)
 {
-	while (GetAsyncKeyState(VK_ESCAPE) == 0 && cmt->kill_model != true)
+	for (int i = 1; i < argc; i += 2)
 	{
+		std::string name = argv[i];
+		std::istringstream value(i + 1 < argc ? argv[i + 1] : "");
+		unsigned int number = 0;
+		if ((value >> number).fail() || value.peek() != std::istringstream::traits_type::eof() || std::string(argv[i + 1])[0] == '-')
+		{
+			return false;
+		}
 
+		if (name == "--seed") { options.seed = number; }
+		else if (name == "--days") { options.days = number; }
+		else { return false; }
 	}
-	
-	if (cmt->kill_model != true)
-	{
-		Log::warning("MODEL ENDED BY USER");
-	}
-	cmt->modify_kill(true);
-};
+	return true;
+}
 
-int main() 
+bool escape_pressed()
 {
+#ifdef _WIN32
+	return (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+#else
+	return false;
+#endif
+}
+
+int main(int argc, char* argv[])
+{
+	run_options options;
+	if (read_options(argc, argv, options) == false)
+	{
+		std::cout << "Usage: CovidSim [--seed number] [--days number]" << std::endl;
+		return 1;
+	}
+	rng::set_seed(options.seed);
+	std::cout << "Seed: " << options.seed << std::endl;
+
 	//Log::info("Hello world");
 	//Log::error("NO ERROR","CovidSim.cpp",6);
 
@@ -71,10 +84,9 @@ int main()
 	{
 		std::shared_ptr<Agent> agent(new Agent);
 		agents.push_back(std::move(agent));
-		int x = rng::Random_number(0, 40, {}, true);
-		int y = rng::Random_number(0, 40, std::vector<int>{x}, true);
+		int x = rng::Random_number(0, 40);
+		int y = rng::Random_number(0, 40, std::vector<int>{x});
 		agents[i]->set_location(std::make_pair(x, y));
-		Sleep(1);
 	}
 
 
@@ -82,11 +94,11 @@ int main()
 
 	for (int i = 0; i < 200; i++)
 	{
-		int random_n = rng::Random_number(1, 6, {}, true);
+		int random_n = rng::Random_number(1, 6);
 		std::vector<int> used_numbers = { i };
 		for (int e = 0; e < random_n; e++)
 		{
-			int index = rng::Random_number(0, 200, used_numbers, true);
+			int index = rng::Random_number(0, 200, used_numbers);
 			used_numbers.push_back(index);
 			agents[i]->friends.push_back(agents[index]->agent_id);
 		}
@@ -117,14 +129,14 @@ int main()
 	std::shared_ptr<Infection> infect(new Infection(world,1));
 	infect->set_radius(2);
 
-	output data_out(output::DATA::ON, output::DATA::OFF, output::DATA::ON, output::DATA::ON, infect);
+	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, infect);
 
 	agents[0]->set_infection_state(Agent::infection_state::INFECTED);
 	agents[0]->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
 	infect->set_infection_vector(std::vector<std::shared_ptr<Agent>>{agents[0]});
 
 	unsigned int count = 0;
-	unsigned int max_count = 21 * CONSTANTS::DAY_LENGTH;
+	unsigned int max_count = options.days * CONSTANTS::DAY_LENGTH;
 
 	//std::shared_ptr<Agent> test(agents[0]);
 
@@ -149,29 +161,22 @@ int main()
 
 	Log::info("MODEL STARTS");
 
-	Output_Lock_Guard olg;
-	Control_model_threads cmt; 
-	std::thread data_output(&output::output_data, &data_out, &olg);
-	std::thread check_esc(&esc_check, &cmt);
-
-
-	while (count <= max_count and cmt.kill_model == false)
+	while (count < max_count)
 	{
+		if (escape_pressed())
+		{
+			Log::warning("MODEL ENDED BY USER");
+			break;
+		}
 		for (int i = 0; i < agents.size(); i++)
 		{
 			move->update_agent(agents[i]);
 		}
-		while (olg.data_collected == false);
 		infect->run_infection(Infection::infection_type::OUTDOORS);
-		olg.modify_dc(false);
+		data_out.record();
 		count++;
 		world->update_world_clock();
-		olg.modify_write(true);
 	}
-	olg.modify_kill(true);
-	cmt.modify_kill(true);
-	data_output.join();
-	check_esc.join();
 	Log::info("DONE");
 	
 	agents.clear();

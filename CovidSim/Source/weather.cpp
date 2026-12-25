@@ -15,9 +15,9 @@ weather::weather(std::shared_ptr<Matrix<double>> bt, std::shared_ptr<Matrix<doub
 
 void weather::update_weather()
 {
-	m_bt = rng::Discrete_distribution( (*m_bt_transition.get())(m_bt), 1, true)[0];
-	m_tm = rng::Discrete_distribution((*m_tm_transition.get())(m_tm), 1, true)[0];
-	m_wm = rng::Discrete_distribution((*m_wm_transition.get())(m_wm), 1, true)[0];
+	m_bt = rng::Discrete_distribution( (*m_bt_transition.get())(m_bt), 1)[0];
+	m_tm = rng::Discrete_distribution((*m_tm_transition.get())(m_tm), 1)[0];
+	m_wm = rng::Discrete_distribution((*m_wm_transition.get())(m_wm), 1)[0];
 
 	switch (m_bt)
 	{

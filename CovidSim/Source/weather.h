@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "Matrix.h"
 #include "Random.h"
 #include "Constants.h"

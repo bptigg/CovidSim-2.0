@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "Random.h"
+#include "Log.h"
 
 class Agent
 {
