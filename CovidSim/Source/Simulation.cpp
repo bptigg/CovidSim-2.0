@@ -62,6 +62,7 @@ Simulation::Simulation(const simulation_options& options)
 
 	behaviour = Behaviour(options.town, places, population);
 	transport = Transport(options.town, places);
+	cars = Cars(options.town, places, population);
 
 	m_movement = std::make_unique<Movement>(size, world);
 	infection = std::make_shared<Infection>(world, 1);
@@ -89,6 +90,7 @@ void Simulation::step()
 	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);
 
 	transport.run_vehicles(places, *world);
+	cars.run_cars(places, *world, behaviour, agents, minute);
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{
@@ -99,7 +101,9 @@ void Simulation::step()
 			continue;
 		}
 		int wanted = behaviour.where_to_be(i, m_minute_count, minute, today, m_weather, places, agent);
-		int heading_for = transport.where_next(i, wanted, agent, places);
+		int heading_for = cars.where_next(i, wanted, agent, places);
+		if (heading_for == wanted) heading_for = transport.where_next(i, wanted, agent, places);
+		else transport.forget_journey(i); //going by car, so whatever bus they had in mind can leave without them
 		if (heading_for == NOWHERE && wanted != NOWHERE)
 		{
 			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places); //aboard something, and being carried
