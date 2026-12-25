@@ -254,7 +254,7 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 			if (agent->get_infection_state() != Agent::infection_state::INFECTED) continue;
 			double how_much = 1.0;
 			if (agent->in_hospital()) how_much = m_disease.hospital_spread;
-			else if (agent->keeping_apart() && place.type == building_type::HOUSE) how_much = m_disease.isolation_spread;
+			else if (agent->keeping_apart() && place.is_a_home()) how_much = m_disease.isolation_spread;
 			breath += agent->gives_off() * how_much;
 		}
 		if (breath <= 0)
@@ -276,8 +276,9 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 			? shared_air_of(place.air, (uint32_t)place.air.one_room_holds) : place.shared_air;
 		double crowd = crowding_of(place.air, room, place.air.one_room_holds > 0 ? (uint32_t)room : place.capacity);
 		double close_by = place.air.close * crowd / (double)room;
-		double outside_the_home = place.type != building_type::HOUSE || place.station || place.vehicle
-			? m_disease.outside_the_home : 1.0;
+		//The scaling stands for the contacts the model does not draw. A car is like a home in having none: everyone in
+		//it is in the model, and they are all in reach of one another.
+		double outside_the_home = place.is_a_home() || place.car ? 1.0 : m_disease.outside_the_home;
 		double in_a_room = m_disease.infection_chance * outside_the_home * breath;
 		in_a_room *= open_to_the_sky(place.type) && !place.vehicle
 			? m_disease.outdoor_multiplier * close_by
