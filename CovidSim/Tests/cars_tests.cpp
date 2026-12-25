@@ -199,7 +199,7 @@ TEST("cars: half an hour in a car with someone infectious is worse than half an 
 	unsigned int car = caught_in_pairs(in_a_car, as_it_is), home = caught_in_pairs(at_home, as_it_is);
 	std::cout << "    of a hundred people shut in with a case, " << car << " caught it in a car and " << home << " at home\n";
 	CHECK(car > 10);
-	CHECK(car > 2 * home);
+	CHECK(car > home); // by how much is worked out below, where luck has no say
 }
 
 TEST("cars: what a car spreads is not scaled up for contacts the model leaves out")
@@ -619,15 +619,16 @@ TEST("cars: a driver who falls badly ill stops driving, and still gets to hospit
 	simulation.step();
 	CHECK(!car.moving);
 	CHECK(inside_of(simulation, car).inside.empty());
-	bool taken_in = false;
+	bool got_there = false;
 	size_t still_driving = 0;
 	for (int minute = 0; minute < 6 * 60; minute++)
 	{
 		simulation.step();
-		taken_in = taken_in || driver.in_hospital();
+		int inside = driver.get_inside();
+		got_there = got_there || (inside != NOWHERE && simulation.places.at((size_t)inside).type == B::HOSPITAL);
 		still_driving += car.moving && car.taken_by == (int)driver.number() ? 1 : 0;
 	}
-	CHECK(taken_in);
+	CHECK(got_there);
 	CHECK_EQUAL(still_driving, 0u);
 }
 
