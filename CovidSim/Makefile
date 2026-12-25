@@ -34,7 +34,7 @@ CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$
              $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
              $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp)))) \
              $(patsubst ../Shared/%.cpp,$(BUILD)/shared/%.o,$(wildcard ../Shared/*.cpp))
-TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests/population_tests.o $(BUILD)/tests/world_tests.o $(BUILD)/tests/behaviour_tests.o
+TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests/population_tests.o $(BUILD)/tests/world_tests.o $(BUILD)/tests/behaviour_tests.o $(BUILD)/tests/transport_tests.o
 BENCH_OBJ := $(BUILD)/tests/benchmark.o
 TOOL_OBJ  := $(BUILD)/tools/cvsn.o
 

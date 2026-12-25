@@ -10,6 +10,7 @@
 #include "Movement.h"
 #include "Behaviour.h"
 #include "Places.h"
+#include "Transport.h"
 #include "Population.h"
 #include "Scenario.h"
 #include "friendship.h"
@@ -30,6 +31,7 @@ public:
 	population_plan population; //who lives where, and who goes where each day
 	Places places;
 	Behaviour behaviour;
+	Transport transport;
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;

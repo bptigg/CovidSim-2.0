@@ -75,6 +75,10 @@ public:
 
 	unsigned int get_num_agents();
 
+	//How many people the squares say are out in the town. Counting more than there are means the lists have been
+	//tangled by someone moving without going through edit_agent_location.
+	size_t count_out_and_about(size_t most_there_could_be) const;
+
 	void update_world_clock();
 
 	double get_weather_score();

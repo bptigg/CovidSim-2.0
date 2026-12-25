@@ -92,6 +92,19 @@ unsigned int Enviroment::get_size()
 	return m_grid_size;
 }
 
+size_t Enviroment::count_out_and_about(size_t most_there_could_be) const
+{
+	size_t counted = 0;
+	for (const Points& square : grid)
+	{
+		for (const agent_body* body = square.first; body != nullptr; body = body->next_on_square)
+		{
+			if (++counted > most_there_could_be) return counted; //a loop in the list, so stop before it runs for ever
+		}
+	}
+	return counted;
+}
+
 unsigned int Enviroment::get_num_agents()
 {
 	return m_num_agents;

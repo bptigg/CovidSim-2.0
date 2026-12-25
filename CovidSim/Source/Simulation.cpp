@@ -13,6 +13,7 @@ Simulation::Simulation(const simulation_options& options)
 	for (int i = 0; i < people; i++)
 	{
 		agents.push_back(std::make_shared<Agent>());
+		agents[i]->set_number((uint32_t)i);
 		agents[i]->set_age(population.people[i].age);
 
 		//people start the run at home; those with no home are spread about the town
@@ -60,6 +61,7 @@ Simulation::Simulation(const simulation_options& options)
 	}
 
 	behaviour = Behaviour(options.town, places, population);
+	transport = Transport(options.town, places);
 
 	m_movement = std::make_unique<Movement>(size, world);
 	infection = std::make_shared<Infection>(world, 1);
@@ -77,10 +79,19 @@ void Simulation::step()
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
 	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);
 
+	transport.run_vehicles(places, *world);
+
 	for (size_t i = 0; i < agents.size(); i++)
 	{
 		Agent& agent = *agents[i];
 		int wanted = behaviour.where_to_be(i, m_minute_count, minute, today, m_weather, places, agent);
+		int heading_for = transport.where_next(i, wanted, agent, places);
+		if (heading_for == NOWHERE && wanted != NOWHERE)
+		{
+			behaviour.pass_a_minute(i, agent, minute, places); //aboard something, and being carried
+			continue;
+		}
+		wanted = heading_for;
 
 		if (wanted == NOWHERE)
 		{
@@ -101,7 +112,10 @@ void Simulation::step()
 		{
 			//at the door: go in, or wait outside if it is full
 			bool working_here = behaviour.working_now(i, wanted, minute, today);
-			bool welcome = working_here || wanted == m_located[i].house || places.serving((size_t)wanted, minute, today);
+			//A station is a platform: people wait there whether or not anyone is on duty. Its staff are modelled as
+			//people with a job to go to, not as a condition for the buses running.
+			bool welcome = working_here || wanted == m_located[i].house || places.at((size_t)wanted).station
+				|| places.serving((size_t)wanted, minute, today);
 			places.leave(agent);
 			if (!welcome || !places.enter((size_t)wanted, agent, working_here))
 			{

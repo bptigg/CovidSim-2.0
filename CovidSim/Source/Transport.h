@@ -1,0 +1,89 @@
+#pragma once
+
+// The transport lines of a scenario, the vehicles running along them, and the journeys people make by them. A vehicle
+// is a place like any other, so the air on a crowded bus carries the disease as the air in a crowded room does.
+//
+// How fast each kind of transport goes and how often it runs are assumptions, gathered at the top of Transport.cpp.
+
+#include <cstdint>
+#include <vector>
+
+#include "Agent.h"
+#include "Enviroment.h"
+#include "Places.h"
+#include "Scenario.h"
+
+class Transport
+{
+public:
+	Transport() = default;
+	Transport(const scenario& town, Places& places);
+
+	// The place numbers of every vehicle, in no particular order.
+	const std::vector<size_t>& vehicles() const { return m_vehicle_places; }
+
+	// Runs the vehicles for a minute, setting people down and taking them up. Call it before people move.
+	void run_vehicles(Places& places, Enviroment& world);
+
+	// Where this person should head for on the way to where they want to be: the place itself if they are walking all
+	// the way, the station to catch something from, or NOWHERE while they are aboard and being carried.
+	int where_next(size_t person, int wanted, const Agent& agent, const Places& places);
+
+	void forget_journey(size_t person);
+
+private:
+	struct stop_on_line
+	{
+		size_t station;          // place number
+		uint32_t minutes_to_next; // to the next stop along
+	};
+
+	struct line
+	{
+		transport_type type = transport_type::BUS;
+		bool loop = false;
+		std::vector<stop_on_line> stops;
+		uint32_t headway = 10;      // minutes between vehicles
+		uint32_t vehicle_capacity = 100;
+	};
+
+	struct vehicle
+	{
+		size_t which_line = 0;
+		size_t place = 0;
+		size_t leg = 0;             // the stop it last left
+		uint32_t minutes_along = 0; // how far into that leg it is
+		bool forwards = true;
+		bool waiting_at_stop = false;
+	};
+
+	// What a person is doing about getting somewhere.
+	struct journey
+	{
+		int final_place = NOWHERE;
+		int catch_it_at = NOWHERE;  // the station to wait at, as a place number
+		int on_line = NOWHERE;      // which line they are waiting for
+		int get_off_at = NOWHERE;   // the station to leave the vehicle at
+		bool aboard = false;
+		bool plan_again = true;
+	};
+
+	std::vector<line> m_lines;
+	std::vector<vehicle> m_vehicles;
+	std::vector<size_t> m_vehicle_places;
+	std::vector<journey> m_journeys;
+
+	// The stations, and how long it takes to get between any two of them
+	std::vector<size_t> m_stations;                 // place numbers
+	std::vector<int> m_station_number;              // place number to position in m_stations, or -1
+	std::vector<uint32_t> m_minutes_between;        // from each station to each other, laid out row by row
+	std::vector<int> m_next_line;                   // which line to take for the next hop
+	std::vector<int> m_next_station;                // and where that hop ends
+
+	uint32_t minutes_from(size_t from, size_t to) const;
+	int line_for_hop(size_t from, size_t to) const;
+	void work_out_routes();
+	void plan(size_t person, int wanted, const Agent& agent, const Places& places);
+	void set_down(size_t vehicle, size_t station, Places& places, Enviroment& world);
+	void take_up(size_t vehicle, size_t station, Places& places);
+};

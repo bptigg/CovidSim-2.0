@@ -136,7 +136,7 @@ Behaviour::Behaviour(const scenario& town, const Places& places, const populatio
 	m_by_type.resize((size_t)building_type::COUNT);
 	for (size_t i = 0; i < places.count(); i++)
 	{
-		if (!places.at(i).station) m_by_type[(size_t)places.at(i).type].push_back(i);
+		if (!places.at(i).station && !places.at(i).vehicle) m_by_type[(size_t)places.at(i).type].push_back(i);
 	}
 
 	m_people.resize(population.people.size());
@@ -310,7 +310,7 @@ void Behaviour::pass_a_minute(size_t person, const Agent& agent, int minute_of_d
 	if (inside != NOWHERE)
 	{
 		const Places::building& place = places.at((size_t)inside);
-		here = place.station ? building_type::COUNT : place.type;
+		here = place.station || place.vehicle ? building_type::COUNT : place.type;
 		with_others = place.inside.size() > 1;
 	}
 

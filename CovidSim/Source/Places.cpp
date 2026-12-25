@@ -92,9 +92,28 @@ Places::Places(const scenario& town)
 	}
 }
 
+size_t Places::add_vehicle(uint32_t capacity)
+{
+	building on_the_move;
+	on_the_move.vehicle = true;
+	on_the_move.capacity = capacity;
+	m_buildings.push_back(on_the_move);
+	return m_buildings.size() - 1;
+}
+
+void Places::move(size_t which, uint32_t x, uint32_t y)
+{
+	m_buildings[which].x = x;
+	m_buildings[which].y = y;
+}
+
 bool Places::within_hours(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
 	const building& place = m_buildings[which];
+	if (place.vehicle)
+	{
+		return true; //people get on and off a vehicle through Transport, not by walking up to it
+	}
 	if (weekdays_only(place) && (day == CONSTANTS::DAY_OF_THE_WEEK::SATURDAY || day == CONSTANTS::DAY_OF_THE_WEEK::SUNDAY))
 	{
 		return false;

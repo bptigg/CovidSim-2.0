@@ -68,6 +68,7 @@ private:
 	std::string m_work_id;
 
 	std::string m_agent_id;
+	uint32_t m_number = 0;
 
 	bool m_edit = true;
 	std::mutex edit_permission;
@@ -144,6 +145,9 @@ public:
 	const std::string& task_id = m_task_id;
 	const std::string& house_id = m_house_id;
 	const std::string& agent_id = m_agent_id;
+	//Which person this is in the simulation that holds them. The simulation sets it; it is not the creation order.
+	uint32_t number() const { return m_number; }
+	void set_number(uint32_t number) { m_number = number; }
 	const int& age = m_age;
 	const double& extrovert = m_extrovert;
 

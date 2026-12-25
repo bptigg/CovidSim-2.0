@@ -36,6 +36,7 @@ public:
 	{
 		building_type type = building_type::HOUSE;
 		bool station = false;
+		bool vehicle = false; //a bus or train, which moves and only takes people on at a stop
 		uint32_t x = 0, y = 0;
 		uint32_t capacity = 0;
 		uint32_t opens = 0, closes = 0; // minutes after midnight; the same time twice means always open
@@ -63,6 +64,12 @@ public:
 
 	// When the shift numbered from 0 starts and ends. Office hours are one shift covering the whole day.
 	void shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const;
+
+	// Adds a vehicle, which belongs to no square until it is moved, and returns its place number.
+	size_t add_vehicle(uint32_t capacity);
+
+	// Moves a vehicle to a square.
+	void move(size_t which, uint32_t x, uint32_t y);
 
 	// False if the place is full. Someone already inside another place leaves it first.
 	bool enter(size_t which, Agent& agent, bool as_staff);

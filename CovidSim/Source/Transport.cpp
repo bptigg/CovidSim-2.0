@@ -1,0 +1,397 @@
+#include "Transport.h"
+
+#include <algorithm>
+#include <cmath>
+#include <queue>
+
+namespace
+{
+	//How fast each kind of transport travels, in squares a minute, and how often one comes. Assumptions.
+	double squares_a_minute(transport_type type)
+	{
+		switch (type)
+		{
+		case transport_type::LIGHT_RAIL: return 2.5;
+		case transport_type::RAPID_TRANSIT: return 3.5;
+		case transport_type::TRAIN: return 5.0;
+		default: return 1.5; //a bus, stopping and starting through the streets
+		}
+	}
+
+	uint32_t minutes_between_vehicles(transport_type type)
+	{
+		switch (type)
+		{
+		case transport_type::LIGHT_RAIL: return 8;
+		case transport_type::RAPID_TRANSIT: return 5;
+		case transport_type::TRAIN: return 30;
+		default: return 10;
+		}
+	}
+
+	uint32_t vehicle_capacity(transport_type type)
+	{
+		switch (type)
+		{
+		case transport_type::LIGHT_RAIL: return DEFAULT_CAPACITY::LIGHT_RAIL;
+		case transport_type::RAPID_TRANSIT: return DEFAULT_CAPACITY::RAPID_TRANSIT;
+		case transport_type::TRAIN: return DEFAULT_CAPACITY::TRAINS;
+		default: return DEFAULT_CAPACITY::BUS;
+		}
+	}
+
+	const uint32_t NEVER = 1000000;          //as good as no route at all
+	const uint32_t DWELL = 1;                //minutes a vehicle waits at each stop
+	const double FURTHEST_WALK_TO_A_STOP = 25; //squares; further than this and people would rather walk the whole way
+	const double WALKING_SQUARES_A_MINUTE = 1.0;
+	const size_t MOST_STATIONS_TO_ROUTE = 300; //beyond this, working out every route would cost more than it saves
+
+	double distance_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
+	{
+		double across = (double)x1 - x2, up = (double)y1 - y2;
+		return std::sqrt(across * across + up * up);
+	}
+}
+
+Transport::Transport(const scenario& town, Places& places)
+{
+	m_station_number.assign(places.count(), -1);
+	for (size_t i = 0; i < places.count(); i++)
+	{
+		if (places.at(i).station)
+		{
+			m_station_number[i] = (int)m_stations.size();
+			m_stations.push_back(i);
+		}
+	}
+
+	//Each scenario line becomes a line of stops, with the time between them from the distance and the speed.
+	for (const scenario_line& from : town.lines)
+	{
+		if (from.stops.size() < 2) continue;
+		line along;
+		along.type = from.type;
+		along.loop = from.loop;
+		along.headway = minutes_between_vehicles(from.type);
+		along.vehicle_capacity = vehicle_capacity(from.type);
+		for (uint32_t stop : from.stops)
+		{
+			//the scenario numbers stations among themselves, and the simulation counts buildings first
+			if (stop >= town.stations.size()) continue;
+			along.stops.push_back({ town.buildings.size() + stop, 0 });
+		}
+		if (along.stops.size() < 2) continue;
+
+		for (size_t i = 0; i < along.stops.size(); i++)
+		{
+			size_t next = (i + 1) % along.stops.size();
+			if (next == 0 && !along.loop) break; //the last stop of a line that turns round has nothing after it
+			const Places::building& here = places.at(along.stops[i].station);
+			const Places::building& there = places.at(along.stops[next].station);
+			double squares = distance_between(here.x, here.y, there.x, there.y);
+			along.stops[i].minutes_to_next = std::max(1u, (uint32_t)std::ceil(squares / squares_a_minute(along.type)));
+		}
+		m_lines.push_back(along);
+	}
+
+	//Enough vehicles to come round as often as the line promises, spread evenly along it.
+	for (size_t which = 0; which < m_lines.size(); which++)
+	{
+		const line& along = m_lines[which];
+		uint32_t round_trip = 0;
+		for (const stop_on_line& stop : along.stops) round_trip += stop.minutes_to_next + DWELL;
+		if (!along.loop) round_trip *= 2; //out and back again
+		uint32_t how_many = std::max(1u, round_trip / std::max(1u, along.headway));
+
+		for (uint32_t i = 0; i < how_many; i++)
+		{
+			vehicle one;
+			one.which_line = which;
+			one.place = places.add_vehicle(along.vehicle_capacity);
+			//start them spaced out along the route, so they do not all arrive together
+			uint32_t start_at = (uint32_t)((uint64_t)round_trip * i / how_many);
+			uint32_t gone = 0;
+			size_t stop = 0;
+			bool forwards = true;
+			while (true)
+			{
+				uint32_t this_leg = along.stops[stop].minutes_to_next + DWELL;
+				if (gone + this_leg > start_at || this_leg == DWELL) break;
+				gone += this_leg;
+				if (forwards && (stop + 1 < along.stops.size() || along.loop)) stop = (stop + 1) % along.stops.size();
+				else if (!along.loop) { forwards = !forwards; }
+			}
+			one.leg = stop;
+			one.forwards = forwards;
+			one.minutes_along = start_at - gone;
+			one.waiting_at_stop = one.minutes_along == 0;
+			places.move(one.place, places.at(along.stops[stop].station).x, places.at(along.stops[stop].station).y);
+			m_vehicles.push_back(one);
+			m_vehicle_places.push_back(one.place);
+		}
+	}
+
+	work_out_routes();
+	m_journeys.resize(town.people);
+}
+
+uint32_t Transport::minutes_from(size_t from, size_t to) const
+{
+	return m_minutes_between[from * m_stations.size() + to];
+}
+
+int Transport::line_for_hop(size_t from, size_t to) const
+{
+	return m_next_line[from * m_stations.size() + to];
+}
+
+//Works out the quickest way between every pair of stations, and which line to take first.
+void Transport::work_out_routes()
+{
+	size_t count = m_stations.size();
+	if (count == 0 || count > MOST_STATIONS_TO_ROUTE || m_lines.empty())
+	{
+		m_stations.clear();
+		m_station_number.assign(m_station_number.size(), -1);
+		return;
+	}
+
+	//Which lines stop where, and how long each hop takes
+	struct hop { size_t to; uint32_t minutes; size_t which_line; };
+	std::vector<std::vector<hop>> hops(count);
+	for (size_t which = 0; which < m_lines.size(); which++)
+	{
+		const line& along = m_lines[which];
+		for (size_t i = 0; i < along.stops.size(); i++)
+		{
+			size_t next = (i + 1) % along.stops.size();
+			if (next == 0 && !along.loop) break;
+			int from = m_station_number[along.stops[i].station];
+			int to = m_station_number[along.stops[next].station];
+			if (from < 0 || to < 0) continue;
+			uint32_t minutes = along.stops[i].minutes_to_next + DWELL;
+			hops[from].push_back({ (size_t)to, minutes, which });
+			//a line that does not loop runs back the other way as well
+			if (!along.loop) hops[to].push_back({ (size_t)from, minutes, which });
+		}
+	}
+
+	m_minutes_between.assign(count * count, NEVER);
+	m_next_line.assign(count * count, -1);
+	m_next_station.assign(count * count, -1);
+
+	//One shortest-path search from each station, which is quick enough for a town's worth of stops
+	for (size_t start = 0; start < count; start++)
+	{
+		std::vector<uint32_t> best(count, NEVER);
+		std::vector<int> came_from(count, -1);
+		std::vector<int> came_by(count, -1);
+		std::priority_queue<std::pair<uint32_t, size_t>, std::vector<std::pair<uint32_t, size_t>>, std::greater<>> waiting;
+		best[start] = 0;
+		waiting.push({ 0, start });
+		while (!waiting.empty())
+		{
+			auto [minutes, here] = waiting.top();
+			waiting.pop();
+			if (minutes > best[here]) continue;
+			for (const hop& step : hops[here])
+			{
+				uint32_t through = minutes + step.minutes;
+				if (through >= best[step.to]) continue;
+				best[step.to] = through;
+				came_from[step.to] = (int)here;
+				came_by[step.to] = (int)step.which_line;
+				waiting.push({ through, step.to });
+			}
+		}
+
+		//Walk each route back to the start, so that we know the first hop to take
+		for (size_t finish = 0; finish < count; finish++)
+		{
+			m_minutes_between[start * count + finish] = best[finish];
+			if (finish == start || best[finish] >= NEVER) continue;
+			size_t step = finish;
+			while (came_from[step] != (int)start) step = (size_t)came_from[step];
+			m_next_station[start * count + finish] = (int)step;
+			m_next_line[start * count + finish] = came_by[step];
+		}
+	}
+}
+
+void Transport::forget_journey(size_t person)
+{
+	m_journeys[person] = journey();
+}
+
+//Works out whether this person is better off catching something, and if so from where to where.
+void Transport::plan(size_t person, int wanted, const Agent& agent, const Places& places)
+{
+	journey& going = m_journeys[person];
+	going = journey();
+	going.final_place = wanted;
+	going.plan_again = false;
+	if (m_stations.empty() || wanted == NOWHERE) return;
+
+	std::pair<unsigned int, unsigned int> from = agent.get_location();
+	const Places::building& destination = places.at((size_t)wanted);
+	double on_foot = distance_between(from.first, from.second, destination.x, destination.y) / WALKING_SQUARES_A_MINUTE;
+
+	//The nearest station worth walking to
+	int start_station = -1;
+	double walk_to_start = FURTHEST_WALK_TO_A_STOP;
+	for (size_t i = 0; i < m_stations.size(); i++)
+	{
+		const Places::building& stop = places.at(m_stations[i]);
+		double walk = distance_between(from.first, from.second, stop.x, stop.y);
+		if (walk < walk_to_start)
+		{
+			walk_to_start = walk;
+			start_station = (int)i;
+		}
+	}
+	if (start_station < 0) return;
+
+	//And the station to get off at: the one that makes the whole journey quickest
+	int finish_station = -1;
+	double best_total = on_foot;
+	for (size_t i = 0; i < m_stations.size(); i++)
+	{
+		uint32_t ride = minutes_from((size_t)start_station, i);
+		if (ride >= NEVER) continue;
+		const Places::building& stop = places.at(m_stations[i]);
+		double walk_off = distance_between(stop.x, stop.y, destination.x, destination.y);
+		if (walk_off > FURTHEST_WALK_TO_A_STOP) continue;
+		double total = walk_to_start + ride + walk_off / WALKING_SQUARES_A_MINUTE;
+		if (total < best_total)
+		{
+			best_total = total;
+			finish_station = (int)i;
+		}
+	}
+	if (finish_station < 0 || finish_station == start_station) return;
+
+	//Which line to catch first, and where to change or get off
+	int line_to_catch = line_for_hop((size_t)start_station, (size_t)finish_station);
+	if (line_to_catch < 0) return;
+	size_t step = (size_t)start_station;
+	while (step != (size_t)finish_station)
+	{
+		int next = m_next_station[step * m_stations.size() + (size_t)finish_station];
+		if (next < 0 || line_for_hop(step, (size_t)finish_station) != line_to_catch) break;
+		step = (size_t)next;
+	}
+
+	going.catch_it_at = (int)m_stations[start_station];
+	going.on_line = line_to_catch;
+	going.get_off_at = (int)m_stations[step];
+}
+
+int Transport::where_next(size_t person, int wanted, const Agent& agent, const Places& places)
+{
+	journey& going = m_journeys[person];
+	if (going.aboard)
+	{
+		return NOWHERE; //being carried; they get off when the vehicle reaches their stop
+	}
+	if (wanted == NOWHERE)
+	{
+		if (going.final_place != NOWHERE) forget_journey(person);
+		return wanted;
+	}
+	if (going.final_place != wanted || going.plan_again)
+	{
+		plan(person, wanted, agent, places);
+	}
+	if (going.catch_it_at == NOWHERE)
+	{
+		return wanted; //walking all the way
+	}
+	return going.catch_it_at;
+}
+
+void Transport::set_down(size_t which_vehicle, size_t station, Places& places, Enviroment& world)
+{
+	const vehicle& one = m_vehicles[which_vehicle];
+	const Places::building& stop = places.at(station);
+	std::vector<Agent*> aboard = places.at(one.place).inside;
+	for (Agent* rider : aboard)
+	{
+		journey& going = m_journeys[rider->number()];
+		if (going.get_off_at != (int)station) continue;
+		places.leave(*rider);
+		//the town keeps a list of who is standing on each square, so the move has to go through it
+		world.edit_agent_location(std::make_pair(stop.x, stop.y), *rider);
+		going.aboard = false;
+		going.catch_it_at = NOWHERE;
+		going.plan_again = true; //from here they walk on, or wait for another line
+	}
+}
+
+void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
+{
+	const vehicle& one = m_vehicles[which_vehicle];
+	std::vector<Agent*> waiting = places.at(station).inside;
+	for (Agent* rider : waiting)
+	{
+		journey& going = m_journeys[rider->number()];
+		if (going.aboard || going.catch_it_at != (int)station || going.on_line != (int)one.which_line) continue;
+		if (!places.enter(one.place, *rider, false)) break; //full, so the rest wait for the next one
+		going.aboard = true;
+	}
+}
+
+void Transport::run_vehicles(Places& places, Enviroment& world)
+{
+	for (size_t i = 0; i < m_vehicles.size(); i++)
+	{
+		vehicle& one = m_vehicles[i];
+		const line& along = m_lines[one.which_line];
+		size_t here = one.leg;
+
+		if (one.waiting_at_stop)
+		{
+			//at a stop: people off, then people on, then away
+			set_down(i, along.stops[here].station, places, world);
+			take_up(i, along.stops[here].station, places);
+			one.waiting_at_stop = false;
+			one.minutes_along = 0;
+			continue;
+		}
+
+		//Which stop it is heading for
+		size_t next = here;
+		uint32_t leg_minutes = 0;
+		if (along.loop || one.forwards)
+		{
+			next = (here + 1) % along.stops.size();
+			if (!along.loop && here + 1 >= along.stops.size()) next = here;
+			leg_minutes = along.stops[here].minutes_to_next;
+		}
+		if (!along.loop && !one.forwards)
+		{
+			next = here == 0 ? 0 : here - 1;
+			leg_minutes = along.stops[next].minutes_to_next;
+		}
+		if (next == here)
+		{
+			//the end of a line that turns round
+			one.forwards = !one.forwards;
+			one.waiting_at_stop = true;
+			continue;
+		}
+
+		one.minutes_along++;
+		const Places::building& from = places.at(along.stops[here].station);
+		const Places::building& to = places.at(along.stops[next].station);
+		double how_far = leg_minutes == 0 ? 1.0 : std::min(1.0, (double)one.minutes_along / leg_minutes);
+		places.move(one.place,
+			(uint32_t)std::lround(from.x + (double)((int)to.x - (int)from.x) * how_far),
+			(uint32_t)std::lround(from.y + (double)((int)to.y - (int)from.y) * how_far));
+
+		if (one.minutes_along >= leg_minutes)
+		{
+			one.leg = next;
+			one.waiting_at_stop = true;
+		}
+	}
+}
