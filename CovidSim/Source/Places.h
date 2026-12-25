@@ -42,6 +42,7 @@ public:
 		uint32_t opens = 0, closes = 0; // minutes after midnight; the same time twice means always open
 		uint32_t staff_needed = 0;
 		uint32_t shifts = 1;            // how many shifts it takes to cover the hours
+		bool garden = false;            // houses only: somewhere of their own to sit outside
 		std::vector<Agent*> inside;
 		uint32_t staff_inside = 0;
 

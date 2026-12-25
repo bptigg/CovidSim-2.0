@@ -15,6 +15,7 @@ enum class building_type : uint8_t
 	PLACE_OF_WORSHIP = 8, PARK = 9, CAFE = 10, RESTAURANT = 11, CINEMA = 12, THEATRE = 13, SHOP = 14,
 	SUPERMARKET = 15, SHOPPING_CENTRE = 16, PUB = 17, NIGHTCLUB = 18, ARENA = 19,
 	WALKING = 20,
+	PLAYGROUND = 21, SPORTS_GROUND = 22, NATURE_RESERVE = 23,
 	COUNT
 };
 
@@ -32,6 +33,7 @@ struct scenario_building
 	uint32_t capacity = 0;
 	uint32_t opens = 0; // minutes after midnight; the same opening and closing time means always open
 	uint32_t closes = 0;
+	bool garden = false; // houses only: somewhere of their own to sit outside
 
 	bool operator==(const scenario_building&) const = default;
 };
@@ -109,6 +111,11 @@ struct disease_profile
 	// assumption, and needs checking against real data.
 	double indoor_multiplier = 1.0;
 
+	// The same thing for a place that is open to the sky. The open air carries the disease far less readily than a
+	// room does: studies of COVID-19 put outdoor spread at a small fraction of indoor spread, and a tenth is this
+	// model's assumption, which needs checking against real data.
+	double outdoor_multiplier = 0.1;
+
 	// The chance that catching it leaves someone needing a hospital bed, and the chance that it kills them, for each
 	// age band. Both are roughly what was reported for COVID-19 before vaccination, and both are assumptions that need
 	// checking against real data. Someone who needed a bed and never got one is more likely to die, by the multiplier
@@ -165,5 +172,8 @@ std::string save_scenario(const scenario& town, const std::string& filepath);
 std::string load_scenario(scenario& town, const std::string& filepath); // leaves town alone if it fails
 
 // Settings by name, such as "people" or "disease.infection_chance", so that they can be read and changed as text.
+// Whether a place is open to the sky, so that the air in it is the open air.
+bool open_to_the_sky(building_type type);
+
 std::string describe_scenario(const scenario& town);
 std::string change_scenario(scenario& town, const std::string& name, const std::string& value);

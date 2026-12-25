@@ -21,6 +21,10 @@ namespace
 	const double SHOPPING_PER_MINUTE = 1.0 / (3 * 24 * 60);
 	const double STOCKED_PER_MINUTE = 1.0 / 30;
 
+	// Someone with a garden can sit outside without going anywhere, so open spaces draw them out less often. How much
+	// less is an assumption, and needs checking against real data.
+	const double GARDEN_INSTEAD = 0.4;
+
 	//What draws a person out, and for how long. The hours are rough typical visits.
 	struct outing
 	{
@@ -45,6 +49,9 @@ namespace
 		{ building_type::THEATRE, 3.0, true, false, false, false },
 		{ building_type::PARK, 1.0, true, false, false, false },
 		{ building_type::PLACE_OF_WORSHIP, 1.0, true, false, false, false },
+		{ building_type::PLAYGROUND, 1.0, true, false, false, false },
+		{ building_type::SPORTS_GROUND, 1.5, true, false, false, false },
+		{ building_type::NATURE_RESERVE, 3.0, true, false, false, false },
 	};
 
 	//The hours, days and ages each kind of place suits, kept with the rest of the model's constants.
@@ -62,6 +69,9 @@ namespace
 		{
 		case building_type::PLACE_OF_WORSHIP: return { POW_RANGE, POW_DRANGE, POW_ARANGE };
 		case building_type::PARK: return { PARK_RANGE, PARK_DRANGE, PARK_ARANGE };
+		case building_type::PLAYGROUND: return { PLAYGROUND_RANGE, PLAYGROUND_DRANGE, PLAYGROUND_ARANGE };
+		case building_type::SPORTS_GROUND: return { SPORTS_GROUND_RANGE, SPORTS_GROUND_DRANGE, SPORTS_GROUND_ARANGE };
+		case building_type::NATURE_RESERVE: return { NATURE_RESERVE_RANGE, NATURE_RESERVE_DRANGE, NATURE_RESERVE_ARANGE };
 		case building_type::CAFE: return { CAFE_RANGE, CAFE_DRANGE, CAFE_ARANGE };
 		case building_type::RESTAURANT: return { RESTAURANT_RANGE, RESTAURANT_DRANGE, RESTAURANT_ARANGE };
 		case building_type::CINEMA: return { CINEMA_RANGE, CINEMA_DRANGE, CINEMA_ARANGE };
@@ -113,7 +123,7 @@ namespace
 	//Good weather draws people to the park and keeps them from going indoors.
 	double weather_fit(building_type type, double weather)
 	{
-		return type == building_type::PARK ? 0.3 + 1.4 * weather : 1.2 - 0.4 * weather;
+		return open_to_the_sky(type) ? 0.3 + 1.4 * weather : 1.2 - 0.4 * weather;
 	}
 
 	double distance_fit(double distance)
@@ -301,6 +311,11 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 			* age_fit(who.plan.age, fits.ages, going.age_limit)
 			* weather_fit(going.type, weather);
 		if (feels_ill) score *= 1.0 - who.traits.caution;
+		//a garden of their own will do instead of the park
+		if (open_to_the_sky(going.type) && who.plan.house != NOWHERE && places.at((size_t)who.plan.house).garden)
+		{
+			score *= GARDEN_INSTEAD;
+		}
 		if (score <= 0.01) continue;
 
 		int found = somewhere_to_go(going.type, x, y, minute_of_day, day, places);

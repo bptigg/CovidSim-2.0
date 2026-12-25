@@ -105,7 +105,9 @@ namespace
 				std::string text = word();
 				size_t equals = text.find('=');
 				std::string name = text.substr(0, equals), value = equals == std::string::npos ? "" : text.substr(equals + 1);
-				if (equals == std::string::npos) details.size = to_type<building_size>(text);
+				if (equals == std::string::npos && text == "garden") details.garden = true;
+				else if (equals == std::string::npos) details.size = to_type<building_size>(text);
+				else if (name == "garden") details.garden = value == "yes" || value == "true" || value == "1";
 				else if (name == "size") details.size = to_type<building_size>(value);
 				else if (name == "staff") details.staff = to_number(value);
 				else if (name == "capacity") details.capacity = to_number(value);
@@ -183,7 +185,7 @@ namespace
 		for (auto& [type, count] : counts) out << "  " << count << " x " << type_name(type) << "\n";
 	}
 
-	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:";
+	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:yev";
 	const char STATION_LETTERS[] = "BLRT";
 	static_assert(sizeof(BUILDING_LETTERS) - 1 == (size_t)building_type::COUNT);
 	static_assert(sizeof(STATION_LETTERS) - 1 == (size_t)transport_type::COUNT);
@@ -246,9 +248,9 @@ namespace
 	const std::vector<std::pair<std::string, std::string>>& usages()
 	{
 		static const std::vector<std::pair<std::string, std::string>> all = {
-			{ "place", "place <type> <x> <y> [size] [staff=N] [capacity=N] [hours=09:00-17:30]" },
-			{ "fill", "fill <type> <x1> <y1> <x2> <y2> [size] [staff=N] [capacity=N] [hours=09:00-17:30]" },
-			{ "change", "change <x> <y> [size=large] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "place", "place <type> <x> <y> [size] [garden] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "fill", "fill <type> <x1> <y1> <x2> <y2> [size] [garden] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "change", "change <x> <y> [size=large] [garden=yes] [staff=N] [capacity=N] [hours=09:00-17:30]" },
 			{ "clear", "clear <x> <y> [x2 y2]" },
 			{ "station", "station <x> <y> <transport>[,transport...] [staff=N] [capacity=N]" },
 			{ "line", "line <name> <transport> [colour=ff8000] [loop]" },
@@ -507,7 +509,8 @@ std::string write_script(const scenario& town)
 		};
 		while (row_matches(height)) height++;
 
-		std::string details = " " + type_name(list[i].size) + " staff=" + std::to_string(list[i].staff) + " capacity=" + std::to_string(list[i].capacity);
+		std::string details = " " + type_name(list[i].size) + (list[i].garden ? " garden" : "")
+			+ " staff=" + std::to_string(list[i].staff) + " capacity=" + std::to_string(list[i].capacity);
 		if (list[i].opens != 0 || list[i].closes != 0) details += " hours=" + hours(list[i]);
 		std::string corner = std::to_string(x) + " " + std::to_string(y);
 		if (width == 1 && height == 1) say("place " + type_name(list[i].type) + " " + corner + details);

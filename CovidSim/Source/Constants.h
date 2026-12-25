@@ -44,6 +44,9 @@ namespace TASK_CONSTANTS
 	const std::pair<double, double> NIGHTCLUB_RANGE = { 1200, 180 };
 	const std::pair<double, double> ARENA_RANGE = { 1080, 1380 };
 	const std::pair<double, double> HOME_RANGE = { 600, 1320 };
+	const std::pair<double, double> PLAYGROUND_RANGE = { 480, 1140 };    // after breakfast until dusk
+	const std::pair<double, double> SPORTS_GROUND_RANGE = { 480, 1260 }; // through the evening, under the floodlights
+	const std::pair<double, double> NATURE_RESERVE_RANGE = { 420, 1140 };
 
 	//DOTY RANGE
 	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> POW_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::MONDAY, CONSTANTS::DAY_OF_THE_WEEK::SUNDAY };
@@ -59,10 +62,16 @@ namespace TASK_CONSTANTS
 	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> NIGHTCLUB_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::THURSDAY, CONSTANTS::DAY_OF_THE_WEEK::SATURDAY };
 	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> ARENA_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::FRIDAY, CONSTANTS::DAY_OF_THE_WEEK::SATURDAY };
 	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> HOME_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::MONDAY, CONSTANTS::DAY_OF_THE_WEEK::SUNDAY };
+	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> PLAYGROUND_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::MONDAY, CONSTANTS::DAY_OF_THE_WEEK::SUNDAY };
+	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> SPORTS_GROUND_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::MONDAY, CONSTANTS::DAY_OF_THE_WEEK::SUNDAY };
+	const std::pair<CONSTANTS::DAY_OF_THE_WEEK, CONSTANTS::DAY_OF_THE_WEEK> NATURE_RESERVE_DRANGE = { CONSTANTS::DAY_OF_THE_WEEK::MONDAY, CONSTANTS::DAY_OF_THE_WEEK::SUNDAY };
 
 	//AGE RANGE
 	const std::pair<double, double> POW_ARANGE = { 0, 100 };
 	const std::pair<double, double> PARK_ARANGE = { 0, 100 };
+	const std::pair<double, double> PLAYGROUND_ARANGE = { 0, 13 };     // the swings are for children
+	const std::pair<double, double> SPORTS_GROUND_ARANGE = { 5, 70 };
+	const std::pair<double, double> NATURE_RESERVE_ARANGE = { 0, 100 };
 	const std::pair<double, double> CAFE_ARANGE = { 5, 80 };
 	const std::pair<double, double> RESTAURANT_ARANGE = { 15, 80 };
 	const std::pair<double, double> CINEMA_ARANGE = { 8, 60 };

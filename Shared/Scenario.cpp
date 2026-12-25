@@ -14,7 +14,7 @@
 namespace
 {
 	const std::string MAGIC = "CVSN";
-	const uint16_t FORMAT_VERSION = 2; // version 1 is the text format of the first CovidSim
+	const uint16_t FORMAT_VERSION = 3; // version 1 is the text format of the first CovidSim
 	const size_t HEADER_SIZE = 16;     // magic, version, two spare bytes, length of the rest, checksum
 	const size_t CHECKSUM_AT = 12;
 
@@ -170,6 +170,29 @@ namespace
 		town.child_medical_data = in.text();
 	}
 
+	// Houses with gardens, as one bit each, in the order the buildings are listed. Older files have no such section
+	// and so no gardens, and older versions of CovidSim skip it.
+	void write_gardens(writer& out, const scenario& town)
+	{
+		out.number((uint32_t)town.buildings.size());
+		uint8_t bits = 0;
+		for (size_t i = 0; i < town.buildings.size(); i++)
+		{
+			if (town.buildings[i].garden) bits |= (uint8_t)(1 << (i % 8));
+			if (i % 8 == 7 || i + 1 == town.buildings.size()) { out.number(bits); bits = 0; }
+		}
+	}
+	void read_gardens(reader& in, scenario& town)
+	{
+		uint32_t count = in.number<uint32_t>();
+		uint8_t bits = 0;
+		for (uint32_t i = 0; i < count; i++)
+		{
+			if (i % 8 == 0) bits = in.number<uint8_t>();
+			bool garden = (bits & (1 << (i % 8))) != 0;
+			if (i < town.buildings.size()) town.buildings[i].garden = garden;
+		}
+	}
 	void write_buildings(writer& out, const scenario& town)
 	{
 		out.number((uint32_t)town.buildings.size());
@@ -282,10 +305,12 @@ namespace
 	void write_air(writer& out, const scenario& town)
 	{
 		out.real(town.disease.indoor_multiplier);
+		out.real(town.disease.outdoor_multiplier);
 	}
 	void read_air(reader& in, scenario& town)
 	{
 		town.disease.indoor_multiplier = in.real();
+		if (in.left() >= sizeof(double)) town.disease.outdoor_multiplier = in.real(); // older files say only the indoor figure
 	}
 
 	void write_behaviour(writer& out, const scenario& town)
@@ -316,7 +341,7 @@ namespace
 		town.disease.admitted_after = in.real();
 	}
 
-	const std::array<section, 10> SECTIONS = { {
+	const std::array<section, 11> SECTIONS = { {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -327,6 +352,7 @@ namespace
 		{ "AIR ", write_air, read_air },
 		{ "BHVR", write_behaviour, read_behaviour },
 		{ "HLTH", write_health, read_health },
+		{ "GRDN", write_gardens, read_gardens },
 	} };
 
 	// The settings that can be read and changed by name.
@@ -405,6 +431,7 @@ namespace
 			SETTING("disease.immunity_time", disease.immunity_time),
 			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
 			SETTING("disease.indoor_multiplier", disease.indoor_multiplier),
+			SETTING("disease.outdoor_multiplier", disease.outdoor_multiplier),
 			{ "disease.hospital_chance",
 				[](const scenario& town) { return show_by_age(town.disease.hospital_chance); },
 				[](scenario& town, const std::string& text) { return read_by_age(text, town.disease.hospital_chance); } },
@@ -524,6 +551,7 @@ std::string check_scenario(const scenario& town)
 	if (!between(disease.hospital_spread, 0, 1)) return "How much an inpatient spreads needs to be between 0 and 1.";
 	if (!between(disease.admitted_after, 0, 1)) return "When someone is taken in needs to be between 0 and 1.";
 	if (!between(disease.indoor_multiplier, 0, 1000)) return "The indoor multiplier needs to be between 0 and 1,000.";
+	if (!between(disease.outdoor_multiplier, 0, 1000)) return "The outdoor multiplier needs to be between 0 and 1,000.";
 	if (!between(disease.immunity_loss_chance, 0, 1)) return "The chance of losing immunity needs to be between 0 and 1.";
 	if (disease.latent_min > disease.latent_max) return "The shortest latent period is longer than the longest one.";
 	for (uint32_t time : { disease.latent_max, disease.infectious_mean, disease.infectious_sd, disease.immunity_time })
@@ -655,6 +683,12 @@ std::string load_scenario(scenario& town, const std::string& filepath)
 	{
 		return std::string("This scenario cannot be read: ") + problem.what() + ".";
 	}
+}
+
+bool open_to_the_sky(building_type type)
+{
+	return type == building_type::PARK || type == building_type::PLAYGROUND
+		|| type == building_type::SPORTS_GROUND || type == building_type::NATURE_RESERVE;
 }
 
 std::string describe_scenario(const scenario& town)
