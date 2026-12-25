@@ -297,7 +297,26 @@ namespace
 		town.behaviour = in.type<behaviour_model>();
 	}
 
-	const std::array<section, 9> SECTIONS = { {
+	void write_health(writer& out, const scenario& town)
+	{
+		out.number((uint8_t)age_bands::COUNT);
+		for (double chance : town.disease.hospital_chance.chance) out.real(chance);
+		for (double chance : town.disease.death_chance.chance) out.real(chance);
+		out.real(town.disease.death_without_care);
+		out.real(town.disease.hospital_spread);
+		out.real(town.disease.admitted_after);
+	}
+	void read_health(reader& in, scenario& town)
+	{
+		if (in.number<uint8_t>() != age_bands::COUNT) throw std::runtime_error("it uses age bands this version does not know");
+		for (double& chance : town.disease.hospital_chance.chance) chance = in.real();
+		for (double& chance : town.disease.death_chance.chance) chance = in.real();
+		town.disease.death_without_care = in.real();
+		town.disease.hospital_spread = in.real();
+		town.disease.admitted_after = in.real();
+	}
+
+	const std::array<section, 10> SECTIONS = { {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -307,6 +326,7 @@ namespace
 		{ "AGES", write_ages, read_ages },
 		{ "AIR ", write_air, read_air },
 		{ "BHVR", write_behaviour, read_behaviour },
+		{ "HLTH", write_health, read_health },
 	} };
 
 	// The settings that can be read and changed by name.
@@ -338,6 +358,27 @@ namespace
 	bool assign(uint32_t& value, const std::string& text) { return parse(text, value); }
 	bool assign(double& value, const std::string& text) { return parse(text, value); }
 
+	std::string show_by_age(const by_age& chances)
+	{
+		std::string text;
+		for (double chance : chances.chance) text += (text.empty() ? "" : ",") + show(chance);
+		return text;
+	}
+
+	bool read_by_age(const std::string& text, by_age& chances)
+	{
+		by_age read;
+		for (size_t band = 0, from = 0; band < age_bands::COUNT; band++)
+		{
+			size_t comma = text.find(',', from);
+			if ((comma == std::string::npos) != (band + 1 == age_bands::COUNT)) return false;
+			if (!parse(text.substr(from, comma - from), read.chance[band])) return false;
+			from = comma + 1;
+		}
+		chances = read;
+		return true;
+	}
+
 	// find returns the setting's place in a scenario, for example [](auto& town) -> auto& { return town.people; }
 	template<typename Find> setting make(const std::string& name, Find find)
 	{
@@ -364,6 +405,15 @@ namespace
 			SETTING("disease.immunity_time", disease.immunity_time),
 			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
 			SETTING("disease.indoor_multiplier", disease.indoor_multiplier),
+			{ "disease.hospital_chance",
+				[](const scenario& town) { return show_by_age(town.disease.hospital_chance); },
+				[](scenario& town, const std::string& text) { return read_by_age(text, town.disease.hospital_chance); } },
+			{ "disease.death_chance",
+				[](const scenario& town) { return show_by_age(town.disease.death_chance); },
+				[](scenario& town, const std::string& text) { return read_by_age(text, town.disease.death_chance); } },
+			SETTING("disease.death_without_care", disease.death_without_care),
+			SETTING("disease.hospital_spread", disease.hospital_spread),
+			SETTING("disease.admitted_after", disease.admitted_after),
 			{ "behaviour",
 				[](const scenario& town) { return std::string(town.behaviour == behaviour_model::TIMETABLE ? "timetable" : "rules"); },
 				[](scenario& town, const std::string& text)
@@ -463,6 +513,16 @@ std::string check_scenario(const scenario& town)
 	const disease_profile& disease = town.disease;
 	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 squares.";
 	if (!between(disease.infection_chance, 0, 1)) return "The infection chance needs to be between 0 and 1.";
+	for (const by_age* chances : { &disease.hospital_chance, &disease.death_chance })
+	{
+		for (double chance : chances->chance)
+		{
+			if (!between(chance, 0, 1)) return "Each chance of needing a bed or of dying needs to be between 0 and 1.";
+		}
+	}
+	if (!between(disease.death_without_care, 0, 1000)) return "The extra risk without care needs to be between 0 and 1,000.";
+	if (!between(disease.hospital_spread, 0, 1)) return "How much an inpatient spreads needs to be between 0 and 1.";
+	if (!between(disease.admitted_after, 0, 1)) return "When someone is taken in needs to be between 0 and 1.";
 	if (!between(disease.indoor_multiplier, 0, 1000)) return "The indoor multiplier needs to be between 0 and 1,000.";
 	if (!between(disease.immunity_loss_chance, 0, 1)) return "The chance of losing immunity needs to be between 0 and 1.";
 	if (disease.latent_min > disease.latent_max) return "The shortest latent period is longer than the longest one.";

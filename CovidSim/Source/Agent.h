@@ -24,6 +24,11 @@ struct agent_body
 	Agent* agent = nullptr;
 	infection_state health{};
 	task_state task{};
+	bool needs_care = false;      //this illness is bad enough to need a hospital bed
+	bool ready_for_care = false;  //and far enough along that they should be taken in
+	bool in_care = false;         //they are in a hospital bed now
+	bool had_care = false;        //they were in one at some point during this illness
+
 	int inside = -1;              //which place, or -1 when out in the town
 	uint32_t inside_position = 0; //where in that place's list, so leaving is quick
 	bool inside_as_staff = false; //they are working there, rather than visiting
@@ -31,7 +36,7 @@ struct agent_body
 
 enum class agent_body::infection_state : unsigned char
 {
-	SUCEPTIBLE = 0, LATENT, INFECTED, REMOVED
+	SUCEPTIBLE = 0, LATENT, INFECTED, REMOVED, DEAD
 };
 
 enum class agent_body::task_state : unsigned char
@@ -108,6 +113,21 @@ public:
 		m_body->inside_as_staff = as_staff;
 	}
 	bool working_here() const { return m_body->inside_as_staff; }
+
+	//Whether this illness needs a hospital bed, and how far that has got. Infection sets these; Places sets in_care
+	//when they go in and out.
+	bool needs_care() const { return m_body->needs_care; }
+	void set_needs_care(bool needs) { m_body->needs_care = needs; }
+	bool ready_for_care() const { return m_body->ready_for_care; }
+	void set_ready_for_care(bool ready) { m_body->ready_for_care = ready; }
+	bool in_hospital() const { return m_body->in_care; }
+	void set_in_hospital(bool in_care)
+	{
+		m_body->in_care = in_care;
+		m_body->had_care = m_body->had_care || in_care;
+	}
+	bool had_care() const { return m_body->had_care; }
+	void set_had_care(bool had) { m_body->had_care = had; }
 	uint32_t get_inside_position() const { return m_body->inside_position; }
 
 	task_state get_task_state() const { return m_body->task; }

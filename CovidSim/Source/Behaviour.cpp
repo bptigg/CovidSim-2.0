@@ -183,6 +183,30 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	resident& who = m_people[person];
 	bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
 
+	//Anyone ill enough to need a bed goes looking for one, and stays until they are over it
+	if (agent.needs_care() && agent.ready_for_care())
+	{
+		if (agent.in_hospital())
+		{
+			return agent.get_inside();
+		}
+		uint32_t from_x = 0, from_y = 0;
+		if (who.plan.house != NOWHERE)
+		{
+			from_x = places.at((size_t)who.plan.house).x;
+			from_y = places.at((size_t)who.plan.house).y;
+		}
+		int bed = somewhere_to_go(building_type::HOSPITAL, from_x, from_y, minute_of_day, day, places);
+		if (bed != NOWHERE)
+		{
+			give_up(person);
+			return bed;
+		}
+		//no bed to be had, so they stay at home and hope
+		give_up(person);
+		return who.plan.house;
+	}
+
 	//School and work come first, unless feeling ill keeps them in
 	bool due_at_work = who.plan.daily_place != NOWHERE && !who.plan.rests_on(day)
 		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends);

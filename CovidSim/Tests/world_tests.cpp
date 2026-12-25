@@ -141,8 +141,21 @@ TEST("routine: workers are at work in the day and home at night")
 	Simulation simulation(options);
 
 	CHECK_EQUAL(at_time(simulation, 3 * 60)[B::HOUSE], 20u);
-	CHECK_EQUAL(at_time(simulation, 12 * 60)[B::GENERIC_WORK], 20u);
-	CHECK_EQUAL(at_time(simulation, 12 * 60)[B::HOUSE], 0u);
+
+	// Everyone who is well is at work at noon. One person starts the outbreak, and a careful person who feels ill
+	// stays at home, so we count the well ones rather than the heads in each building.
+	at_time(simulation, 12 * 60);
+	size_t well_at_work = 0, well_elsewhere = 0;
+	for (auto& agent : simulation.agents)
+	{
+		if (agent->get_infection_state() == Agent::infection_state::INFECTED) continue;
+		int where = agent->get_inside();
+		bool at_work = where >= 0 && simulation.places.at(where).type == B::GENERIC_WORK;
+		(at_work ? well_at_work : well_elsewhere)++;
+	}
+	CHECK(well_at_work >= 19);
+	CHECK_EQUAL(well_elsewhere, 0u);
+
 	CHECK_EQUAL(at_time(simulation, 21 * 60)[B::HOUSE], 20u);
 }
 

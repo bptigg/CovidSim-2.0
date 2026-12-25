@@ -49,7 +49,7 @@ cvsn edit market-town.cvsn < Scenarios/market-town.txt
 
 `cvsn script town.cvsn` does the reverse and prints the commands that rebuild a town, so that scenarios can be compared in git.
 
-People in a scenario live in its houses, work or go to school on their own hours, and go out when they feel like it: `set behaviour timetable` turns that off and leaves only work, school and home, so the two can be compared. Buses and trains run along the lines, and people catch them when that beats walking, changing lines where they must. A crowded vehicle spreads the disease as a crowded room does. The graphical editor cannot save or open scenarios yet; it is meant to be built on the same code as `cvsn`, in `Shared/Editor.h`.
+People in a scenario live in its houses, work or go to school on their own hours, and go out when they feel like it: `set behaviour timetable` turns that off and leaves only work, school and home, so the two can be compared. Buses and trains run along the lines, and people catch them when that beats walking, changing lines where they must. A crowded vehicle spreads the disease as a crowded room does. People who fall badly ill are taken into hospital if there is a bed, where they spread it less and are less likely to die; the run records how many are in hospital and how many have died. The graphical editor cannot save or open scenarios yet; it is meant to be built on the same code as `cvsn`, in `Shared/Editor.h`.
 
 ## Speed and checks
 

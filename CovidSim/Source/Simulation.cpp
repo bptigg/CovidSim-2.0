@@ -68,9 +68,7 @@ Simulation::Simulation(const simulation_options& options)
 	infection->set_disease(options.town.disease);
 	infection->set_places(&places);
 
-	agents[0]->set_infection_state(Agent::infection_state::INFECTED);
-	agents[0]->set_recovery_time(rng::Normal_distribution(options.town.disease.infectious_mean, options.town.disease.infectious_sd));
-	infection->set_infection_vector(std::vector<std::shared_ptr<Agent>>{ agents[0] });
+	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
 
 void Simulation::step()
@@ -84,6 +82,11 @@ void Simulation::step()
 	for (size_t i = 0; i < agents.size(); i++)
 	{
 		Agent& agent = *agents[i];
+		if (agent.get_infection_state() == Agent::infection_state::DEAD)
+		{
+			places.leave(agent); //the dead are taken away, and go nowhere else
+			continue;
+		}
 		int wanted = behaviour.where_to_be(i, m_minute_count, minute, today, m_weather, places, agent);
 		int heading_for = transport.where_next(i, wanted, agent, places);
 		if (heading_for == NOWHERE && wanted != NOWHERE)

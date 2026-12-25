@@ -1,5 +1,7 @@
 #include "Infection.h"
 
+#include <algorithm>
+
 double Infection::get_distance(const int x_1, const int x_2, const int y_1, const int y_2)
 {
 	int delta_x = x_2 - x_1;
@@ -8,9 +10,20 @@ double Infection::get_distance(const int x_1, const int x_2, const int y_1, cons
 	return std::sqrt(delta_x * delta_x + delta_y * delta_y);
 }
 
-void Infection::set_infection_vector(std::vector<std::shared_ptr<Agent>> infected)
+void Infection::start_them_off(std::vector<std::shared_ptr<Agent>> infected)
 {
 	infected_agents = infected;
+	for (std::shared_ptr<Agent>& agent : infected_agents)
+	{
+		//they are already past the latent stage, so their illness is set up here rather than when it would have begun
+		agent->set_infection_state(Agent::infection_state::INFECTED);
+		agent->set_infected_time(0);
+		agent->set_recovered_time(0);
+		agent->set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
+		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)]));
+		agent->set_ready_for_care(false);
+		agent->set_had_care(false);
+	}
 }
 
 const unsigned int Infection::num_latent()
@@ -23,6 +36,16 @@ const unsigned int Infection::num_infected()
 	return infected_agents.size();
 }
 
+const unsigned int Infection::num_in_hospital() const
+{
+	unsigned int patients = 0;
+	for (const std::shared_ptr<Agent>& agent : infected_agents)
+	{
+		patients += agent->in_hospital() ? 1 : 0;
+	}
+	return patients;
+}
+
 const unsigned int Infection::num_recovered()
 {
 	return recovered_agents.size();
@@ -30,7 +53,7 @@ const unsigned int Infection::num_recovered()
 
 const unsigned int Infection::num_sucept()
 {
-	return m_world->get_num_agents() - num_latent() - num_infected() - num_recovered();
+	return m_world->get_num_agents() - num_latent() - num_infected() - num_recovered() - m_dead;
 }
 
 
@@ -70,6 +93,10 @@ void Infection::update_infected_vector()
 		//restart the timer so that the infectious period is counted separately from the latent period
 		agent->set_infected_time(0);
 		agent->set_infection_state(Agent::infection_state::INFECTED);
+		//and we learn whether this is going to be one of the bad ones
+		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)]));
+		agent->set_ready_for_care(false);
+		agent->set_had_care(false);
 		infected_agents.push_back(agent);
 		return true;
 	});
@@ -80,14 +107,52 @@ void Infection::update_infected()
 	std::erase_if(infected_agents, [this](std::shared_ptr<Agent>& agent)
 	{
 		agent->set_infected_time(agent->get_infected_time() + 1);
+		//the bad cases need a bed partway through, not the moment they fall ill
+		if (agent->needs_care() && !agent->ready_for_care()
+			&& agent->get_infected_time() >= agent->get_recovery_time() * m_disease.admitted_after)
+		{
+			agent->set_ready_for_care(true);
+		}
 		if (agent->get_infected_time() < agent->get_recovery_time())
 		{
 			return false;
 		}
-		agent->set_infection_state(Agent::infection_state::REMOVED);
-		recovered_agents.push_back(agent);
+		decide_outcome(*agent);
+		if (agent->get_infection_state() == Agent::infection_state::REMOVED)
+		{
+			recovered_agents.push_back(agent);
+		}
 		return true;
 	});
+}
+
+size_t Infection::band_for(const Agent& agent) const
+{
+	for (size_t band = age_bands::COUNT; band-- > 0;)
+	{
+		if (agent.age >= (int)age_bands::LOWEST_AGE[band]) return band;
+	}
+	return 0;
+}
+
+//The end of the illness: they either come through it or they do not.
+void Infection::decide_outcome(Agent& agent)
+{
+	double chance = m_disease.death_chance.chance[band_for(agent)];
+	if (agent.needs_care() && !agent.had_care())
+	{
+		chance *= m_disease.death_without_care; //nobody could take them in
+	}
+	agent.set_needs_care(false);
+	agent.set_ready_for_care(false);
+
+	if (rng::Chance(std::min(1.0, chance)))
+	{
+		agent.set_infection_state(Agent::infection_state::DEAD);
+		m_dead++;
+		return;
+	}
+	agent.set_infection_state(Agent::infection_state::REMOVED);
 }
 
 void Infection::update_recovered_vector()
@@ -161,12 +226,14 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		{
 			continue;
 		}
-		unsigned int infectious = 0;
+		double infectious = 0;
 		for (Agent* agent : place.inside)
 		{
-			infectious += agent->get_infection_state() == Agent::infection_state::INFECTED ? 1 : 0;
+			if (agent->get_infection_state() != Agent::infection_state::INFECTED) continue;
+			//someone in a bed is kept apart from the others, so they spread less
+			infectious += agent->in_hospital() ? m_disease.hospital_spread : 1.0;
 		}
-		if (infectious == 0)
+		if (infectious <= 0)
 		{
 			continue;
 		}
