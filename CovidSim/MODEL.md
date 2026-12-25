@@ -144,7 +144,7 @@ Left out: people tiring of the rules, a vaccine wearing off or needing a second 
 to isolate (the careful do so already), schools staying open for key workers' children, help for those who lose their
 work, and any difference in how seriously people take the disease as it spreads.
 
-MEASURED_HERE
+The effects of these rules have not yet been measured and written up (stage 8 is unfinished).
 
 ## What is deliberately left out
 
