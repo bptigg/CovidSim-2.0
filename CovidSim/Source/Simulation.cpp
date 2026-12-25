@@ -89,6 +89,7 @@ void Simulation::step()
 	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);
 
 	transport.run_vehicles(places, *world);
+	behaviour.clear_away_meet_ups(m_minute_count);
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{

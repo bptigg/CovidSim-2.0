@@ -7,6 +7,7 @@
 // changed in one place, and so that a trained network can later be put in their stead and the two compared.
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -70,11 +71,19 @@ public:
 
 	const std::vector<meeting>& meetings() const { return m_meetings; }
 
+	//What friends have arranged between themselves and have not finished with, by a number that is never used twice.
+	//Whoever suggested it comes first in who. Meetups.cpp looks after these.
+	const std::map<uint32_t, meeting>& meet_ups() const { return m_meet_ups; }
+
 	//Who someone knows. Friends live in other households, so that visiting one means two households meeting, which
 	//is how a disease gets from one home to another. People sharing a house with strangers are the exception.
 	const std::vector<uint32_t>& friends_of(size_t person) const { return m_people[person].friends; }
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
+
+	//Forgets what friends arranged once it is over, so that a long run does not fill up with old evenings. Called once
+	//a minute, and has a look round once an hour.
+	void clear_away_meet_ups(uint32_t minute_count);
 
 	// They could not get in, so they will think again.
 	void give_up(size_t person);
@@ -99,6 +108,8 @@ private:
 		bool keeps_apart = false;
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
+		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
+		std::vector<uint32_t> meeting_up; // and those they have said they will come to, and not yet set off for
 	};
 
 	std::vector<resident> m_people;
@@ -106,6 +117,8 @@ private:
 	behaviour_model m_model = behaviour_model::RULES;
 	std::set<int> m_house_shares; // houses where unrelated adults live together
 	std::vector<meeting> m_meetings;
+	std::map<uint32_t, meeting> m_meet_ups;
+	uint32_t m_next_meet_up = 0;
 	void arrange_meetings(const Places& places);
 	int meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		const Places& places) const;
@@ -114,5 +127,27 @@ private:
 
 	int choose(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		double weather, const Places& places, bool feels_ill);
+	//How well a kind of place suits someone of this age at this time, and how much a distance puts people off.
+	static double how_it_suits(building_type type, uint32_t age, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+		double weather);
+	static double worth_the_trip(double distance);
+	static double wants_to_stay_in(const resident& who, bool feels_ill);
+	static void set_off(resident& who, int where, double hours, uint32_t minute_count, int getting_there,
+		const Places& places);
+
+	//Friends asking friends along. All in Meetups.cpp.
+	bool ask_friends_along(size_t person, int where, double hours, uint32_t minute_count, int minute_of_day,
+		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places, bool feels_ill);
+	bool find_a_time(const resident& who, meeting& plan, uint32_t minute_count, int minute_of_day,
+		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places) const;
+	bool willing_to_meet(size_t person, bool feels_ill) const;
+	bool free_then(const resident& who, uint32_t starts, uint32_t lasts, uint32_t minute_count,
+		CONSTANTS::DAY_OF_THE_WEEK day) const;
+	void answer_friends(size_t person, uint32_t minute_count, CONSTANTS::DAY_OF_THE_WEEK day, double weather,
+		const Places& places, const Agent& agent);
+	bool off_to_meet(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+		double weather, const Places& places, const Agent& agent);
+	bool about_to_meet(const resident& who, uint32_t minute_count) const;
+
 	int somewhere_to_go(building_type type, uint32_t x, uint32_t y, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const;
 };
