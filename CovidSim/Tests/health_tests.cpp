@@ -209,34 +209,41 @@ TEST("health: everyone is counted, alive or dead")
 	CHECK_EQUAL(wrong, 0u);
 }
 
-TEST("health: taking the sick into hospital slows the disease down")
+TEST("health: a ward spreads it less than a room full of the same people would")
 {
-	// Two towns alike but for the care. People share a workplace, so the disease can travel between households; when
-	// the sick are taken into hospital instead, it should travel less.
-	auto caught_in = [](const std::string& hospital_chance)
+	// Two crowds of the same size with the same number of infectious among them, for the same hour: one in a
+	// hospital, one in a hall. The hospital should be the safer of the two, because it is wards of a few beds
+	// rather than one room, and because someone in a bed is kept apart from the others.
+	auto caught_in = [](const std::string& place_command, B type)
 	{
+		scenario town = build({ "fill house 0 0 9 9", place_command }, 60);
+		change_scenario(town, "ages", "0,0,100,0,0");
 		simulation_options options;
-		options.seed = 57;
-		options.town = build({ "fill house 0 0 9 9", "place work 20 20 staff=400 capacity=400",
-			"place hospital 25 25 staff=40 capacity=400" }, 400);
-		options.town.disease.latent_min = 1440;
-		options.town.disease.latent_max = 1440;
-		options.town.disease.infectious_mean = 7200;
-		options.town.disease.infectious_sd = 60;
-		options.town.disease.infection_chance = 0.002;    // catching enough that it certainly gets about
-		options.town.disease.immunity_time = 100 * 1440; // and nobody loses it while we are counting
-		change_scenario(options.town, "ages", "0,0,100,0,0");
-		change_scenario(options.town, "disease.hospital_chance", hospital_chance);
-		change_scenario(options.town, "disease.death_chance", "0,0,0,0,0");
+		options.seed = 64;
+		options.town = town;
+		options.town.disease.infection_chance = 0.0004;
 		Simulation simulation(options);
-		for (int minute = 0; minute < 40 * 1440; minute++) simulation.step();
-		return 400 - simulation.infection->num_sucept();
+		size_t where = 0;
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			if (!simulation.places.at(i).station && simulation.places.at(i).type == type) { where = i; break; }
+		}
+		for (auto& agent : simulation.agents)
+		{
+			simulation.places.leave(*agent);
+			simulation.places.enter(where, *agent, false);
+		}
+		std::vector<std::shared_ptr<Agent>> ill(simulation.agents.begin(), simulation.agents.begin() + 6);
+		simulation.infection->start_them_off(ill);
+		for (int minute = 0; minute < 120; minute++) simulation.infection->run_infection(Infection::infection_type::INDOORS);
+		return simulation.infection->num_latent();
 	};
-	unsigned int nobody_admitted = caught_in("0,0,0,0,0");
-	unsigned int all_admitted = caught_in("1,1,1,1,1");
-	std::cout << "    " << nobody_admitted << " caught it with nobody taken in, " << all_admitted << " with everyone taken in\n";
-	CHECK(nobody_admitted > 20); // the town's own mixing spread it about
-	CHECK(all_admitted < nobody_admitted);
+	unsigned int in_a_hall = caught_in("place place-of-worship 25 25 capacity=100 staff=0", B::PLACE_OF_WORSHIP);
+	unsigned int on_a_ward = caught_in("place hospital 25 25 capacity=100 staff=0", B::HOSPITAL);
+	std::cout << "    two hours with six infectious: " << in_a_hall << " caught it in the hall, "
+		<< on_a_ward << " on the ward\n";
+	CHECK(in_a_hall > 0);
+	CHECK(on_a_ward < in_a_hall);
 }
 
 TEST("health: the run writes down admissions and deaths")

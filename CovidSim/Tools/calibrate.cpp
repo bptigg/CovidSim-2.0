@@ -85,9 +85,60 @@ namespace
 	}
 }
 
+namespace
+{
+	// How many people one case passes it to, in a town where everyone else can still catch it. Counted over a
+	// single round of the disease, from a scattering of first cases, so that nobody is running out of people to
+	// infect yet.
+	double passed_on_to(const scenario& town, double outside, unsigned int seed)
+	{
+		simulation_options options;
+		options.seed = seed;
+		options.town = town;
+		options.town.disease.outside_the_home = outside;
+		Simulation simulation(options);
+		std::vector<std::shared_ptr<Agent>> first_cases;
+		for (size_t i = 0; i < simulation.agents.size(); i += 12) first_cases.push_back(simulation.agents[i]);
+		simulation.infection->start_them_off(first_cases);
+		int one_round = (int)(town.disease.latent_max + town.disease.infectious_mean) / 1440 + 3;
+		for (int minute = 0; minute < one_round * 1440; minute++) simulation.step();
+		unsigned int caught = (unsigned int)(simulation.agents.size() - first_cases.size())
+			- simulation.infection->num_sucept();
+		return (double)caught / (double)first_cases.size();
+	}
+}
+
 int main(int argc, char** argv)
 {
 	const double TARGET = 0.30; // what studies of COVID-19 report for a household with one case and no precautions
+
+	//Fitting how much to scale up contact outside the home, so that a town gives the R0 that was observed.
+	if (argc > 2 && std::string(argv[1]) == "outside")
+	{
+		const double WANTED = 3.0;
+		scenario town;
+		std::string problem = load_scenario(town, argv[2]);
+		if (!problem.empty()) { std::cout << problem << "\n"; return 1; }
+		if (argc > 3)
+		{
+			std::cout << "scaling " << argv[3] << " gives R0 " << passed_on_to(town, std::stod(argv[3]), 1) << "\n";
+			return 0;
+		}
+		std::cout << "Fitting how much to scale up contact outside the home, so that " << argv[2]
+			<< " gives an R0 of " << WANTED << ".\n";
+		double low = 1, high = 400, fitted = 1;
+		for (int step = 0; step < 12; step++)
+		{
+			double middle = std::sqrt(low * high);
+			double r0 = (passed_on_to(town, middle, 1 + (unsigned int)step) + passed_on_to(town, middle, 101 + (unsigned int)step)) / 2;
+			std::cout << "  " << middle << " gives R0 " << r0 << "\n";
+			fitted = middle;
+			if (r0 < WANTED) low = middle; else high = middle;
+			if (std::abs(r0 - WANTED) < 0.15) break;
+		}
+		std::cout << "\noutside the home: " << fitted << "\n";
+		return 0;
+	}
 
 	if (argc > 1)
 	{

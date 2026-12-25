@@ -129,7 +129,7 @@ TEST("open air: the same crowd catches it far less in a park than in a hall")
 		simulation_options options;
 		options.seed = 11;
 		options.town = town;
-		options.town.disease.infection_chance = 0.1; // a catching disease, so an hour is enough to tell the two apart
+		options.town.disease.infection_chance = 0.002; // catching, but not so much that everyone has it by the end
 		Simulation simulation(options);
 		size_t venue = find_place(simulation, type);
 		for (auto& agent : simulation.agents)

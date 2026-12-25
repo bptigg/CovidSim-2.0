@@ -18,6 +18,7 @@
 #include "Movement.h"
 #include "Random.h"
 #include "Editor.h"
+#include "EditorCommands.h"
 #include "Scenario.h"
 #include "Simulation.h"
 #include "clock.h"
@@ -56,10 +57,15 @@ namespace
 			enviroment->initilise_agent_location(agents);
 
 			infection = std::make_shared<Infection>(enviroment, infected);
+			infection->set_square_size(3); //a square of this world is a few paces across, so two on one are together
 			Agents first;
 			for (unsigned int i = 0; i < infected; i++) first.push_back(agents[i]);
 			infection->start_them_off(first);
-			for (unsigned int i = 0; i < infected; i++) agents[i]->set_recovery_time(1000000); //ill for as long as the test needs
+			for (unsigned int i = 0; i < infected; i++)
+			{
+				agents[i]->set_recovery_time(1000000); //ill for as long as the test needs
+				agents[i]->set_gives_off(1.0);         //and gives off an ordinary amount, not a drawn one
+			}
 		}
 
 		void step(int times = 1)
@@ -222,39 +228,50 @@ TEST("nobody walks off the edge of the town")
 	CHECK(!outside);
 }
 
-TEST("in the default town, one case infects about three others if nobody is immune")
+TEST("the disease is as catching as the households it was fitted to")
 {
-	// Expected infections = people in range per minute x infectious minutes x chance per minute.
-	rng::set_seed(1);
-	std::vector<std::pair<int, int>> places;
-	for (int i = 0; i < 200; i++) places.push_back({ rng::Random_number(0, 40), rng::Random_number(0, 40) });
-	Agents agents;
-	for (auto& place : places) { agents.push_back(std::make_shared<Agent>()); agents.back()->set_location(place); }
-	auto weather_matrix = [](int size) { return std::make_shared<Matrix<double>>(size, size, 1.0 / size); };
-	auto world = std::make_shared<Enviroment>(40, 200, CONSTANTS::DAY_OF_THE_WEEK::MONDAY, std::make_unique<world_clock>(),
-		std::make_unique<weather>(weather_matrix(5), weather_matrix(4), weather_matrix(4)));
-	world->initilise_agent_location(agents);
-	Movement movement(40, world);
+	// How catching the disease is, is fitted to this one measured figure: of the people living with a case, about
+	// three in ten catch it. Tools/calibrate.cpp does the fitting over thousands of households; this checks that
+	// the figure in the scenario still gives the right answer, over as many households as a test can afford.
+	scenario_editor editor;
+	editor.start(scenario());
+	std::ostringstream out;
+	run_command(editor, "set grid_size 22", out);
+	run_command(editor, "fill house 0 0 19 19", out);
+	simulation_options options;
+	options.seed = 90;
+	options.town = editor.town();
+	options.town.people = 400 * 4;
+	options.town.behaviour = behaviour_model::TIMETABLE; // nobody goes anywhere, so the house is the only risk
+	options.town.disease.immunity_time = 1000 * 1440;
+	Simulation simulation(options);
 
-	double pairs = 0;
-	const int minutes = 5000;
-	for (int minute = 0; minute < minutes; minute++)
+	std::vector<std::shared_ptr<Agent>> first_cases;
+	std::vector<bool> has_a_case(simulation.places.count(), false);
+	for (size_t i = 0; i < simulation.agents.size(); i++)
 	{
-		for (auto& agent : agents) movement.update_agent(agent);
-		if (minute < 1000) continue; // let the starting positions wash out
-		for (size_t a = 0; a < agents.size(); a++)
-			for (size_t b = 0; b < agents.size(); b++)
-			{
-				auto [ax, ay] = agents[a]->get_location();
-				auto [bx, by] = agents[b]->get_location();
-				if (a != b && std::hypot((double)ax - bx, (double)ay - by) < 2) pairs++;
-			}
+		int house = simulation.population.people[i].house;
+		if (house < 0 || has_a_case[(size_t)house]) continue;
+		has_a_case[(size_t)house] = true;
+		first_cases.push_back(simulation.agents[i]);
 	}
-	double in_range = pairs / (minutes - 1000) / agents.size();
-	double r0 = in_range * disease_profile().infectious_mean * disease_profile().infection_chance;
-	std::cout << "    people in range " << in_range << ", R0 " << r0 << "\n";
-	CHECK(r0 > 2.7);
-	CHECK(r0 < 3.3);
+	simulation.infection->start_them_off(first_cases);
+	for (int minute = 0; minute < 20 * 1440; minute++) simulation.step();
+
+	size_t others = 0, caught = 0;
+	std::vector<bool> brought_it(simulation.agents.size(), false);
+	for (auto& agent : first_cases) brought_it[agent->number()] = true;
+	for (size_t i = 0; i < simulation.agents.size(); i++)
+	{
+		if (simulation.population.people[i].house < 0 || brought_it[i]) continue;
+		others++;
+		caught += simulation.agents[i]->get_infection_state() != Agent::infection_state::SUCEPTIBLE ? 1 : 0;
+	}
+	double attack_rate = others == 0 ? 0 : (double)caught / (double)others;
+	std::cout << "    of " << others << " people living with a case, " << caught << " caught it ("
+		<< attack_rate * 100 << "%)\n";
+	CHECK(attack_rate > 0.20); // studies of COVID-19 report between a fifth and two fifths
+	CHECK(attack_rate < 0.42);
 }
 
 TEST("a full 21-day run finishes and everyone is accounted for every minute")
@@ -266,7 +283,9 @@ TEST("a full 21-day run finishes and everyone is accounted for every minute")
 	for (size_t i = 0; i < run["suceptible"].size(); i++)
 	{
 		if (run["latent"].size() <= i || run["infected"].size() <= i || run["recovered"].size() <= i
-			|| run["suceptible"][i] + run["latent"][i] + run["infected"][i] + run["recovered"][i] != 200) wrong++;
+			|| run["dead"].size() <= i
+			|| run["suceptible"][i] + run["latent"][i] + run["infected"][i] + run["recovered"][i]
+				+ run["dead"][i] != 200) wrong++;
 	}
 	CHECK_EQUAL(wrong, 0u);
 }
@@ -344,8 +363,8 @@ TEST("the file layout does not change by accident")
 	std::string bytes = read_bytes(path);
 	unsigned int hash = 2166136261u;
 	for (unsigned char byte : bytes) hash = (hash ^ byte) * 16777619u;
-	CHECK_EQUAL(bytes.size(), 503u);
-	CHECK_EQUAL(hash, 1565600868u);
+	CHECK_EQUAL(bytes.size(), 531u);
+	CHECK_EQUAL(hash, 1080740588u);
 	std::filesystem::remove(path);
 }
 
@@ -434,7 +453,7 @@ TEST("the simulation uses the disease in the scenario")
 	options.town.disease.immunity_loss_chance = 1;
 	options.town.disease.death_chance = by_age(); // this test is about the timings, so nobody dies of it
 	options.town.disease.infection_chance = 1;
-	options.town.disease.infection_radius = 100; // everyone in town
+	options.town.disease.infection_radius = 4000; // metres: the whole town, whatever its grid
 	Simulation simulation(options);
 	auto run = [&](int minutes) { for (int i = 0; i < minutes; i++) simulation.step(); };
 	run(1);

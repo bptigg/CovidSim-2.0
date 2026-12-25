@@ -21,6 +21,7 @@ struct air_space
 	double crowd_most;   // and the most it ever gets, however tightly packed
 	double crowd_group;  // the fewest, because people arrive in twos and threes and stand with them
 	double activity;     // how loudly people behave here: quiet 0.4, talking 1.0, shouting or singing 4.0
+	uint32_t one_room_holds; // where a place is really many small rooms, how many people are in each; 0 for one space
 };
 
 // Virus left in the air dies and settles as well as being blown away, which removes about this much an hour on top of

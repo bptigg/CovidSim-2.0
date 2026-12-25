@@ -95,7 +95,7 @@ struct disease_profile
 {
 	std::string name = "COVID-19";
 	double infection_radius = 2;           // metres; people closer than this, out of doors, can catch it
-	double infection_chance = 4.9e-5;     // fitted by Tools/calibrate.cpp to a household attack rate of 30%
+	double infection_chance = 7.5e-5;     // fitted by Tools/calibrate.cpp to a household attack rate of 30%
 	uint32_t latent_min = 2880;
 	uint32_t latent_max = 4320;
 	uint32_t infectious_mean = 14400;
@@ -127,6 +127,24 @@ struct disease_profile
 	// How much of their usual spreading an inpatient does: they are kept apart from other people, but not completely.
 	double hospital_spread = 0.25;
 
+	// How much of their usual share of the air someone who feels ill and is keeping apart at home still puts into
+	// it. Isolating in a spare room is far weaker than it sounds: most of a household's air is shared sooner or
+	// later, and much of the spreading is done before anyone feels ill at all. An assumption.
+	double isolation_spread = 0.6;
+
+	// How much the model's contacts outside the home are scaled up, and why one is needed.
+	//
+	// How catching the disease is, is fitted to the one measured thing: that about 30% of a household catch it from
+	// one case. That fixes the risk of a minute spent breathing someone's air. But a simulated person meets far
+	// fewer people than a real one: there are no corridors, no queues, no parties, no classrooms within schools, no
+	// standing about after the match, no colleagues leaning over a desk. With only the contacts this model draws,
+	// a town gives an R0 near one and no epidemic happens, while the real disease ran at about three.
+	//
+	// Rather than make households more catching than they are measured to be, everything outside the home is
+	// scaled by this figure, which is fitted so that a town reproduces the R0 that was observed. It is an honest
+	// admission of what the model leaves out, and it should fall towards one as those things are added.
+	double outside_the_home = 28.0;
+
 	// How far into the illness someone is taken in, as a share of the time they are infectious.
 	double admitted_after = 0.33;
 
@@ -142,8 +160,9 @@ struct scenario
 	uint32_t people = 200;
 	uint32_t days = 21;
 	uint32_t grid_size = 40;
-	uint32_t metres_per_square = 50; // how much ground one square of the grid covers, which decides how likely two
-	                                 // people on the same square are to be close enough to catch it from each other
+	uint32_t metres_per_square = 80; // how much ground one square of the grid covers, which is also about a minute's
+	                                 // walk, since a person crosses one square a minute, which decides how likely two
+
 
 	disease_profile disease;
 	age_bands ages;

@@ -1,6 +1,7 @@
 #include "Behaviour.h"
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 
 #include "Random.h"
@@ -20,6 +21,52 @@ namespace
 	const double COMPANY_PER_MINUTE = 1.0 / (2 * 60);
 	const double SHOPPING_PER_MINUTE = 1.0 / (3 * 24 * 60);
 	const double STOCKED_PER_MINUTE = 1.0 / 30;
+
+	//How often someone stops and wonders whether to go somewhere. Not every minute: a person who weighed it up sixty
+	//times an hour would be out of the house within two minutes of coming home, however much they wanted to stay in.
+	//About once an hour and a half is what gives a day of the shape time-use surveys report.
+	const uint32_t MAKES_THEIR_OWN_FRIENDS = 11; // younger children are taken about by the people they live with
+	const size_t KNOWS_AT_MOST = 12;
+	const double MAKES_A_NEW_FRIEND = 1.0 / (3 * 24 * 60); // while out among other people, now and then
+	const double CALLING_ON_A_FRIEND = 2.5; // how much people would rather see someone they know than sit in a cafe
+	const double VISITS_LAST = 2.5;         // hours, typically
+	const double CLUBS_PER_PERSON = 0.06;   // how many standing arrangements a town has, for its size
+	const size_t CLUB_SIZE = 9;
+
+	const double WONDERS_ABOUT_GOING_OUT = 1.0 / 14;
+
+	//Once somewhere, a person has in mind how long to stay, but they do not watch the clock: every so often they
+	//think about it again and may go home early, or stay on. The spread of visit lengths matters as much as the
+	//average, because a few very long visits are where most of the risk of an evening out lies.
+	const int THINKS_ABOUT_LEAVING_EVERY = 10;    // minutes
+	const double MIGHT_JUST_GO_HOME = 0.015;      // the chance of that each time, with nothing else amiss
+	const double WHEN_WHAT_THEY_CAME_FOR_IS_DONE = 4.0;
+	const double WHEN_THE_WEATHER_TURNS = 8.0;    // outdoors, and the strongest reason of all
+	const double WHEN_THEY_FEEL_ILL = 6.0;
+	const double WHEN_IT_IS_PACKED = 2.5;         // for those who do not care for crowds
+	const double WHEN_NOBODY_IS_THERE = 2.0;      // an empty pub empties faster
+	const double MIGHT_STAY_ON = 0.25;            // at a social place, when the time they meant to leave comes
+	const double STAYS_ON_FOR = 0.33;             // of what they first meant to stay
+	const uint8_t STAYS_ON_AT_MOST = 3;
+
+	//How widely visits of the same kind vary in length. A cinema showing is as long as the film; an evening in a pub
+	//is anyone's guess. These are the spread of a long-tailed draw, not a plain range.
+	CONSTANTS::DAY_OF_THE_WEEK next_day(CONSTANTS::DAY_OF_THE_WEEK day)
+	{
+		return (CONSTANTS::DAY_OF_THE_WEEK)(((int)day + 1) % 7);
+	}
+
+	double how_much_visits_vary(building_type type)
+	{
+		switch (type)
+		{
+		case building_type::CINEMA: case building_type::THEATRE: case building_type::ARENA:
+		case building_type::PLACE_OF_WORSHIP: return 0.2;
+		case building_type::SUPERMARKET: case building_type::SHOP: case building_type::SHOPPING_CENTRE:
+		case building_type::CAFE: return 0.45;
+		default: return 0.7;
+		}
+	}
 
 	// Someone with a garden can sit outside without going anywhere, so open spaces draw them out less often. How much
 	// less is an assumption, and needs checking against real data.
@@ -167,6 +214,127 @@ Behaviour::Behaviour(const scenario& town, const Places& places, const populatio
 		who.needs.company = draw() * 0.5;
 		who.needs.supplies = draw() * 0.5;
 	}
+
+	make_friends(population);
+	arrange_meetings(places);
+}
+
+//Who knows whom. Friends live in other households, because two people in the same house are already sharing their
+//air and a friendship there would add nothing. The exception is a house share: adults who live with people they are
+//not related to, which is a household and a circle of friends at once.
+void Behaviour::make_friends(const population_plan& population)
+{
+	//a house of three or more grown-ups and no children is taken to be a house share
+	std::map<int, std::pair<size_t, size_t>> who_lives_where; //house: grown-ups, children
+	for (size_t i = 0; i < m_people.size(); i++)
+	{
+		int house = m_people[i].plan.house;
+		if (house == NOWHERE) continue;
+		auto& counts = who_lives_where[house];
+		(m_people[i].plan.age >= 18 ? counts.first : counts.second)++;
+	}
+	for (auto& [house, counts] : who_lives_where)
+	{
+		if (counts.first >= 3 && counts.second == 0) m_house_shares.insert(house);
+	}
+
+	for (size_t i = 0; i < m_people.size(); i++)
+	{
+		resident& who = m_people[i];
+		if (who.plan.age < MAKES_THEIR_OWN_FRIENDS) continue;
+		//the sociable know more people than the retiring
+		size_t wanted = (size_t)(1 + rng::Random_number(0, (int)(2 + 8 * who.traits.sociability)));
+		for (size_t tries = 0; tries < wanted * 4 && who.friends.size() < wanted; tries++)
+		{
+			size_t them = (size_t)rng::Random_number(0, (int)m_people.size());
+			if (them == i || m_people[them].plan.age < MAKES_THEIR_OWN_FRIENDS) continue;
+			if (!could_be_friends(i, them)) continue;
+			if (std::find(who.friends.begin(), who.friends.end(), (uint32_t)them) != who.friends.end()) continue;
+			who.friends.push_back((uint32_t)them);
+			m_people[them].friends.push_back((uint32_t)i); //friendship goes both ways
+		}
+	}
+}
+
+//Clubs: standing arrangements for a few people who know one another to be somewhere together every week. A choir,
+//a five-a-side game, a quiz night, a reading group. They matter out of all proportion to the hours they take up,
+//because the same people meet again and again, and they come from households that otherwise never touch.
+void Behaviour::arrange_meetings(const Places& places)
+{
+	//The kinds of club a town has, where each meets and how long for. What each is worth for spreading the disease
+	//follows from that: a choir sings indoors for two hours and is the most dangerous thing in the town, a running
+	//club meets in the open air and is close to harmless, a book club sits quietly in a cafe.
+	struct kind_of_club
+	{
+		building_type meets_at;
+		uint16_t lasts;
+		double how_many_towns_have_one; // against the town's size
+		uint32_t old_enough;            // some clubs meet where children cannot go
+	};
+	const kind_of_club KINDS[] = {
+		{ building_type::PLACE_OF_WORSHIP, 120, 0.010, 0 },  // a choir, or a congregation that sings
+		{ building_type::PUB, 150, 0.014, 18 },              // a quiz night, a darts team
+		{ building_type::SPORTS_GROUND, 90, 0.012, 0 },      // five-a-side, a running club
+		{ building_type::PARK, 75, 0.008, 0 },               // a running club with no clubhouse
+		{ building_type::CAFE, 90, 0.008, 0 },               // a book club
+		{ building_type::RESTAURANT, 120, 0.006, 16 },
+	};
+
+	for (const kind_of_club& kind : KINDS)
+	{
+		const std::vector<size_t>& somewhere = m_by_type[(size_t)kind.meets_at];
+		if (somewhere.empty()) continue;
+		size_t how_many = (size_t)(m_people.size() * kind.how_many_towns_have_one);
+		for (size_t club = 0; club < how_many; club++)
+		{
+			//somebody sociable starts it, and brings the people they know
+			size_t starter = (size_t)rng::Random_number(0, (int)m_people.size());
+			if (m_people[starter].plan.age < std::max(kind.old_enough, MAKES_THEIR_OWN_FRIENDS)) continue;
+			if (!rng::Chance(m_people[starter].traits.sociability)) continue;
+
+			meeting club_night;
+			club_night.where = (int)somewhere[(size_t)rng::Random_number(0, (int)somewhere.size())];
+			club_night.on_days = (uint8_t)(1 << rng::Random_number(0, 7));
+			club_night.starts = (uint16_t)(rng::Random_number(10, 21) * 60);
+			club_night.lasts = kind.lasts;
+			club_night.regular = true;
+			club_night.who.push_back((uint32_t)starter);
+			for (uint32_t friend_of : m_people[starter].friends)
+			{
+				if (club_night.who.size() >= CLUB_SIZE) break;
+				if (m_people[friend_of].plan.age < kind.old_enough) continue;
+				if (rng::Chance(0.5)) club_night.who.push_back(friend_of);
+			}
+			if (club_night.who.size() < 3) continue;
+			for (uint32_t member : club_night.who) m_people[member].goes_to.push_back((uint32_t)m_meetings.size());
+			m_meetings.push_back(club_night);
+		}
+	}
+}
+
+//Whether someone is due at a meeting this minute, and where.
+int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+	const Places& places) const
+{
+	const resident& who = m_people[person];
+	int today = (int)(minute_count / MINUTES_IN_DAY);
+	for (uint32_t which : who.goes_to)
+	{
+		const meeting& arranged = m_meetings[which];
+		if (arranged.regular ? ((arranged.on_days & (1 << (int)day)) == 0) : arranged.day_arranged != today) continue;
+		if (minute_of_day < arranged.starts || minute_of_day >= arranged.starts + arranged.lasts) continue;
+		if (arranged.where == NOWHERE || !places.serving((size_t)arranged.where, minute_of_day, day)) continue;
+		return arranged.where;
+	}
+	return NOWHERE;
+}
+
+bool Behaviour::could_be_friends(size_t one, size_t other) const
+{
+	int here = m_people[one].plan.house, there = m_people[other].plan.house;
+	if (here == NOWHERE || there == NOWHERE) return false;
+	//people who live together are friends only where they are sharing a house rather than a family home
+	return here != there || house_shared(here);
 }
 
 void Behaviour::set_caution_for_everyone(double caution)
@@ -235,16 +403,30 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		}
 	}
 
+	//People turn up to what they have arranged: the club, the game, the choir. Only illness and a careful nature
+	//keep them away.
+	if (m_model == behaviour_model::RULES && !(feels_ill && who.staying_in))
+	{
+		int due_at = meeting_now(person, minute_count, minute_of_day, day, places);
+		if (due_at != NOWHERE)
+		{
+			give_up(person);
+			return due_at;
+		}
+	}
+
 	if (m_model == behaviour_model::TIMETABLE)
 	{
 		return who.plan.house;
 	}
 
 	//Carry on with the outing, as long as the place will still have them
-	if (who.outing_ends > (int)minute_count && who.going_to != NOWHERE
-		&& places.serving((size_t)who.going_to, minute_of_day, day))
+	if (who.going_to != NOWHERE && places.serving((size_t)who.going_to, minute_of_day, day))
 	{
-		return who.going_to;
+		if (staying_on(person, minute_count, minute_of_day, day, weather, places, feels_ill))
+		{
+			return who.going_to;
+		}
 	}
 	give_up(person);
 	return choose(person, minute_count, minute_of_day, day, weather, places, feels_ill);
@@ -273,6 +455,56 @@ int Behaviour::somewhere_to_go(building_type type, uint32_t x, uint32_t y, int m
 		}
 	}
 	return best;
+}
+
+bool Behaviour::staying_on(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+	double weather, const Places& places, bool feels_ill)
+{
+	resident& who = m_people[person];
+	const Places::building& place = places.at((size_t)who.going_to);
+
+	//Every so often, not every minute, they wonder whether they have had enough.
+	if ((int)minute_count >= who.think_again_at)
+	{
+		who.think_again_at = (int)minute_count + THINKS_ABOUT_LEAVING_EVERY;
+		double go_home = MIGHT_JUST_GO_HOME;
+		//whatever drew them out has been seen to
+		bool came_for_company = who.needs.company < 0.2, came_to_eat = who.needs.hunger < 0.2;
+		if (came_for_company || came_to_eat) go_home *= WHEN_WHAT_THEY_CAME_FOR_IS_DONE;
+		if (open_to_the_sky(place.type) && weather < 0.35) go_home *= WHEN_THE_WEATHER_TURNS;
+		if (feels_ill) go_home *= WHEN_THEY_FEEL_ILL * (0.5 + who.traits.caution);
+		if (place.capacity > 0 && place.inside.size() > place.capacity * 9 / 10)
+		{
+			go_home *= 1.0 + (WHEN_IT_IS_PACKED - 1.0) * (1.0 - who.traits.sociability);
+		}
+		bool somewhere_social = place.type == building_type::PUB || place.type == building_type::NIGHTCLUB
+			|| place.type == building_type::CAFE || place.type == building_type::RESTAURANT;
+		if (somewhere_social && place.capacity > 0 && place.inside.size() * 20 < place.capacity * 3)
+		{
+			go_home *= WHEN_NOBODY_IS_THERE;
+		}
+		//with work in the morning, a late night is less inviting
+		if (minute_of_day >= NIGHT_STARTS && who.plan.daily_place != NOWHERE && !who.plan.rests_on(next_day(day)))
+		{
+			go_home *= 1.0 + 1.5 * who.traits.conscientiousness;
+		}
+		if (rng::Chance(go_home)) return false;
+	}
+
+	//The time they meant to leave: they may put it off, but not for ever.
+	if ((int)minute_count >= who.outing_ends)
+	{
+		bool worth_staying_for = place.type == building_type::PUB || place.type == building_type::NIGHTCLUB
+			|| place.type == building_type::RESTAURANT || place.type == building_type::PARK
+			|| place.type == building_type::NATURE_RESERVE || place.type == building_type::SPORTS_GROUND;
+		double stay_on = worth_staying_for ? MIGHT_STAY_ON : MIGHT_STAY_ON / 2.5;
+		stay_on *= 1.0 + who.traits.sociability * (who.needs.company > 0.5 ? 1.0 : 0.0);
+		if (feels_ill) stay_on *= 0.3;
+		if (who.stayed_on >= STAYS_ON_AT_MOST || !rng::Chance(stay_on)) return false;
+		who.stayed_on++;
+		who.outing_ends = (int)minute_count + std::max(5, (int)(who.meant_to_stay * STAYS_ON_FOR));
+	}
+	return true;
 }
 
 int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
@@ -326,6 +558,37 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		hours.push_back(going.hours);
 	}
 
+	//Calling on a friend. This is the one thing in the model that brings two households together, and it is how a
+	//disease gets out of the house it started in and into another one.
+	if (!who.friends.empty() && !night && m_model == behaviour_model::RULES)
+	{
+		size_t pick = who.friends[(size_t)rng::Random_number(0, (int)who.friends.size())];
+		int their_house = m_people[pick].plan.house;
+		if (their_house != NOWHERE && their_house != who.plan.house)
+		{
+			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
+			if (feels_ill) score *= 1.0 - who.traits.caution;
+			score *= distance_fit(distance_between(x, y, places.at((size_t)their_house).x,
+				places.at((size_t)their_house).y));
+			if (score > 0.01)
+			{
+				scores.push_back(score);
+				where.push_back(their_house);
+				hours.push_back(VISITS_LAST);
+			}
+		}
+	}
+
+	//Whether to go out at all is decided against the best thing on offer, not against all of them at once. Weighing
+	//home against every kind of place in the town separately would mean that the more a town had to offer, the less
+	//of their lives its people spent at home, which is not how people live.
+	double best = 0;
+	for (size_t i = 1; i < scores.size(); i++) best = std::max(best, scores[i]);
+	if (best <= 0 || !rng::Chance(WONDERS_ABOUT_GOING_OUT * best / (best + home_score)))
+	{
+		return who.plan.house;
+	}
+	scores[0] = 0; //staying in has had its say
 	size_t pick = (size_t)rng::Discrete_distribution(scores);
 	if (where[pick] == who.plan.house || where[pick] == NOWHERE)
 	{
@@ -333,12 +596,18 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	}
 
 	who.going_to = where[pick];
-	double length = hours[pick] * 60 * (0.5 + rng::Random_number(0, 1001) / 1000.0);
-	who.outing_ends = (int)minute_count + std::max(10, (int)length);
+	//How long they mean to stay. Visits of the same kind vary a great deal, and lopsidedly: most are around the
+	//usual length and a few run on all evening. People of settled habits vary less than others.
+	double spread = how_much_visits_vary(places.at((size_t)where[pick]).type) * (1.4 - 0.8 * who.traits.routine);
+	double length = rng::Around(hours[pick] * 60, spread);
+	who.meant_to_stay = std::max(10, (int)length);
+	who.outing_ends = (int)minute_count + who.meant_to_stay;
+	who.think_again_at = (int)minute_count + THINKS_ABOUT_LEAVING_EVERY;
+	who.stayed_on = 0;
 	return who.going_to;
 }
 
-void Behaviour::pass_a_minute(size_t person, const Agent& agent, int minute_of_day, const Places& places)
+void Behaviour::pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places)
 {
 	resident& who = m_people[person];
 	person_needs& wants = who.needs;
@@ -351,6 +620,35 @@ void Behaviour::pass_a_minute(size_t person, const Agent& agent, int minute_of_d
 		const Places::building& place = places.at((size_t)inside);
 		here = place.station || place.vehicle ? building_type::COUNT : place.type;
 		with_others = place.inside.size() > 1;
+	}
+
+	//Someone who feels ill and is careful about it keeps out of the way of the people they live with. They make up
+	//their mind once a day, as they do about going in to work.
+	bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
+	int today = (int)(minute_count / MINUTES_IN_DAY);
+	if (who.apart_decided_on_day != today)
+	{
+		who.apart_decided_on_day = today;
+		who.keeps_apart = feels_ill
+			&& rng::Chance(0.5 * (who.traits.caution + who.traits.conscientiousness));
+	}
+	agent.set_keeping_apart(feels_ill && who.keeps_apart);
+
+	//People meet people. Somewhere other than home, among others, now and then two of them come to know each other.
+	bool at_their_own_home = inside == who.plan.house;
+	if (inside != NOWHERE && !at_their_own_home && who.plan.age >= MAKES_THEIR_OWN_FRIENDS
+		&& who.friends.size() < KNOWS_AT_MOST && with_others && rng::Chance(MAKES_A_NEW_FRIEND))
+	{
+		const Places::building& place = places.at((size_t)inside);
+		Agent* met = place.inside[(size_t)rng::Random_number(0, (int)place.inside.size())];
+		size_t them = (size_t)met->number();
+		if (them < m_people.size() && them != person && m_people[them].plan.age >= MAKES_THEIR_OWN_FRIENDS
+			&& m_people[them].friends.size() < KNOWS_AT_MOST && could_be_friends(person, them)
+			&& std::find(who.friends.begin(), who.friends.end(), (uint32_t)them) == who.friends.end())
+		{
+			who.friends.push_back((uint32_t)them);
+			m_people[them].friends.push_back((uint32_t)person);
+		}
 	}
 
 	bool at_home = here == building_type::HOUSE;

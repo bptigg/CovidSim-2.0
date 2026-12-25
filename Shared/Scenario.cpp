@@ -338,6 +338,8 @@ namespace
 		out.real(town.disease.death_without_care);
 		out.real(town.disease.hospital_spread);
 		out.real(town.disease.admitted_after);
+		out.real(town.disease.isolation_spread);
+		out.real(town.disease.outside_the_home);
 	}
 	void read_health(reader& in, scenario& town)
 	{
@@ -347,6 +349,8 @@ namespace
 		town.disease.death_without_care = in.real();
 		town.disease.hospital_spread = in.real();
 		town.disease.admitted_after = in.real();
+		if (in.left() >= sizeof(double)) town.disease.isolation_spread = in.real(); //older files do not say
+		if (in.left() >= sizeof(double)) town.disease.outside_the_home = in.real();
 	}
 
 	const std::array<section, 12> SECTIONS = { {
@@ -450,6 +454,8 @@ namespace
 				[](scenario& town, const std::string& text) { return read_by_age(text, town.disease.death_chance); } },
 			SETTING("disease.death_without_care", disease.death_without_care),
 			SETTING("disease.hospital_spread", disease.hospital_spread),
+			SETTING("disease.isolation_spread", disease.isolation_spread),
+			SETTING("disease.outside_the_home", disease.outside_the_home),
 			SETTING("disease.admitted_after", disease.admitted_after),
 			{ "behaviour",
 				[](const scenario& town) { return std::string(town.behaviour == behaviour_model::TIMETABLE ? "timetable" : "rules"); },
@@ -560,6 +566,8 @@ std::string check_scenario(const scenario& town)
 	}
 	if (!between(disease.death_without_care, 0, 1000)) return "The extra risk without care needs to be between 0 and 1,000.";
 	if (!between(disease.hospital_spread, 0, 1)) return "How much an inpatient spreads needs to be between 0 and 1.";
+	if (!between(disease.isolation_spread, 0, 1)) return "How much someone keeping apart spreads needs to be between 0 and 1.";
+	if (!between(disease.outside_the_home, 0, 1000)) return "The scaling outside the home needs to be between 0 and 1,000.";
 	if (!between(disease.admitted_after, 0, 1)) return "When someone is taken in needs to be between 0 and 1.";
 	if (!between(disease.indoor_multiplier, 0, 1000)) return "The indoor multiplier needs to be between 0 and 1,000.";
 	if (!between(disease.outdoor_multiplier, 0, 1000)) return "The outdoor multiplier needs to be between 0 and 1,000.";

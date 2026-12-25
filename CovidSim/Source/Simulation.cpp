@@ -102,7 +102,7 @@ void Simulation::step()
 		int heading_for = transport.where_next(i, wanted, agent, places);
 		if (heading_for == NOWHERE && wanted != NOWHERE)
 		{
-			behaviour.pass_a_minute(i, agent, minute, places); //aboard something, and being carried
+			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places); //aboard something, and being carried
 			continue;
 		}
 		wanted = heading_for;
@@ -112,12 +112,12 @@ void Simulation::step()
 			//nowhere to be: wander, as people did before there were buildings
 			agent.set_task_state(Agent::task_state::IDLE);
 			m_movement->update_agent(agents[i]);
-			behaviour.pass_a_minute(i, agent, minute, places);
+			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;
 		}
 		if (agent.get_inside() == wanted)
 		{
-			behaviour.pass_a_minute(i, agent, minute, places);
+			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;
 		}
 		const Places::building& destination = places.at((size_t)wanted);
@@ -135,7 +135,7 @@ void Simulation::step()
 			{
 				behaviour.give_up(i); //full or shut, so they will think again
 			}
-			behaviour.pass_a_minute(i, agent, minute, places);
+			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;
 		}
 
@@ -144,7 +144,7 @@ void Simulation::step()
 		agent.set_task_state(Agent::task_state::TRANSIT);
 		agent.set_target_location(door);
 		m_movement->update_agent(agents[i]);
-		behaviour.pass_a_minute(i, agent, minute, places);
+		behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 	}
 
 	infection->run_infection(Infection::infection_type::EVERYWHERE);

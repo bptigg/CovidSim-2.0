@@ -1,5 +1,7 @@
 #include "Places.h"
 
+const uint32_t VISITORS_FIT_IN = 3; //how many guests a house takes beyond the people who live there
+
 #include <algorithm>
 
 work_pattern pattern_for(building_type type)
@@ -151,7 +153,11 @@ void Places::shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_
 bool Places::enter(size_t which, Agent& agent, bool as_staff)
 {
 	building& place = m_buildings[which];
-	if (place.inside.size() >= place.capacity)
+	//A house can always squeeze in a visitor or two beyond the people who live there, which is how friends call on
+	//one another. Everywhere else is full when it is full.
+	uint32_t room = place.type == building_type::HOUSE && !place.station && !place.vehicle
+		? place.capacity + VISITORS_FIT_IN : place.capacity;
+	if (place.inside.size() >= room)
 	{
 		return false;
 	}

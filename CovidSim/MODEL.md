@@ -70,6 +70,35 @@ third of its infections in homes, a fifth to a third in workplaces and schools, 
 restaurants, a twentieth to a seventh in hospitals and care settings, a few percent on public transport, and under a
 tenth out of doors - of which parks themselves should be well under one percent.
 
+## What the model knows it is missing
+
+Fitting the disease to households alone gives a town an R0 near one, and no epidemic happens. The reason is not that
+the disease is too mild but that a simulated person meets far fewer people than a real one: there are no corridors or
+queues, no classrooms within a school, no parties, no standing about after the match, no colleagues leaning over a
+desk. Rather than make households more catching than they are measured to be, everything outside the home is scaled
+by one figure, `disease.outside_the_home`, fitted so that a town reproduces the R0 that was observed. It currently
+stands near thirty, which is an uncomfortable number and an honest one: it is the size of what the model leaves out,
+written down where it can be seen, and it should fall towards one as the missing contacts are added.
+
+## Meeting people on purpose
+
+Most of what carries a disease between households is not people happening to pick the same cafe. It is arrangements:
+calling on a friend, the Tuesday quiz, choir practice, five-a-side. People have friends, who live in other
+households - unless they share a house with them, which is its own kind of household - and they make new ones where
+they mix. Clubs meet weekly at a place that suits them, and how dangerous each is follows from where it meets and how
+loudly people behave there rather than from any figure of its own: a choir in a hall is the most dangerous gathering
+in the town, a running club in the park is close to harmless.
+
+## How long people stay
+
+Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that
+kind of place and a few run on all evening. They do not watch the clock. Every ten minutes or so they think about it
+again, and may go home early - because what drew them out has been seen to, because the weather has turned, because
+they feel ill, because the place is packed or deserted, or because there is work in the morning. At the time they
+meant to leave they may put it off, up to three times. The long tail this produces matters: a few very long visits
+carry much of the risk of going out at all, and shortening opening hours cuts that tail in a way that a fixed visit
+length cannot show.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every

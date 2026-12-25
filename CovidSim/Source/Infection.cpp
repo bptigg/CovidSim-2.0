@@ -218,7 +218,7 @@ void Infection::spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		{
 			continue;
 		}
-		double chance = m_disease.infection_chance * m_disease.outdoor_multiplier
+		double chance = m_disease.infection_chance * m_disease.outdoor_multiplier * m_disease.outside_the_home
 			* infected_agents[i]->gives_off() * within_reach;
 		const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
 		for (size_t e = 0; e < sample.size(); e++)
@@ -252,7 +252,10 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		for (Agent* agent : place.inside)
 		{
 			if (agent->get_infection_state() != Agent::infection_state::INFECTED) continue;
-			breath += agent->gives_off() * (agent->in_hospital() ? m_disease.hospital_spread : 1.0);
+			double how_much = 1.0;
+			if (agent->in_hospital()) how_much = m_disease.hospital_spread;
+			else if (agent->keeping_apart() && place.type == building_type::HOUSE) how_much = m_disease.isolation_spread;
+			breath += agent->gives_off() * how_much;
 		}
 		if (breath <= 0)
 		{
@@ -264,15 +267,37 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		//how many people are standing in it. And the air of whoever is close enough to talk to, which does, because
 		//that is what decides the chance one of them is infectious. Out of doors there is no room to fill, so only
 		//the second counts, and it counts for less.
-		double crowd = crowding_of(place.air, here, place.capacity);
-		double close_by = place.air.close * crowd / (double)here;
-		double chance = m_disease.infection_chance * breath;
-		chance *= open_to_the_sky(place.type) && !place.vehicle
+		//Some places are not one room but many: a hospital is wards of a few beds. Someone in one of them breathes
+		//the air of their own ward, and meets the people in it, not everybody in the building.
+		size_t room = place.air.one_room_holds > 0 ? std::min((size_t)place.air.one_room_holds, here) : here;
+		double all_breath = breath;
+		if (room < here) breath *= (double)room / (double)here; //their share of the building's infectious people
+		double shared = place.air.one_room_holds > 0
+			? shared_air_of(place.air, (uint32_t)place.air.one_room_holds) : place.shared_air;
+		double crowd = crowding_of(place.air, room, place.air.one_room_holds > 0 ? (uint32_t)room : place.capacity);
+		double close_by = place.air.close * crowd / (double)room;
+		double outside_the_home = place.type != building_type::HOUSE || place.station || place.vehicle
+			? m_disease.outside_the_home : 1.0;
+		double in_a_room = m_disease.infection_chance * outside_the_home * breath;
+		in_a_room *= open_to_the_sky(place.type) && !place.vehicle
 			? m_disease.outdoor_multiplier * close_by
-			: m_disease.indoor_multiplier * (place.shared_air + close_by);
+			: m_disease.indoor_multiplier * (shared + close_by);
+
+		//Whoever works in a place of many rooms is not in any one of them all day: a nurse walks the whole ward
+		//and breathes its air rather than one bay's. What they breathe is thinner, but there is more of it.
+		double walking_about = in_a_room;
+		if (place.air.one_room_holds > 0 && here > 0)
+		{
+			double everywhere = all_breath * place.air.activity;
+			walking_about = m_disease.infection_chance * outside_the_home * everywhere
+				* m_disease.indoor_multiplier * (place.shared_air + place.air.close * crowd / (double)here);
+		}
+
 		for (Agent* agent : place.inside)
 		{
-			if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE && rng::Chance(chance * agent->takes_in()))
+			if (agent->get_infection_state() != Agent::infection_state::SUCEPTIBLE) continue;
+			double chance = agent->working_here() ? walking_about : in_a_room;
+			if (rng::Chance(chance * agent->takes_in()))
 			{
 				caught_it.push_back(agent->shared_from_this());
 			}

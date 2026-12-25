@@ -179,7 +179,9 @@ TEST("behaviour: nobody gets into a place that is shut, full, or unstaffed")
 		for (size_t place = 0; place < simulation.places.count(); place++)
 		{
 			const Places::building& here = simulation.places.at(place);
-			if (here.inside.size() > here.capacity) wrong++;
+			// a house takes visitors beyond the people who live there; nowhere else does
+			uint32_t room = here.type == B::HOUSE ? here.capacity + 3 : here.capacity;
+			if (here.inside.size() > room) wrong++;
 			if (here.type == B::HOUSE || here.inside.empty()) continue;
 			// nobody is in a public place outside its hours, staff included
 			if (!simulation.places.within_hours(place, now, today)) wrong++;

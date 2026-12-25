@@ -47,7 +47,7 @@ namespace
 		simulation_options options;
 		options.seed = 71;
 		options.town = town;
-		options.town.disease.infection_chance = 0.01;
+		options.town.disease.infection_chance = 0.0004; // gentle enough that the counts measure a rate, not a ceiling
 		Simulation simulation(options);
 		size_t venue = find_place(simulation, type);
 		for (auto& agent : simulation.agents)
@@ -65,23 +65,26 @@ namespace
 	}
 }
 
-TEST("mixing: what a building could hold does not decide how catching it is")
+TEST("mixing: the same crowd is safer in a bigger hall")
 {
-	// The same crowd, the same disease, the same hour: only the size of the hall around them differs.
-	unsigned int in_a_small_hall = caught_in(B::PLACE_OF_WORSHIP, "place place-of-worship 25 25 capacity=100 staff=0", 50, 5, 60);
-	unsigned int in_a_big_hall = caught_in(B::PLACE_OF_WORSHIP, "place place-of-worship 25 25 capacity=1000 staff=0", 50, 5, 60);
-	std::cout << "    an hour with five infectious: " << in_a_small_hall << " caught it in the small hall, "
+	// The same crowd, the same disease, the same hour: only the size of the hall around them differs. A bigger
+	// room holds more air to breathe the virus into, so the risk from the shared air falls, while the risk from
+	// the people close enough to talk to does not change at all.
+	unsigned int in_a_small_hall = caught_in(B::PLACE_OF_WORSHIP, "place place-of-worship 25 25 capacity=100 staff=0", 50, 5, 120);
+	unsigned int in_a_big_hall = caught_in(B::PLACE_OF_WORSHIP, "place place-of-worship 25 25 capacity=1000 staff=0", 50, 5, 120);
+	std::cout << "    two hours with five infectious: " << in_a_small_hall << " caught it in the small hall, "
 		<< in_a_big_hall << " in the big one\n";
 	CHECK(in_a_small_hall > 0);
-	CHECK_EQUAL(in_a_small_hall, in_a_big_hall);
+	CHECK(in_a_big_hall < in_a_small_hall);
+	CHECK(in_a_big_hall > 0); // but never nothing, because people still stand together in it
 }
 
 TEST("mixing: one infectious person passes it on at a rate the place sets, not the size of the crowd")
 {
 	// Someone infectious mixes with the few people around them, so a bigger crowd in the same school does not mean
 	// proportionally more cases, as dividing by the building would have it.
-	unsigned int among_fifty = caught_in(B::PRIMARY_SCHOOL, "place primary-school 25 25 capacity=1000", 50, 1, 5 * 6 * 60);
-	unsigned int among_three_hundred = caught_in(B::PRIMARY_SCHOOL, "place primary-school 25 25 capacity=1000", 300, 1, 5 * 6 * 60);
+	unsigned int among_fifty = caught_in(B::PRIMARY_SCHOOL, "place primary-school 25 25 capacity=1000 staff=0", 50, 1, 5 * 6 * 60);
+	unsigned int among_three_hundred = caught_in(B::PRIMARY_SCHOOL, "place primary-school 25 25 capacity=1000 staff=0", 300, 1, 5 * 6 * 60);
 	std::cout << "    one infectious pupil in a school week gave it to " << among_fifty << " of fifty, "
 		<< among_three_hundred << " of three hundred\n";
 	CHECK(among_fifty > 0);
@@ -91,8 +94,8 @@ TEST("mixing: one infectious person passes it on at a rate the place sets, not t
 TEST("mixing: a crowded pub is more catching than a supermarket")
 {
 	// The same crowd and the same hour in each, so what differs is how closely people mix in the two.
-	unsigned int in_the_pub = caught_in(B::PUB, "place pub 25 25 capacity=100", 40, 2, 60);
-	unsigned int in_the_supermarket = caught_in(B::SUPERMARKET, "place supermarket 25 25 capacity=100", 40, 2, 60);
+	unsigned int in_the_pub = caught_in(B::PUB, "place pub 25 25 capacity=100 staff=0", 40, 2, 60);
+	unsigned int in_the_supermarket = caught_in(B::SUPERMARKET, "place supermarket 25 25 capacity=100 staff=0", 40, 2, 60);
 	std::cout << "    an hour in the pub gave " << in_the_pub << " cases, in the supermarket "
 		<< in_the_supermarket << "\n";
 	CHECK(in_the_pub > in_the_supermarket);

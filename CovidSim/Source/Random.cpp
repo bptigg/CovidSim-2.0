@@ -1,5 +1,7 @@
 #include "Random.h"
 
+#include <cmath>
+
 #include <algorithm>
 
 static std::mt19937& generator()
@@ -49,6 +51,12 @@ unsigned int rng::Random_number(int min, int max, std::vector<int> used)
 	return number;
 }
 
+double rng::Around(double middle, double spread)
+{
+	if (spread <= 0) return middle;
+	std::lognormal_distribution<double> dist(std::log(std::max(1e-9, middle)), spread);
+	return dist(generator());
+}
 double rng::Long_tailed(double shape, double mean)
 {
 	if (shape <= 0) return mean;

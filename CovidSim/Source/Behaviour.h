@@ -7,6 +7,7 @@
 // changed in one place, and so that a trained network can later be put in their stead and the two compared.
 
 #include <cstdint>
+#include <set>
 #include <vector>
 
 #include "Agent.h"
@@ -49,13 +50,37 @@ public:
 		double weather, const Places& places, const Agent& agent);
 
 	// Whether this person is on duty at this place at this moment, rather than visiting it.
+	//Whether someone part way through an outing stays where they are, thinks better of it and goes home early, or
+	//puts off going home a while longer.
+	bool staying_on(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+		double weather, const Places& places, bool feels_ill);
+	//An arrangement between people to be in the same place at the same time: a club that meets every week, or
+	//friends agreeing to meet this evening. Meetings are how people come together on purpose, rather than by
+	//happening to pick the same pub, and they are what a disease travels along.
+	struct meeting
+	{
+		int where = NOWHERE;       // the place they meet at
+		uint16_t starts = 0;       // minutes after midnight
+		uint16_t lasts = 120;
+		uint8_t on_days = 0;       // one bit per day, Monday first
+		bool regular = true;       // a standing arrangement, or a one-off
+		int day_arranged = -1;     // for a one-off, the day it is for
+		std::vector<uint32_t> who;
+	};
+
+	const std::vector<meeting>& meetings() const { return m_meetings; }
+
+	//Who someone knows. Friends live in other households, so that visiting one means two households meeting, which
+	//is how a disease gets from one home to another. People sharing a house with strangers are the exception.
+	const std::vector<uint32_t>& friends_of(size_t person) const { return m_people[person].friends; }
+	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
 	// They could not get in, so they will think again.
 	void give_up(size_t person);
 
 	// Moves what people want along, and is called once a minute for everyone.
-	void pass_a_minute(size_t person, const Agent& agent, int minute_of_day, const Places& places);
+	void pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places);
 
 private:
 	struct resident
@@ -67,11 +92,25 @@ private:
 		int outing_ends = -1;            // the minute count it finishes at
 		int illness_decided_on_day = -1; // they make up their mind once a day about going out while ill
 		bool staying_in = false;
+		int meant_to_stay = 0;           // how long they meant the outing to last, in minutes
+		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
+		uint8_t stayed_on = 0;           // how many times they have put off going home
+		int apart_decided_on_day = -1;   // and once a day about keeping apart from the people they live with
+		bool keeps_apart = false;
+		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
+		std::vector<uint32_t> goes_to;  // the meetings they belong to
 	};
 
 	std::vector<resident> m_people;
 	std::vector<std::vector<size_t>> m_by_type; // which places are of each kind, for finding somewhere to go
 	behaviour_model m_model = behaviour_model::RULES;
+	std::set<int> m_house_shares; // houses where unrelated adults live together
+	std::vector<meeting> m_meetings;
+	void arrange_meetings(const Places& places);
+	int meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+		const Places& places) const;
+	void make_friends(const population_plan& population);
+	bool could_be_friends(size_t one, size_t other) const;
 
 	int choose(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		double weather, const Places& places, bool feels_ill);

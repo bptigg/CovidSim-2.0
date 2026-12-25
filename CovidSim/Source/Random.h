@@ -20,6 +20,9 @@ namespace rng
 	//A long-tailed draw with the given average. A low shape makes most draws small and a few of them very large,
 	//which is how infectiousness varies between people: most pass it to nobody and a few to a great many.
 	double Long_tailed(double shape, double mean);
+	//A draw whose logarithm is normal: half the draws fall below the middle value, a few run far above it. This is
+	//the shape of how long people stay somewhere, and of a good many other everyday durations.
+	double Around(double middle, double spread);
 
 	//Puts the items in a random order.
 	template<typename T> void shuffle(std::vector<T>& items)
