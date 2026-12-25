@@ -7,6 +7,8 @@
 #include <string>
 #include <vector>
 
+#include "GovernmentSettings.h"
+
 // The number of each type is saved in scenario files. Add new types at the end, and never renumber.
 enum class building_type : uint8_t
 {
@@ -167,6 +169,7 @@ struct scenario
 	disease_profile disease;
 	age_bands ages;
 	behaviour_model behaviour = behaviour_model::RULES;
+	government_settings government; // none, unless a scenario asks for one
 
 	// Names of the data files chosen in the editor
 	std::string population_pyramid;
