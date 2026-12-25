@@ -19,9 +19,11 @@ void output::record()
 	if (m_latent.is_open()) { m_latent << m_infection->num_latent() << '\n'; }
 	if (m_infected.is_open()) { m_infected << m_infection->num_infected() << '\n'; }
 	if (m_recovered.is_open()) { m_recovered << m_infection->num_recovered() << '\n'; }
+	if (m_hospital.is_open()) { m_hospital << m_infection->num_in_hospital() << '\n'; }
+	if (m_dead.is_open()) { m_dead << m_infection->num_dead() << '\n'; }
 }
 
-output::output(DATA s, DATA l, DATA i, DATA r, std::shared_ptr<Infection> infection)
+output::output(DATA s, DATA l, DATA i, DATA r, DATA hospital, DATA dead, std::shared_ptr<Infection> infection)
 {
 	m_infection = infection;
 
@@ -39,4 +41,6 @@ output::output(DATA s, DATA l, DATA i, DATA r, std::shared_ptr<Infection> infect
 	open(m_latent, l, "latent");
 	open(m_infected, i, "infected");
 	open(m_recovered, r, "recovered");
+	open(m_hospital, hospital, "hospital");
+	open(m_dead, dead, "dead");
 }

@@ -152,6 +152,10 @@ bool Places::enter(size_t which, Agent& agent, bool as_staff)
 	place.inside.push_back(&agent);
 	place.staff_inside += as_staff ? 1 : 0;
 	agent.set_inside((int)which, (uint32_t)(place.inside.size() - 1), as_staff);
+	if (place.type == building_type::HOSPITAL && !place.station && !as_staff)
+	{
+		agent.set_in_hospital(true); //someone in a hospital who is not working there is a patient
+	}
 	return true;
 }
 
@@ -170,4 +174,5 @@ void Places::leave(Agent& agent)
 	place.inside.pop_back();
 	place.staff_inside -= agent.working_here() ? 1 : 0;
 	agent.set_inside(NOWHERE, 0, false);
+	agent.set_in_hospital(false);
 }

@@ -24,6 +24,7 @@ private:
 
 	std::mutex m_infection_lock;
 
+	unsigned int m_dead = 0;
 	unsigned int m_infected_previous = 0;
 	unsigned int m_infected_current = 0;
 public:
@@ -39,13 +40,16 @@ public:
 	void set_disease(const disease_profile& disease) { m_disease = disease; }
 	void set_places(const Places* places) { m_places = places; } //where indoor spread happens; none by default
 
-	void set_infection_vector(std::vector<std::shared_ptr<Agent>> infected);
+	//The people the run starts with, who are already infectious.
+	void start_them_off(std::vector<std::shared_ptr<Agent>> infected);
 
 	//for output
 	const unsigned int num_sucept();
 	const unsigned int num_latent();
 	const unsigned int num_infected();
 	const unsigned int num_recovered();
+	const unsigned int num_dead() const { return m_dead; }
+	const unsigned int num_in_hospital() const;
 
 	std::pair<unsigned int, unsigned int> get_infected_numbers();
 private:
@@ -58,6 +62,8 @@ private:
 	void update_infected_vector();
 	
 	void update_infected();
+	void decide_outcome(Agent& agent); //recovery or death, at the end of the illness
+	size_t band_for(const Agent& agent) const;
 	void update_recovered_vector();
 
 	//Everyone who could catch it from this agent: susceptible and closer than the infection radius

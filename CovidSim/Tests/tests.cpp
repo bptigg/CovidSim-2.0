@@ -23,6 +23,8 @@
 #include "clock.h"
 
 using harness::temp_file;
+using harness::Results;
+using harness::run_program;
 
 namespace
 {
@@ -55,13 +57,9 @@ namespace
 
 			infection = std::make_shared<Infection>(enviroment, infected);
 			Agents first;
-			for (unsigned int i = 0; i < infected; i++)
-			{
-				agents[i]->set_infection_state(State::INFECTED);
-				agents[i]->set_recovery_time(1000000);
-				first.push_back(agents[i]);
-			}
-			infection->set_infection_vector(first);
+			for (unsigned int i = 0; i < infected; i++) first.push_back(agents[i]);
+			infection->start_them_off(first);
+			for (unsigned int i = 0; i < infected; i++) agents[i]->set_recovery_time(1000000); //ill for as long as the test needs
 		}
 
 		void step(int times = 1)
@@ -170,45 +168,6 @@ TEST("random draws made close together are not all the same")
 	CHECK(!all_same);
 }
 
-namespace
-{
-	using Results = std::map<std::string, std::vector<long long>>;
-
-	// Runs the real program in its own folder and reads back what it saved.
-	Results run_program(const std::string& name, const std::string& options)
-	{
-		namespace fs = std::filesystem;
-		fs::path start = fs::current_path();
-		fs::path folder = fs::temp_directory_path() / ("covidsim_test_" + name);
-		fs::remove_all(folder);
-		fs::create_directories(folder);
-		fs::current_path(folder);
-		std::string command = std::string("\"") + COVIDSIM_EXE + "\" " + options;
-#ifdef _WIN32
-		command = "\"" + command + " > run.txt\"";
-#else
-		command = "timeout 60 " + command + " > run.txt";
-#endif
-		CHECK_EQUAL(std::system(command.c_str()), 0);
-
-		Results results;
-		if (fs::exists("Output"))
-		{
-			for (auto& entry : fs::recursive_directory_iterator("Output"))
-			{
-				if (entry.path().extension() != ".CVO") continue;
-				std::ifstream file(entry.path());
-				long long number;
-				auto& column = results[entry.path().stem().string()];
-				while (file >> number) column.push_back(number);
-			}
-		}
-		fs::current_path(start);
-		fs::remove_all(folder);
-		return results;
-	}
-}
-
 TEST("agents are numbered in the order they are made, not by memory address")
 {
 	Agent first, second;
@@ -301,7 +260,7 @@ TEST("in the default town, one case infects about three others if nobody is immu
 TEST("a full 21-day run finishes and everyone is accounted for every minute")
 {
 	Results run = run_program("full", "--seed 1");
-	CHECK_EQUAL(run.size(), 4u);
+	CHECK_EQUAL(run.size(), 6u);
 	CHECK_EQUAL(run["suceptible"].size(), 21u * 1440u);
 	size_t wrong = 0;
 	for (size_t i = 0; i < run["suceptible"].size(); i++)
@@ -385,8 +344,8 @@ TEST("the file layout does not change by accident")
 	std::string bytes = read_bytes(path);
 	unsigned int hash = 2166136261u;
 	for (unsigned char byte : bytes) hash = (hash ^ byte) * 16777619u;
-	CHECK_EQUAL(bytes.size(), 369u);
-	CHECK_EQUAL(hash, 2156042405u);
+	CHECK_EQUAL(bytes.size(), 482u);
+	CHECK_EQUAL(hash, 2650005161u);
 	std::filesystem::remove(path);
 }
 
@@ -473,6 +432,7 @@ TEST("the simulation uses the disease in the scenario")
 	options.town.disease.infectious_sd = 0;
 	options.town.disease.immunity_time = 200;
 	options.town.disease.immunity_loss_chance = 1;
+	options.town.disease.death_chance = by_age(); // this test is about the timings, so nobody dies of it
 	options.town.disease.infection_chance = 1;
 	options.town.disease.infection_radius = 100; // everyone in town
 	Simulation simulation(options);

@@ -31,7 +31,7 @@ int main(int argc, char* argv[])
 			agent->set_infection_state(Agent::infection_state::INFECTED);
 			agent->set_recovery_time(1000000);
 		}
-		simulation.infection->set_infection_vector(ill);
+		simulation.infection->start_them_off(ill);
 		auto ready = clock::now();
 
 		int minutes = 0;

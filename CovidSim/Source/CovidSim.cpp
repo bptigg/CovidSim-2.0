@@ -81,7 +81,8 @@ int main(int argc, char* argv[])
 	std::cout << "Seed: " << options.seed << std::endl;
 
 	Simulation simulation(options);
-	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, simulation.infection);
+	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,
+		simulation.infection);
 
 	Log::info("MODEL STARTS");
 

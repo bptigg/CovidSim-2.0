@@ -58,33 +58,6 @@ struct scenario_line
 	bool operator==(const scenario_line&) const = default;
 };
 
-// Times are in minutes. The defaults are the simulation's COVID-19 assumptions.
-struct disease_profile
-{
-	std::string name = "COVID-19";
-	double infection_radius = 2;           // squares; people closer than this can catch it
-	double infection_chance = 0.000185;    // per minute, for each person in range
-	uint32_t latent_min = 2880;
-	uint32_t latent_max = 4320;
-	uint32_t infectious_mean = 14400;
-	uint32_t infectious_sd = 2400;
-	uint32_t immunity_time = 20160;        // how long before immunity can be lost
-	double immunity_loss_chance = 0.4;     // the chance of losing it then
-
-	// How risky an hour of shared indoor air is, next to standing within the infection radius outdoors. The risk to
-	// each person in a building is this, times the infection chance, times the infectious people there, divided by the
-	// building's capacity, because the same breath spreads further in a bigger room. One means an hour in a building
-	// filled to its capacity is as risky as an hour face to face outdoors; that puts a household of four with one case
-	// at roughly a third of the others over the illness, which is what studies of COVID-19 report. It is an
-	// assumption, and needs checking against real data.
-	double indoor_multiplier = 1.0;
-
-	bool operator==(const disease_profile&) const = default;
-};
-
-// Ready-made diseases, by short name: "covid" and "flu". Returns false if the name is not known.
-bool find_disease(const std::string& name, disease_profile& disease);
-
 // How many people fall in each age band, as percentages that add up to 100. The bands are the ones the old CovidSim
 // used, and the usual values are roughly those of the UK.
 struct age_bands
@@ -106,6 +79,55 @@ enum class behaviour_model : uint8_t
 	RULES = 1,     // each person weighs up what they feel like doing
 	COUNT
 };
+
+// A number for each age band of a scenario, such as the chance of needing a hospital bed.
+struct by_age
+{
+	double chance[age_bands::COUNT] = {};
+
+	bool operator==(const by_age&) const = default;
+};
+
+// Times are in minutes. The defaults are the simulation's COVID-19 assumptions.
+struct disease_profile
+{
+	std::string name = "COVID-19";
+	double infection_radius = 2;           // squares; people closer than this can catch it
+	double infection_chance = 0.000185;    // per minute, for each person in range
+	uint32_t latent_min = 2880;
+	uint32_t latent_max = 4320;
+	uint32_t infectious_mean = 14400;
+	uint32_t infectious_sd = 2400;
+	uint32_t immunity_time = 20160;        // how long before immunity can be lost
+	double immunity_loss_chance = 0.4;     // the chance of losing it then
+
+	// How risky an hour of shared indoor air is, next to standing within the infection radius outdoors. The risk to
+	// each person in a building is this, times the infection chance, times the infectious people there, divided by the
+	// building's capacity, because the same breath spreads further in a bigger room. One means an hour in a building
+	// filled to its capacity is as risky as an hour face to face outdoors; that puts a household of four with one case
+	// at roughly a third of the others over the illness, which is what studies of COVID-19 report. It is an
+	// assumption, and needs checking against real data.
+	double indoor_multiplier = 1.0;
+
+	// The chance that catching it leaves someone needing a hospital bed, and the chance that it kills them, for each
+	// age band. Both are roughly what was reported for COVID-19 before vaccination, and both are assumptions that need
+	// checking against real data. Someone who needed a bed and never got one is more likely to die, by the multiplier
+	// below. The death chance covers everyone who catches it, not only those taken into hospital.
+	by_age hospital_chance{ { 0.005, 0.002, 0.02, 0.07, 0.18 } };
+	by_age death_chance{ { 0.00002, 0.00002, 0.0005, 0.006, 0.055 } };
+	double death_without_care = 2.0;
+
+	// How much of their usual spreading an inpatient does: they are kept apart from other people, but not completely.
+	double hospital_spread = 0.25;
+
+	// How far into the illness someone is taken in, as a share of the time they are infectious.
+	double admitted_after = 0.33;
+
+	bool operator==(const disease_profile&) const = default;
+};
+
+// Ready-made diseases, by short name: "covid" and "flu". Returns false if the name is not known.
+bool find_disease(const std::string& name, disease_profile& disease);
 
 struct scenario
 {
