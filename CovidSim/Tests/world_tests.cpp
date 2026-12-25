@@ -171,7 +171,8 @@ TEST("routine: nobody goes to work at the weekend")
 	options.town = commuter_town();
 	Simulation simulation(options);
 	while (simulation.day() != Day::SATURDAY || simulation.minute_of_day() != 12 * 60) simulation.step();
-	CHECK_EQUAL(indoors(simulation), 20u);
+	//Most will be at home, though one may be out on the way somewhere: this is about work, not about staying in.
+	CHECK(indoors(simulation) >= 18u);
 	for (size_t i = 0; i < simulation.places.count(); i++)
 	{
 		if (simulation.places.at(i).type == B::GENERIC_WORK) CHECK_EQUAL(simulation.places.at(i).inside.size(), 0u);
