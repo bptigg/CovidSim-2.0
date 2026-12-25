@@ -1,22 +1,54 @@
 #include "Places.h"
 
+#include <algorithm>
+
+work_pattern pattern_for(building_type type)
+{
+	switch (type)
+	{
+	case building_type::GENERIC_WORK:
+	case building_type::NURSERY:
+	case building_type::PRIMARY_SCHOOL:
+	case building_type::SECONDARY_SCHOOL:
+	case building_type::COLLEGE:
+	case building_type::UNIVERSITY:
+		return work_pattern::OFFICE_HOURS;
+	default:
+		return work_pattern::SHIFTS;
+	}
+}
+
+bool between_times(int minute_of_day, uint32_t starts, uint32_t ends)
+{
+	if (starts == ends)
+	{
+		return true; // all day
+	}
+	if (starts < ends)
+	{
+		return minute_of_day >= (int)starts && minute_of_day < (int)ends;
+	}
+	return minute_of_day >= (int)starts || minute_of_day < (int)ends; // runs past midnight
+}
+
 namespace
 {
-	//Schools and workplaces keep to weekdays. Everywhere else, including homes and hospitals, goes by its hours alone.
-	bool weekdays_only(building_type type)
+	const uint32_t MINUTES_IN_DAY = 1440;
+
+	//Offices and schools shut at the weekend. Everywhere else keeps to its hours, whatever the day.
+	bool weekdays_only(const Places::building& place)
 	{
-		switch (type)
+		return place.pattern() == work_pattern::OFFICE_HOURS;
+	}
+
+	//How long a place is in use each day, and so how many shifts it takes to cover.
+	uint32_t open_minutes(const Places::building& place)
+	{
+		if (place.always_open())
 		{
-		case building_type::GENERIC_WORK:
-		case building_type::NURSERY:
-		case building_type::PRIMARY_SCHOOL:
-		case building_type::SECONDARY_SCHOOL:
-		case building_type::COLLEGE:
-		case building_type::UNIVERSITY:
-			return true;
-		default:
-			return false;
+			return MINUTES_IN_DAY;
 		}
+		return (place.closes + MINUTES_IN_DAY - place.opens) % MINUTES_IN_DAY;
 	}
 }
 
@@ -31,36 +63,66 @@ Places::Places(const scenario& town)
 		to.capacity = from.capacity;
 		to.opens = from.opens;
 		to.closes = from.closes;
-		if (to.always_open() && weekdays_only(to.type))
-		{
-			//a school or workplace with no hours of its own keeps the usual working day, rather than never closing
-			to.opens = USUAL_OPENING;
-			to.closes = USUAL_CLOSING;
-		}
+		to.staff_needed = from.staff;
 		m_buildings.push_back(to);
+	}
+	for (const scenario_station& from : town.stations)
+	{
+		building to;
+		to.station = true;
+		to.x = from.x;
+		to.y = from.y;
+		to.capacity = from.capacity;
+		to.staff_needed = from.staff;
+		m_buildings.push_back(to);
+	}
+
+	for (building& place : m_buildings)
+	{
+		if (place.pattern() == work_pattern::OFFICE_HOURS && place.always_open())
+		{
+			//an office or school with no hours of its own keeps the usual working day, rather than never closing
+			place.opens = USUAL_OPENING;
+			place.closes = USUAL_CLOSING;
+		}
+		//one shift for an office; as many as it takes to cover a shop or a hospital, each no longer than a working day
+		place.shifts = place.pattern() == work_pattern::OFFICE_HOURS
+			? 1
+			: std::max(1u, (open_minutes(place) + WORKING_DAY - 1) / WORKING_DAY);
 	}
 }
 
-bool Places::open(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
+bool Places::within_hours(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
 	const building& place = m_buildings[which];
-	if (weekdays_only(place.type) && (day == CONSTANTS::DAY_OF_THE_WEEK::SATURDAY || day == CONSTANTS::DAY_OF_THE_WEEK::SUNDAY))
+	if (weekdays_only(place) && (day == CONSTANTS::DAY_OF_THE_WEEK::SATURDAY || day == CONSTANTS::DAY_OF_THE_WEEK::SUNDAY))
 	{
 		return false;
 	}
-	if (place.always_open())
-	{
-		return true;
-	}
-	//hours that run past midnight, such as a nightclub's, cover both ends of the day
-	if (place.opens <= place.closes)
-	{
-		return minute_of_day >= (int)place.opens && minute_of_day < (int)place.closes;
-	}
-	return minute_of_day >= (int)place.opens || minute_of_day < (int)place.closes;
+	return between_times(minute_of_day, place.opens, place.closes);
 }
 
-bool Places::enter(size_t which, Agent& agent)
+bool Places::serving(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
+{
+	const building& place = m_buildings[which];
+	if (!within_hours(which, minute_of_day, day))
+	{
+		return false;
+	}
+	//somewhere that needs staff cannot serve anyone while there are none there
+	return place.staff_needed == 0 || place.staff_inside > 0;
+}
+
+void Places::shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const
+{
+	const building& place = m_buildings[which];
+	uint32_t length = open_minutes(place);
+	uint32_t from = place.always_open() ? 0 : place.opens;
+	starts = (from + length * shift / place.shifts) % MINUTES_IN_DAY;
+	ends = (from + length * (shift + 1) / place.shifts) % MINUTES_IN_DAY;
+}
+
+bool Places::enter(size_t which, Agent& agent, bool as_staff)
 {
 	building& place = m_buildings[which];
 	if (place.inside.size() >= place.capacity)
@@ -69,7 +131,8 @@ bool Places::enter(size_t which, Agent& agent)
 	}
 	leave(agent);
 	place.inside.push_back(&agent);
-	agent.set_inside((int)which, (uint32_t)(place.inside.size() - 1));
+	place.staff_inside += as_staff ? 1 : 0;
+	agent.set_inside((int)which, (uint32_t)(place.inside.size() - 1), as_staff);
 	return true;
 }
 
@@ -84,17 +147,8 @@ void Places::leave(Agent& agent)
 	building& place = m_buildings[which];
 	uint32_t position = agent.get_inside_position();
 	place.inside[position] = place.inside.back();
-	place.inside[position]->set_inside(which, position);
+	place.inside[position]->set_inside(which, position, place.inside[position]->working_here());
 	place.inside.pop_back();
-	agent.set_inside(NOWHERE, 0);
-}
-
-int where_to_be(const person_plan& person, const Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day)
-{
-	//School or work when it is open, otherwise home. Trips out for anything else come with the next piece of work.
-	if (person.daily_place != NOWHERE && minute_of_day >= USUAL_OPENING && places.open((size_t)person.daily_place, minute_of_day, day))
-	{
-		return person.daily_place;
-	}
-	return person.house == NOWHERE ? NOWHERE : person.house;
+	place.staff_inside -= agent.working_here() ? 1 : 0;
+	agent.set_inside(NOWHERE, 0, false);
 }

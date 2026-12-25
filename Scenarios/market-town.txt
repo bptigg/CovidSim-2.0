@@ -1,6 +1,8 @@
 # A small example town. Build it with:  cvsn edit market-town.cvsn < Scenarios/market-town.txt
 set name "Market town"
 set days 60
+# 192 houses holding four each, so about three to a house
+set people 600
 
 fill house 1 1 8 6
 fill house 24 26 33 33

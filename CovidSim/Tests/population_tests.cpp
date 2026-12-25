@@ -5,6 +5,7 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Places.h"
 #include "Population.h"
 #include "Random.h"
 
@@ -59,7 +60,7 @@ TEST("population: a town with only a handful of people still works")
 	scenario town = town_from({ "place house 0 0" });
 	town.people = 4;
 	rng::set_seed(12);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(plan.people.size(), 4u);
 }
 
@@ -68,7 +69,7 @@ TEST("population: ages follow the bands in the scenario")
 	scenario town = full_town(20000);
 	town.ages = age_bands();
 	rng::set_seed(1);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(plan.people.size(), 20000u);
 
 	double in_band[age_bands::COUNT] = {};
@@ -91,7 +92,7 @@ TEST("population: an unusual set of age bands is followed too")
 	scenario town = full_town(5000);
 	CHECK_EQUAL(change_scenario(town, "ages", "0,0,100,0,0"), "");
 	rng::set_seed(2);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(count_if_people(plan, [](auto& person) { return person.age < ADULT || person.age > 49; }), 0u);
 }
 
@@ -99,7 +100,7 @@ TEST("population: everyone lives somewhere, and no house is overfull")
 {
 	scenario town = full_town();
 	rng::set_seed(3);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(plan.houses.size(), 100u);
 	CHECK_EQUAL(count_if_people(plan, [](auto& person) { return person.house == NOWHERE; }), 0u);
 
@@ -114,7 +115,7 @@ TEST("population: no child lives without an adult")
 	for (unsigned seed = 1; seed <= 20; seed++)
 	{
 		rng::set_seed(seed);
-		population_plan plan = plan_population(town);
+		population_plan plan = plan_population(town, Places(town));
 		std::map<int, size_t> adults, children;
 		for (auto& person : plan.people) (person.age >= ADULT ? adults : children)[person.house]++;
 		for (auto& [house, young] : children) CHECK(adults[house] > 0);
@@ -126,7 +127,7 @@ TEST("population: people without a house are told, rather than squeezed in")
 	scenario town = town_from({ "place house 0 0 small" }); // capacity 2
 	town.people = 50;
 	rng::set_seed(4);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(count_if_people(plan, [](auto& person) { return person.house != NOWHERE; }), 2u);
 }
 
@@ -134,7 +135,7 @@ TEST("population: children go to the school for their age")
 {
 	scenario town = full_town(2000);
 	rng::set_seed(5);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	for (auto& person : plan.people)
 	{
 		if (person.staff || person.daily_place == NOWHERE) continue;
@@ -152,7 +153,7 @@ TEST("population: schools and workplaces are not overfilled")
 {
 	scenario town = full_town(2000);
 	rng::set_seed(6);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	std::map<int, size_t> staff, others;
 	for (auto& person : plan.people)
 	{
@@ -170,7 +171,7 @@ TEST("population: staff are adults, and every job is listed")
 {
 	scenario town = full_town(2000);
 	rng::set_seed(7);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(plan.workplaces.size(), 11u); // 5 workplaces, 5 schools, 1 hospital
 	CHECK_EQUAL(count_if_people(plan, [](auto& person) { return person.staff && person.age < ADULT; }), 0u);
 
@@ -190,7 +191,7 @@ TEST("population: when there are more people than jobs, the rest stay at home")
 	town.people = 500;
 	CHECK_EQUAL(change_scenario(town, "ages", "0,0,100,0,0"), "");
 	rng::set_seed(8);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(count_if_people(plan, [](auto& person) { return person.daily_place != NOWHERE; }), 25u);
 }
 
@@ -198,7 +199,7 @@ TEST("population: a town with no buildings leaves everyone unplaced")
 {
 	scenario town;
 	rng::set_seed(9);
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	CHECK_EQUAL(plan.people.size(), 200u);
 	CHECK_EQUAL(count_if_people(plan, [](auto& person) { return person.house == NOWHERE && person.daily_place == NOWHERE; }), 200u);
 }
@@ -207,9 +208,9 @@ TEST("population: the same seed gives the same people")
 {
 	scenario town = full_town(1000);
 	rng::set_seed(10);
-	population_plan first = plan_population(town);
+	population_plan first = plan_population(town, Places(town));
 	rng::set_seed(10);
-	population_plan second = plan_population(town);
+	population_plan second = plan_population(town, Places(town));
 	bool same = first.people.size() == second.people.size();
 	for (size_t i = 0; same && i < first.people.size(); i++)
 	{
@@ -226,7 +227,7 @@ TEST("population: a big town is planned quickly")
 	town.people = 500000;
 	rng::set_seed(11);
 	auto start = std::chrono::steady_clock::now();
-	population_plan plan = plan_population(town);
+	population_plan plan = plan_population(town, Places(town));
 	double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 	std::cout << "    planned 500,000 people in " << seconds << " seconds\n";
 	CHECK(seconds < 20);

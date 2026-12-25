@@ -1,15 +1,33 @@
 #pragma once
 
-// The buildings of a scenario as the simulation sees them, and who is inside each one. Being indoors matters because
+// The places of a scenario as the simulation sees them, and who is inside each one. Being indoors matters because
 // people breathe the same air there, which is where most infection happens.
+//
+// A place number counts the scenario's buildings first, then its stations, so that a station can be somewhere people
+// work like anywhere else.
 
 #include <cstdint>
 #include <vector>
 
 #include "Agent.h"
 #include "Constants.h"
-#include "Population.h"
 #include "Scenario.h"
+
+const int NOWHERE = -1;
+
+// How the people who work in a place divide up the week.
+enum class work_pattern
+{
+	OFFICE_HOURS, // everyone together, Monday to Friday: offices and schools
+	SHIFTS        // round the clock or round the week: shops, pubs, hospitals, stations
+};
+
+work_pattern pattern_for(building_type type);
+
+const int WORKING_DAY = 8 * 60;    // the longest shift anyone works
+const int USUAL_OPENING = 9 * 60;  // when a workplace has no hours of its own
+const int USUAL_CLOSING = 17 * 60;
+const int DAYS_OFF = 2;            // a week
 
 class Places
 {
@@ -17,12 +35,17 @@ public:
 	struct building
 	{
 		building_type type = building_type::HOUSE;
+		bool station = false;
 		uint32_t x = 0, y = 0;
 		uint32_t capacity = 0;
-		uint32_t opens = 0, closes = 0;
+		uint32_t opens = 0, closes = 0; // minutes after midnight; the same time twice means always open
+		uint32_t staff_needed = 0;
+		uint32_t shifts = 1;            // how many shifts it takes to cover the hours
 		std::vector<Agent*> inside;
+		uint32_t staff_inside = 0;
 
 		bool always_open() const { return opens == closes; }
+		work_pattern pattern() const { return station ? work_pattern::SHIFTS : pattern_for(type); }
 	};
 
 	Places() = default;
@@ -32,22 +55,22 @@ public:
 	const building& at(size_t which) const { return m_buildings[which]; }
 	const std::vector<building>& all() const { return m_buildings; }
 
-	// Open means people may go in: inside its hours, and on a weekday for schools and workplaces.
-	bool open(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
+	// Inside its hours, and on a weekday for offices and schools. This says the building is in use, not that anyone is there.
+	bool within_hours(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
-	// False if the building is full. Someone already inside another building leaves it first.
-	bool enter(size_t which, Agent& agent);
+	// Open to the public: inside its hours, and with somebody working if the place needs staff at all.
+	bool serving(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
+
+	// When the shift numbered from 0 starts and ends. Office hours are one shift covering the whole day.
+	void shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const;
+
+	// False if the place is full. Someone already inside another place leaves it first.
+	bool enter(size_t which, Agent& agent, bool as_staff);
 	void leave(Agent& agent);
 
 private:
 	std::vector<building> m_buildings;
 };
 
-// Where someone should be at this moment, as a position in the Places list: their daily place, their home, or NOWHERE
-// when they have neither. Houses are listed by the population plan, so the home here is already a building.
-int where_to_be(const person_plan& person, const Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day);
-
-const int WAKE_UP = 7 * 60;
-const int BEDTIME = 22 * 60;
-const int USUAL_OPENING = 9 * 60;  // when a building has no hours of its own
-const int USUAL_CLOSING = 17 * 60;
+// Whether a time of day falls in a stretch that may run past midnight.
+bool between_times(int minute_of_day, uint32_t starts, uint32_t ends);

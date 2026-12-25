@@ -37,6 +37,27 @@ namespace
 		return town;
 	}
 
+	// Places are numbered in the order the scenario lists them, which is easy to miscount, so the tests look them up.
+	size_t find_place(const Simulation& simulation, B type)
+	{
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			if (!simulation.places.at(i).station && simulation.places.at(i).type == type) return i;
+		}
+		std::cout << "    the test's own town has no " << type_name(type) << "\n";
+		return 0;
+	}
+
+	size_t find_station(const Simulation& simulation)
+	{
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			if (simulation.places.at(i).station) return i;
+		}
+		std::cout << "    the test's own town has no station\n";
+		return 0;
+	}
+
 	size_t indoors(const Simulation& simulation)
 	{
 		size_t inside = 0;
@@ -80,16 +101,16 @@ TEST("movement: people walk towards where they are going, whichever way it is")
 	}
 }
 
-TEST("places: opening hours and weekends decide when people may go in")
+TEST("places: opening hours say when a building is in use")
 {
 	Places places(town_from({ "place work 1 1 hours=09:00-17:00", "place house 2 2", "place pub 3 3 hours=11:00-23:00" }));
 	CHECK_EQUAL(places.count(), 3u);
-	CHECK(!places.open(0, 8 * 60, Day::MONDAY));
-	CHECK(places.open(0, 12 * 60, Day::MONDAY));
-	CHECK(!places.open(0, 12 * 60, Day::SATURDAY)); // nobody works at the weekend yet
-	CHECK(places.open(1, 3 * 60, Day::SUNDAY));     // home is always open
-	CHECK(places.open(2, 12 * 60, Day::SATURDAY));  // the pub is not a workplace
-	CHECK(!places.open(2, 2 * 60, Day::SATURDAY));
+	CHECK(!places.within_hours(0, 8 * 60, Day::MONDAY));
+	CHECK(places.within_hours(0, 12 * 60, Day::MONDAY));
+	CHECK(!places.within_hours(0, 12 * 60, Day::SATURDAY)); // an office keeps to weekdays
+	CHECK(places.within_hours(1, 3 * 60, Day::SUNDAY));     // home is always open
+	CHECK(places.within_hours(2, 12 * 60, Day::SATURDAY));  // the pub opens at the weekend
+	CHECK(!places.within_hours(2, 2 * 60, Day::SATURDAY));
 }
 
 TEST("places: a building is never fuller than its capacity, and nobody is in two at once")
@@ -97,12 +118,12 @@ TEST("places: a building is never fuller than its capacity, and nobody is in two
 	Places places(town_from({ "place house 0 0 small", "place house 1 1" })); // room for 2, then 4
 	std::vector<std::shared_ptr<Agent>> people;
 	for (int i = 0; i < 3; i++) people.push_back(std::make_shared<Agent>());
-	CHECK(places.enter(0, *people[0]));
-	CHECK(places.enter(0, *people[1]));
-	CHECK(!places.enter(0, *people[2]));
+	CHECK(places.enter(0, *people[0], false));
+	CHECK(places.enter(0, *people[1], false));
+	CHECK(!places.enter(0, *people[2], false));
 	CHECK_EQUAL(places.at(0).inside.size(), 2u);
 
-	CHECK(places.enter(1, *people[0])); // moving house
+	CHECK(places.enter(1, *people[0], false)); // moving house
 	CHECK_EQUAL(places.at(0).inside.size(), 1u);
 	CHECK_EQUAL(places.at(1).inside.size(), 1u);
 	places.leave(*people[0]);
@@ -227,4 +248,140 @@ TEST("infection: a town with no buildings behaves as it did before")
 	unsigned int ever = 200 - simulation.infection->num_sucept();
 	std::cout << "    " << ever << " people caught it in 21 days outdoors\n";
 	CHECK(ever > 5); // the outbreak still spreads outdoors
+}
+
+TEST("work: offices and schools are nine to five on weekdays")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "place work 20 20 staff=40 capacity=40" }, 60);
+	change_scenario(town, "ages", "0,0,100,0,0");
+	simulation_options options;
+	options.seed = 20;
+	options.town = town;
+	Simulation simulation(options);
+	CHECK(at_time(simulation, 12 * 60)[B::GENERIC_WORK] > 30);
+	CHECK_EQUAL(at_time(simulation, 20 * 60)[B::GENERIC_WORK], 0u); // home for the evening
+	while (simulation.day() != Day::SATURDAY || simulation.minute_of_day() != 12 * 60) simulation.step();
+	CHECK_EQUAL(at_time(simulation, 12 * 60)[B::GENERIC_WORK], 0u);
+}
+
+TEST("work: a shop is staffed by shifts, every day of the week")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "place shop 20 20 staff=40 capacity=200 hours=08:00-20:00" }, 60);
+	change_scenario(town, "ages", "0,0,100,0,0");
+	simulation_options options;
+	options.seed = 21;
+	options.town = town;
+	Simulation simulation(options);
+
+	// Every day of the week, early and late, somebody is behind the counter.
+	for (int day = 0; day < 7; day++)
+	{
+		for (int hour : { 9, 19 })
+		{
+			while (simulation.minute_of_day() != hour * 60) simulation.step();
+			size_t working = simulation.places.at(find_place(simulation, B::SHOP)).inside.size();
+			if (working == 0) std::cout << "    nobody in the shop on day " << day << " at " << hour << ":00\n";
+			CHECK(working > 0);
+			CHECK(simulation.places.serving(find_place(simulation, B::SHOP), simulation.minute_of_day(), simulation.day()));
+		}
+		while (simulation.minute_of_day() != 23 * 60) simulation.step();
+		simulation.step();
+	}
+}
+
+TEST("work: shift workers do not live at work")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "place shop 20 20 staff=40 capacity=200 hours=08:00-20:00" }, 60);
+	change_scenario(town, "ages", "0,0,100,0,0");
+	simulation_options options;
+	options.seed = 22;
+	options.town = town;
+	Simulation simulation(options);
+
+	// A week of minutes, counting how long each person spends at work and how many days they get off.
+	std::map<Agent*, size_t> minutes_at_work;
+	std::map<Agent*, std::set<int>> days_worked;
+	for (int minute = 0; minute < 7 * 1440; minute++)
+	{
+		simulation.step();
+		int today = (int)simulation.day();
+		for (Agent* agent : simulation.places.at(find_place(simulation, B::SHOP)).inside)
+		{
+			minutes_at_work[agent]++;
+			days_worked[agent].insert(today);
+		}
+	}
+	size_t too_long = 0, no_days_off = 0;
+	for (auto& [agent, minutes] : minutes_at_work)
+	{
+		if (minutes > 5 * 9 * 60) too_long++;              // nobody does more than nine hours on five days
+		if (days_worked[agent].size() > 5) no_days_off++;  // and everybody gets two days off
+	}
+	CHECK_EQUAL(too_long, 0u);
+	CHECK_EQUAL(no_days_off, 0u);
+	CHECK(minutes_at_work.size() > 30); // most of the forty staff did work
+}
+
+TEST("work: a hospital is staffed right through the night")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "place hospital 20 20 staff=60 capacity=600" }, 90);
+	change_scenario(town, "ages", "0,0,100,0,0");
+	simulation_options options;
+	options.seed = 23;
+	options.town = town;
+	Simulation simulation(options);
+	for (int hour : { 3, 11, 19 })
+	{
+		while (simulation.minute_of_day() != hour * 60) simulation.step();
+		size_t on_duty = simulation.places.at(find_place(simulation, B::HOSPITAL)).inside.size();
+		if (on_duty == 0) std::cout << "    nobody in the hospital at " << hour << ":00\n";
+		CHECK(on_duty > 0);
+	}
+}
+
+TEST("work: stations need workers as well")
+{
+	scenario town = town_from({ "fill house 0 0 9 1 large", "station 20 20 bus,train staff=30 capacity=300" }, 60);
+	change_scenario(town, "ages", "0,0,100,0,0");
+	simulation_options options;
+	options.seed = 24;
+	options.town = town;
+	Simulation simulation(options);
+	CHECK_EQUAL(simulation.places.count(), 21u); // twenty houses and the station
+	while (simulation.minute_of_day() != 12 * 60) simulation.step();
+	CHECK(simulation.places.at(find_station(simulation)).inside.size() > 0);
+}
+
+TEST("work: a shop with nobody working is not open to anyone")
+{
+	Places places(town_from({ "place shop 1 1 staff=4 capacity=50 hours=08:00-20:00", "place park 2 2", "place house 3 3" }));
+	CHECK(places.within_hours(0, 12 * 60, Day::SATURDAY));
+	CHECK(!places.serving(0, 12 * 60, Day::SATURDAY)); // open, but nobody is behind the counter
+	std::shared_ptr<Agent> worker = std::make_shared<Agent>();
+	places.enter(0, *worker, true);
+	CHECK(places.serving(0, 12 * 60, Day::SATURDAY));
+	CHECK(!places.serving(0, 7 * 60, Day::SATURDAY));  // too early, whoever is inside
+	CHECK(places.serving(1, 7 * 60, Day::SUNDAY));     // a park needs nobody
+	CHECK(places.serving(2, 7 * 60, Day::SUNDAY));     // nor does a home
+}
+
+TEST("infection: the disease passes from person to person inside a town")
+{
+	// Houses and a workplace give enough contact for onward infection, but not for a runaway outbreak: until people
+	// go shopping, visit friends and take the bus, one case leads to about one more, so this counts across runs.
+	scenario town = town_from({ "fill house 0 0 9 9 large", "place work 20 20 staff=200 capacity=200",
+		"place shop 22 20 staff=20 capacity=100 hours=08:00-20:00" }, 300);
+	unsigned int ever = 0;
+	const int RUNS = 10;
+	for (unsigned seed = 1; seed <= RUNS; seed++)
+	{
+		simulation_options options;
+		options.seed = seed;
+		options.town = town;
+		Simulation simulation(options);
+		for (int minute = 0; minute < 40 * 1440; minute++) simulation.step();
+		ever += 300 - simulation.infection->num_sucept();
+	}
+	std::cout << "    " << ever << " people caught it across " << RUNS << " runs of 40 days, starting from one case each\n";
+	CHECK(ever > RUNS); // more than just the first case in each run
 }

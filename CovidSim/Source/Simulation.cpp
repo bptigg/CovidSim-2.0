@@ -8,7 +8,8 @@ Simulation::Simulation(const simulation_options& options)
 	int people = options.town.people;
 	int size = options.town.grid_size;
 
-	population = plan_population(options.town);
+	places = Places(options.town);
+	population = plan_population(options.town, places);
 	for (int i = 0; i < people; i++)
 	{
 		agents.push_back(std::make_shared<Agent>());
@@ -18,7 +19,7 @@ Simulation::Simulation(const simulation_options& options)
 		int home = population.people[i].house;
 		if (home != NOWHERE)
 		{
-			const scenario_building& house = options.town.buildings[population.houses[home]];
+			const Places::building& house = places.at(population.houses[home]);
 			agents[i]->set_location(std::make_pair(house.x, house.y));
 		}
 		else
@@ -51,12 +52,11 @@ Simulation::Simulation(const simulation_options& options)
 		std::make_unique<world_clock>(), std::make_unique<weather>(bt, tm, wm));
 	world->initilise_agent_location(agents);
 
-	places = Places(options.town);
 	m_located = population.people;
 	for (size_t i = 0; i < m_located.size(); i++)
 	{
 		if (m_located[i].house != NOWHERE) m_located[i].house = (int)population.houses[m_located[i].house];
-		if (m_located[i].house != NOWHERE) places.enter((size_t)m_located[i].house, *agents[i]);
+		if (m_located[i].house != NOWHERE) places.enter((size_t)m_located[i].house, *agents[i], false);
 	}
 
 	m_movement = std::make_unique<Movement>(size, world);
@@ -77,7 +77,7 @@ void Simulation::step()
 	for (size_t i = 0; i < agents.size(); i++)
 	{
 		Agent& agent = *agents[i];
-		int wanted = where_to_be(m_located[i], places, minute, today);
+		int wanted = where_to_be(m_located[i], minute, today);
 
 		if (wanted == NOWHERE)
 		{
@@ -96,7 +96,7 @@ void Simulation::step()
 		{
 			//at the door: go in, or wait outside if it is full
 			places.leave(agent);
-			places.enter((size_t)wanted, agent);
+			places.enter((size_t)wanted, agent, m_located[i].staff && wanted == m_located[i].daily_place);
 			continue;
 		}
 

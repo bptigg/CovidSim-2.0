@@ -23,7 +23,7 @@ namespace
 	}
 
 	//Hands out places one at a time, going round the buildings in turn, so that nowhere fills up while others stand empty.
-	class places
+	class places_to_fill
 	{
 		struct place { size_t building; uint32_t space; };
 		std::vector<place> m_places;
@@ -49,10 +49,10 @@ namespace
 	};
 
 	//Everyone lives with an adult: each house gets one first, then the children, then whoever is left.
-	void give_homes(const scenario& town, population_plan& plan, std::vector<uint32_t>& adults, std::vector<uint32_t>& children)
+	void give_homes(const Places& places, population_plan& plan, std::vector<uint32_t>& adults, std::vector<uint32_t>& children)
 	{
-		places homes;
-		for (size_t i = 0; i < plan.houses.size(); i++) homes.add(i, town.buildings[plan.houses[i]].capacity);
+		places_to_fill homes;
+		for (size_t i = 0; i < plan.houses.size(); i++) homes.add(i, places.at(plan.houses[i]).capacity);
 
 		size_t next_adult = 0;
 		for (size_t i = 0; i < plan.houses.size() && next_adult < adults.size(); i++)
@@ -75,66 +75,108 @@ namespace
 		}
 	}
 
-	//Staff come before students and other workers, so that no school opens without teachers.
-	size_t give_jobs(const scenario& town, population_plan& plan, std::vector<uint32_t>& adults)
+	const uint8_t WEEKEND = (1 << (int)CONSTANTS::DAY_OF_THE_WEEK::SATURDAY) | (1 << (int)CONSTANTS::DAY_OF_THE_WEEK::SUNDAY);
+	const int DAYS_IN_WEEK = 7;
+
+	//Gives a worker a shift and two days off. Offices and schools all work the same hours and take the weekend off.
+	//Shift workers are spread across the shifts and across the week, so that somewhere open all week is always covered.
+	void give_shift(const Places& places, person_plan& person, size_t place, size_t which_worker)
 	{
-		places jobs;
-		//schools, hospitals and the rest first; ordinary workplaces take whoever is left over
+		const Places::building& work = places.at(place);
+		uint32_t shift = work.pattern() == work_pattern::OFFICE_HOURS ? 0 : (uint32_t)(which_worker % work.shifts);
+		places.shift_times(place, shift, person.shift_starts, person.shift_ends);
+
+		if (work.pattern() == work_pattern::OFFICE_HOURS)
+		{
+			person.rest_days = WEEKEND;
+			return;
+		}
+		int first_day_off = (int)((which_worker / work.shifts) % DAYS_IN_WEEK);
+		person.rest_days = 0;
+		for (int i = 0; i < DAYS_OFF; i++)
+		{
+			person.rest_days |= (uint8_t)(1 << ((first_day_off + i) % DAYS_IN_WEEK));
+		}
+	}
+
+	//Staff come before students and other workers, so that no school opens without teachers.
+	size_t give_jobs(const scenario& town, const Places& places, population_plan& plan, std::vector<uint32_t>& adults)
+	{
+		places_to_fill jobs;
+		//schools, shops, hospitals and stations first; ordinary workplaces take whoever is left over
 		for (size_t place : plan.workplaces)
 		{
-			if (town.buildings[place].type != building_type::GENERIC_WORK) jobs.add(place, town.buildings[place].staff);
+			if (places.at(place).type != building_type::GENERIC_WORK || places.at(place).station)
+			{
+				jobs.add(place, places.at(place).staff_needed);
+			}
 		}
 		size_t next_adult = 0;
+		std::vector<size_t> hired(places.count(), 0);
 		while (jobs.any() && next_adult < adults.size())
 		{
 			person_plan& person = plan.people[adults[next_adult++]];
 			person.daily_place = jobs.take();
 			person.staff = true;
+			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++);
 		}
 		return next_adult;
 	}
 
-	void give_other_jobs(const scenario& town, population_plan& plan, std::vector<uint32_t>& adults, size_t from)
+	void give_other_jobs(const scenario& town, const Places& places, population_plan& plan, std::vector<uint32_t>& adults, size_t from)
 	{
-		places jobs;
+		places_to_fill jobs;
 		for (size_t place : plan.workplaces)
 		{
-			if (town.buildings[place].type == building_type::GENERIC_WORK) jobs.add(place, town.buildings[place].staff);
+			if (places.at(place).type == building_type::GENERIC_WORK && !places.at(place).station)
+			{
+				jobs.add(place, places.at(place).staff_needed);
+			}
 		}
+		std::vector<size_t> hired(places.count(), 0);
 		for (size_t i = from; i < adults.size() && jobs.any(); i++)
 		{
 			person_plan& person = plan.people[adults[i]];
 			if (person.daily_place != NOWHERE) continue;
 			person.daily_place = jobs.take();
 			person.staff = true;
+			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++);
 		}
 	}
 
 	//Children go to the school for their age; those old enough may go to university instead of working.
-	void give_school_places(const scenario& town, population_plan& plan, std::vector<uint32_t>& children, std::vector<uint32_t>& adults)
+	void give_school_places(const scenario& town, const Places& places, population_plan& plan, std::vector<uint32_t>& children, std::vector<uint32_t>& adults)
 	{
-		places schools[(size_t)building_type::COUNT];
-		for (size_t i = 0; i < town.buildings.size(); i++)
+		places_to_fill schools[(size_t)building_type::COUNT];
+		for (size_t i = 0; i < places.count(); i++)
 		{
-			const scenario_building& building = town.buildings[i];
-			size_t type = (size_t)building.type;
+			const Places::building& building = places.at(i);
+			if (building.station) continue;
 			bool teaches = building.type == building_type::NURSERY || building.type == building_type::PRIMARY_SCHOOL
 				|| building.type == building_type::SECONDARY_SCHOOL || building.type == building_type::COLLEGE
 				|| building.type == building_type::UNIVERSITY;
-			if (teaches && building.capacity > building.staff) schools[type].add(i, building.capacity - building.staff);
+			if (teaches && building.capacity > building.staff_needed) schools[(size_t)building.type].add(i, building.capacity - building.staff_needed);
 		}
 
+		auto send_to_school = [&](person_plan& person, building_type school)
+		{
+			person.daily_place = schools[(size_t)school].take();
+			if (person.daily_place == NOWHERE) return;
+			person.rest_days = WEEKEND;
+			person.shift_starts = places.at((size_t)person.daily_place).opens;
+			person.shift_ends = places.at((size_t)person.daily_place).closes;
+		};
 		for (uint32_t child : children)
 		{
 			person_plan& person = plan.people[child];
 			building_type school = school_for_age(person.age);
-			if (school != building_type::COUNT) person.daily_place = schools[(size_t)school].take();
+			if (school != building_type::COUNT) send_to_school(person, school);
 		}
 		for (uint32_t grown : adults)
 		{
 			person_plan& person = plan.people[grown];
 			if (person.age > OLDEST_STUDENT_AGE || person.staff) continue;
-			if (rng::Chance(GOES_TO_UNIVERSITY)) person.daily_place = schools[(size_t)building_type::UNIVERSITY].take();
+			if (rng::Chance(GOES_TO_UNIVERSITY)) send_to_school(person, building_type::UNIVERSITY);
 		}
 	}
 }
@@ -148,16 +190,16 @@ building_type school_for_age(uint32_t age)
 	return building_type::COUNT;
 }
 
-population_plan plan_population(const scenario& town)
+population_plan plan_population(const scenario& town, const Places& places)
 {
 	population_plan plan;
 	plan.people.resize(town.people);
 	give_ages(town, plan.people);
 
-	for (size_t i = 0; i < town.buildings.size(); i++)
+	for (size_t i = 0; i < places.count(); i++)
 	{
-		if (town.buildings[i].type == building_type::HOUSE) plan.houses.push_back(i);
-		if (town.buildings[i].staff > 0) plan.workplaces.push_back(i);
+		if (!places.at(i).station && places.at(i).type == building_type::HOUSE) plan.houses.push_back(i);
+		if (places.at(i).staff_needed > 0) plan.workplaces.push_back(i);
 	}
 
 	std::vector<uint32_t> adults, children;
@@ -168,9 +210,19 @@ population_plan plan_population(const scenario& town)
 	rng::shuffle(adults);
 	rng::shuffle(children);
 
-	give_homes(town, plan, adults, children);
-	size_t next_adult = give_jobs(town, plan, adults);
-	give_school_places(town, plan, children, adults);
-	give_other_jobs(town, plan, adults, next_adult);
+	give_homes(places, plan, adults, children);
+	size_t next_adult = give_jobs(town, places, plan, adults);
+	give_school_places(town, places, plan, children, adults);
+	give_other_jobs(town, places, plan, adults, next_adult);
 	return plan;
+}
+
+int where_to_be(const person_plan& person, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day)
+{
+	//School or work during their hours, otherwise home. Trips out for anything else come with the next piece of work.
+	if (person.daily_place != NOWHERE && !person.rests_on(day) && between_times(minute_of_day, person.shift_starts, person.shift_ends))
+	{
+		return person.daily_place;
+	}
+	return person.house;
 }

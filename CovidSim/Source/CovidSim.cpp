@@ -74,9 +74,9 @@ int main(int argc, char* argv[])
 		return 1;
 	}
 	std::cout << options.town.name << ": " << options.town.people << " people, " << options.town.days << " days, " << options.town.disease.name << std::endl;
-	if (options.town.buildings.empty() == false || options.town.stations.empty() == false)
+	if (options.town.lines.empty() == false)
 	{
-		std::cout << "Note: this version does not use buildings or transport yet." << std::endl;
+		std::cout << "Note: this version does not run transport along the lines yet." << std::endl;
 	}
 	std::cout << "Seed: " << options.seed << std::endl;
 
