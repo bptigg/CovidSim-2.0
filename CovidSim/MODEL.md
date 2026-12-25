@@ -1,0 +1,76 @@
+# How the disease spreads
+
+This describes what the simulation does and, where a number was chosen rather than measured, says so. Every figure
+here is an assumption until it has been checked against real data.
+
+## The shape of it
+
+A person catches the disease from the air they breathe. Two quite different things are going on at once, and the model
+keeps them apart because they behave differently:
+
+- **The air of the room.** Breath from everyone in a building mixes into the whole volume and is carried away by the
+  ventilation. The risk from this does *not* depend on how many people are in the room: one infectious person puts the
+  same virus into the air whether the room is full or empty. It depends on the size of the room and how well it is
+  ventilated.
+- **The air of the people next to you.** Within a metre or two of someone, you breathe their breath before it has
+  mixed into anything. This risk does depend on how many people are around you, because it decides how likely it is
+  that one of them is infectious.
+
+Dividing the risk by a building's capacity, as this model used to, was a crude stand-in for the first of these and left
+out the second entirely. It made a school of a thousand places safer per person than a house of four, which is why
+schools, workplaces and pubs between them accounted for about one infection in a hundred.
+
+## Indoors
+
+For each susceptible person, each minute:
+
+    dose = base x [ infectious in the building / clean air in the building
+                  + closeness(type) x infectious in their group / people in their group ]
+
+- **Clean air in the building** is its capacity times the air each person is given by the building regulations times
+  the air changes an hour, which together stand in for the volume and the ventilation. It is worked out once when the
+  town is loaded.
+- **A group** is the handful of people someone is actually among: a class, an office team, a hospital bay, the people
+  behind the bar. Everyone with a regular tie to a building belongs to one, fixed when the population is planned.
+  Anyone else - a customer, a visitor - is in the common pool.
+- **Closeness** says how much of their time people spend within talking distance in that kind of place, and how loudly
+  they talk when they do.
+
+The chance of catching it is then `1 - exp(-dose)`, drawn once per person per minute, so a long exposure saturates
+rather than running past certainty.
+
+## Outdoors
+
+Out in the town the air is unbounded: there is no room to fill, so only the second term exists. The one thing that
+matters is how long two people are actually near each other, and this is where the model used to go badly wrong. Two
+people walking towards each other are within two metres for about a second and a half, but a simulation that steps a
+minute at a time charged them a full minute of exposure - some forty times too much. Each pair's dose is now weighted
+by how much of the minute they genuinely share:
+
+    overlap = 2 x radius / (how fast they are closing on each other x 60), at most 1
+
+People standing still - waiting, loitering, in a queue - share the whole minute, and two people walking the same way at
+the same speed do too. People passing in opposite directions share almost none of it. This is why a park is close to
+harmless while the walk to it is not, and why a crowd standing outside a closed pub is a real risk and an empty street
+is not.
+
+## Where the figures come from
+
+The one number that is measured rather than chosen is the household attack rate: in a house of four with one case and
+nobody keeping apart, about 30% of the household catch it, with reported figures spanning 20% to 43%. The single
+overall scale of the disease is fitted to that, in a closed test of one household, and then held still. Everything else
+is set as a ratio to it.
+
+R0 is **not** fitted. It is read out of a free-running town afterwards, along with where people caught it, and both are
+treated as checks on the model rather than as targets. If R0 comes out wrong, what is wrong is the structure - the
+hours people spend together, the groups they mix in - and not the scale of the disease.
+
+The split of infections between settings is the other check. Roughly, a believable epidemic should put a quarter to a
+third of its infections in homes, a fifth to a third in workplaces and schools, a tenth to a fifth in pubs, cafes and
+restaurants, a twentieth to a seventh in hospitals and care settings, a few percent on public transport, and under a
+tenth out of doors - of which parks themselves should be well under one percent.
+
+## What is deliberately left out
+
+Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
+minute of every run and none would move the answer as much as the uncertainty already in the figures above.

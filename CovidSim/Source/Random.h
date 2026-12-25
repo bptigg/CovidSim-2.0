@@ -17,6 +17,9 @@ namespace rng
 	//rather than searching for ever, so callers must not depend on the answer being new.
 	unsigned int Random_number(int min, int max, std::vector<int> used = {});
 	unsigned int Normal_distribution(unsigned int mean, unsigned int standard_dev);
+	//A long-tailed draw with the given average. A low shape makes most draws small and a few of them very large,
+	//which is how infectiousness varies between people: most pass it to nobody and a few to a great many.
+	double Long_tailed(double shape, double mean);
 
 	//Puts the items in a random order.
 	template<typename T> void shuffle(std::vector<T>& items)

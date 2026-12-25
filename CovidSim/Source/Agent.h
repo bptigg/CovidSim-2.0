@@ -23,6 +23,9 @@ struct agent_body
 	agent_body* previous_on_square = nullptr;
 	Agent* agent = nullptr;
 	infection_state health{};
+	float gives_off = 1.0f;   // how much this person puts into the air, drawn when they catch it
+	float takes_in = 1.0f;    // how readily they catch it, which depends on their age
+	float spreads_as = 1.0f;  // and how much of it they pass on, which depends on their age too
 	task_state task{};
 	bool needs_care = false;      //this illness is bad enough to need a hospital bed
 	bool ready_for_care = false;  //and far enough along that they should be taken in
@@ -139,6 +142,12 @@ public:
 		m_body->x = location.first;
 		m_body->y = location.second;
 	}
+	double gives_off() const { return m_body->gives_off; }
+	void set_gives_off(double amount) { m_body->gives_off = (float)amount; }
+	double takes_in() const { return m_body->takes_in; }
+	double spreads_as() const { return m_body->spreads_as; }
+	void set_spreads_as(double amount) { m_body->spreads_as = (float)amount; }
+	void set_takes_in(double amount) { m_body->takes_in = (float)amount; }
 	std::pair<unsigned int, unsigned int> get_location() const { return { m_body->x, m_body->y }; }
 
 	void set_target_location(const std::pair<unsigned int, unsigned int>& location);

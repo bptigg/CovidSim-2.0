@@ -24,6 +24,7 @@ PROGRAM := $(BUILD)/CovidSim
 TESTS   := $(BUILD)/covidsim_tests
 BENCH   := $(BUILD)/covidsim_benchmark
 TOOL    := $(BUILD)/cvsn
+FITTER  := $(BUILD)/calibrate
 
 # Two source folders have spaces in their names, which make splits into separate words.
 # Keeping only the words that end in .cpp, without their folders, puts the names back together.
@@ -34,13 +35,14 @@ CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$
              $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
              $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp)))) \
              $(patsubst ../Shared/%.cpp,$(BUILD)/shared/%.o,$(wildcard ../Shared/*.cpp))
-TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests/population_tests.o $(BUILD)/tests/world_tests.o $(BUILD)/tests/behaviour_tests.o $(BUILD)/tests/transport_tests.o $(BUILD)/tests/health_tests.o $(BUILD)/tests/recreation_tests.o
+TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests/population_tests.o $(BUILD)/tests/world_tests.o $(BUILD)/tests/behaviour_tests.o $(BUILD)/tests/transport_tests.o $(BUILD)/tests/health_tests.o $(BUILD)/tests/recreation_tests.o $(BUILD)/tests/mixing_tests.o
 BENCH_OBJ := $(BUILD)/tests/benchmark.o
 TOOL_OBJ  := $(BUILD)/tools/cvsn.o
+FIT_OBJ   := $(BUILD)/tools/calibrate.o
 
 .PHONY: all test run benchmark clean
 
-all: $(PROGRAM) $(TOOL) $(TESTS)
+all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER)
 
 test: all
 	./$(TESTS)
@@ -60,8 +62,15 @@ $(PROGRAM): $(MAIN_OBJ) $(CORE_OBJS)
 $(TESTS): $(TEST_OBJS) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
+$(FITTER): $(FIT_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
 $(TOOL): $(TOOL_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(FIT_OBJ): Tools/calibrate.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 $(TOOL_OBJ): Tools/cvsn.cpp
 	@mkdir -p $(@D)

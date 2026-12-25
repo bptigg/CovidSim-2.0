@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "Agent.h"
+#include "Air.h"
 #include "Constants.h"
+#include "Air.h"
 #include "Scenario.h"
 
 const int NOWHERE = -1;
@@ -43,6 +45,8 @@ public:
 		uint32_t staff_needed = 0;
 		uint32_t shifts = 1;            // how many shifts it takes to cover the hours
 		bool garden = false;            // houses only: somewhere of their own to sit outside
+		air_space air{};                // how people share air here
+		double shared_air = 0;          // how much of one person's breath each person breathes a minute, worked out once
 		std::vector<Agent*> inside;
 		uint32_t staff_inside = 0;
 

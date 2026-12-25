@@ -65,6 +65,8 @@ Places::Places(const scenario& town)
 		to.closes = from.closes;
 		to.staff_needed = from.staff;
 		to.garden = from.garden;
+		to.air = air_in(from.type);
+		to.shared_air = shared_air_of(to.air, to.capacity);
 		m_buildings.push_back(to);
 	}
 	for (const scenario_station& from : town.stations)
@@ -75,6 +77,8 @@ Places::Places(const scenario& town)
 		to.y = from.y;
 		to.capacity = from.capacity;
 		to.staff_needed = from.staff;
+		to.air = { 5.0, 8.0, 0.3, 1.33, 1.67, 0.33, 0.8 }; // a concourse: airy, and people wait rather than linger
+		to.shared_air = shared_air_of(to.air, to.capacity);
 		m_buildings.push_back(to);
 	}
 
@@ -98,6 +102,8 @@ size_t Places::add_vehicle(uint32_t capacity)
 	building on_the_move;
 	on_the_move.vehicle = true;
 	on_the_move.capacity = capacity;
+	on_the_move.air = air_in_a_vehicle();
+	on_the_move.shared_air = shared_air_of(on_the_move.air, capacity);
 	m_buildings.push_back(on_the_move);
 	return m_buildings.size() - 1;
 }

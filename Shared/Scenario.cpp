@@ -172,6 +172,14 @@ namespace
 
 	// Houses with gardens, as one bit each, in the order the buildings are listed. Older files have no such section
 	// and so no gardens, and older versions of CovidSim skip it.
+	void write_grid(writer& out, const scenario& town)
+	{
+		out.number(town.metres_per_square);
+	}
+	void read_grid(reader& in, scenario& town)
+	{
+		town.metres_per_square = in.number<uint32_t>();
+	}
 	void write_gardens(writer& out, const scenario& town)
 	{
 		out.number((uint32_t)town.buildings.size());
@@ -341,7 +349,7 @@ namespace
 		town.disease.admitted_after = in.real();
 	}
 
-	const std::array<section, 11> SECTIONS = { {
+	const std::array<section, 12> SECTIONS = { {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -353,6 +361,7 @@ namespace
 		{ "BHVR", write_behaviour, read_behaviour },
 		{ "HLTH", write_health, read_health },
 		{ "GRDN", write_gardens, read_gardens },
+		{ "GRID", write_grid, read_grid },
 	} };
 
 	// The settings that can be read and changed by name.
@@ -432,6 +441,7 @@ namespace
 			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
 			SETTING("disease.indoor_multiplier", disease.indoor_multiplier),
 			SETTING("disease.outdoor_multiplier", disease.outdoor_multiplier),
+			SETTING("metres_per_square", metres_per_square),
 			{ "disease.hospital_chance",
 				[](const scenario& town) { return show_by_age(town.disease.hospital_chance); },
 				[](scenario& town, const std::string& text) { return read_by_age(text, town.disease.hospital_chance); } },
@@ -528,6 +538,7 @@ std::string check_scenario(const scenario& town)
 	if (!between(town.people, MIN_PEOPLE, MAX_PEOPLE)) return "The town needs between 10 and 10 million people.";
 	if (!between(town.days, 1, MAX_DAYS)) return "The run needs to last between 1 day and 100 years.";
 	if (!between(town.grid_size, 2, MAX_GRID)) return "The grid needs to be between 2 and 10,000 squares wide.";
+	if (!between(town.metres_per_square, 1u, 10000u)) return "A square of the grid needs to be between 1 and 10,000 metres across.";
 
 	double total = 0;
 	for (double share : town.ages.percentage)
@@ -538,7 +549,7 @@ std::string check_scenario(const scenario& town)
 	if (std::abs(total - 100) > 0.01) return "The age bands add up to " + show(total) + " per cent instead of 100.";
 
 	const disease_profile& disease = town.disease;
-	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 squares.";
+	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 metres.";
 	if (!between(disease.infection_chance, 0, 1)) return "The infection chance needs to be between 0 and 1.";
 	for (const by_age* chances : { &disease.hospital_chance, &disease.death_chance })
 	{

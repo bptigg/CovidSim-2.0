@@ -94,8 +94,8 @@ struct by_age
 struct disease_profile
 {
 	std::string name = "COVID-19";
-	double infection_radius = 2;           // squares; people closer than this can catch it
-	double infection_chance = 0.000185;    // per minute, for each person in range
+	double infection_radius = 2;           // metres; people closer than this, out of doors, can catch it
+	double infection_chance = 4.9e-5;     // fitted by Tools/calibrate.cpp to a household attack rate of 30%
 	uint32_t latent_min = 2880;
 	uint32_t latent_max = 4320;
 	uint32_t infectious_mean = 14400;
@@ -114,7 +114,7 @@ struct disease_profile
 	// The same thing for a place that is open to the sky. The open air carries the disease far less readily than a
 	// room does: studies of COVID-19 put outdoor spread at a small fraction of indoor spread, and a tenth is this
 	// model's assumption, which needs checking against real data.
-	double outdoor_multiplier = 0.1;
+	double outdoor_multiplier = 0.35;
 
 	// The chance that catching it leaves someone needing a hospital bed, and the chance that it kills them, for each
 	// age band. Both are roughly what was reported for COVID-19 before vaccination, and both are assumptions that need
@@ -142,6 +142,8 @@ struct scenario
 	uint32_t people = 200;
 	uint32_t days = 21;
 	uint32_t grid_size = 40;
+	uint32_t metres_per_square = 50; // how much ground one square of the grid covers, which decides how likely two
+	                                 // people on the same square are to be close enough to catch it from each other
 
 	disease_profile disease;
 	age_bands ages;

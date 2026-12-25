@@ -49,6 +49,12 @@ unsigned int rng::Random_number(int min, int max, std::vector<int> used)
 	return number;
 }
 
+double rng::Long_tailed(double shape, double mean)
+{
+	if (shape <= 0) return mean;
+	std::gamma_distribution<double> dist(shape, mean / shape);
+	return dist(generator());
+}
 unsigned int rng::Normal_distribution(unsigned int mean, unsigned int standard_dev)
 {
 	if (standard_dev == 0)

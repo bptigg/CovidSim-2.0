@@ -2,6 +2,11 @@
 
 #include <algorithm>
 
+//How widely people differ in how much they give off. A low figure means most people pass it to nobody and a few pass
+//it to a great many, which is what was seen of COVID-19: something like a tenth of cases caused most of the spread.
+//An assumption, and one that needs checking against real data.
+const double SPREADERS_DIFFER = 0.4;
+
 double Infection::get_distance(const int x_1, const int x_2, const int y_1, const int y_2)
 {
 	int delta_x = x_2 - x_1;
@@ -12,11 +17,13 @@ double Infection::get_distance(const int x_1, const int x_2, const int y_1, cons
 
 void Infection::start_them_off(std::vector<std::shared_ptr<Agent>> infected)
 {
+	//the first cases need one too, since they never passed through the step above
 	infected_agents = infected;
 	for (std::shared_ptr<Agent>& agent : infected_agents)
 	{
 		//they are already past the latent stage, so their illness is set up here rather than when it would have begun
 		agent->set_infection_state(Agent::infection_state::INFECTED);
+		agent->set_gives_off(rng::Long_tailed(SPREADERS_DIFFER, 1.0) * agent->spreads_as());
 		agent->set_infected_time(0);
 		agent->set_recovered_time(0);
 		agent->set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
@@ -70,6 +77,7 @@ unsigned int Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>>
 			continue;
 		}
 		agent->set_infection_state(Agent::infection_state::LATENT);
+		agent->set_gives_off(rng::Long_tailed(SPREADERS_DIFFER, 1.0) * agent->spreads_as());
 		agent->set_latent_time(rng::Random_number(m_disease.latent_min, m_disease.latent_max + 1));
 		agent->set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
 		//clear the timers, as this may not be their first infection
@@ -195,7 +203,14 @@ Infection::~Infection()
 
 void Infection::spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 {
-	unsigned int num_infected = infected_agents.size();
+	//Out in the town there is no room to fill: a breath goes up and away. All that is left is the chance of being
+	//close enough to someone, for long enough, to breathe their air before it thins. Two people somewhere on the
+	//same square of the grid are only that close for a small part of a minute, and the bigger the square the
+	//smaller that part is. Getting this wrong was what once put three quarters of all infection in the street:
+	//the model charged a full minute of face to face for two people passing in a second and a half.
+	double across = (double)std::max(1u, m_metres_per_square);
+	double within_reach = std::min(1.0, 3.14159265 * m_disease.infection_radius * m_disease.infection_radius / (across * across));
+	unsigned int num_infected = (unsigned int)infected_agents.size();
 	for (unsigned int i = 0; i < num_infected; i++)
 	{
 		//people indoors breathe the air of their building instead, which spread_indoors looks after
@@ -203,16 +218,20 @@ void Infection::spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		{
 			continue;
 		}
+		double chance = m_disease.infection_chance * m_disease.outdoor_multiplier
+			* infected_agents[i]->gives_off() * within_reach;
 		const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
 		for (size_t e = 0; e < sample.size(); e++)
 		{
-			if (rng::Chance(m_disease.infection_chance))
+			if (rng::Chance(chance * sample[e]->takes_in()))
 			{
 				caught_it.push_back(sample[e]->shared_from_this());
 			}
 		}
 	}
 }
+
+
 
 void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 {
@@ -222,28 +241,38 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 	}
 	for (const Places::building& place : m_places->all())
 	{
-		if (place.inside.size() < 2 || place.capacity == 0)
+		size_t here = place.inside.size();
+		if (here < 2)
 		{
 			continue;
 		}
-		double infectious = 0;
+		//What everyone in the place is putting into the air between them. People vary enormously in how much they
+		//give off, and someone kept apart in a hospital bed gives off little of it to the room.
+		double breath = 0;
 		for (Agent* agent : place.inside)
 		{
 			if (agent->get_infection_state() != Agent::infection_state::INFECTED) continue;
-			//someone in a bed is kept apart from the others, so they spread less
-			infectious += agent->in_hospital() ? m_disease.hospital_spread : 1.0;
+			breath += agent->gives_off() * (agent->in_hospital() ? m_disease.hospital_spread : 1.0);
 		}
-		if (infectious <= 0)
+		if (breath <= 0)
 		{
 			continue;
 		}
-		//everyone in the place breathes the same air, so the risk does not depend on who stands where. In the open
-		//air it disperses, which is why a crowded park is so much safer than a crowded room.
-		double air = open_to_the_sky(place.type) ? m_disease.outdoor_multiplier : m_disease.indoor_multiplier;
-		double chance = m_disease.infection_chance * air * infectious / place.capacity;
+		breath *= place.air.activity;
+
+		//Two ways to catch it. The air of the room, thinned by its size and its ventilation, which does not depend on
+		//how many people are standing in it. And the air of whoever is close enough to talk to, which does, because
+		//that is what decides the chance one of them is infectious. Out of doors there is no room to fill, so only
+		//the second counts, and it counts for less.
+		double crowd = crowding_of(place.air, here, place.capacity);
+		double close_by = place.air.close * crowd / (double)here;
+		double chance = m_disease.infection_chance * breath;
+		chance *= open_to_the_sky(place.type) && !place.vehicle
+			? m_disease.outdoor_multiplier * close_by
+			: m_disease.indoor_multiplier * (place.shared_air + close_by);
 		for (Agent* agent : place.inside)
 		{
-			if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE && rng::Chance(chance))
+			if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE && rng::Chance(chance * agent->takes_in()))
 			{
 				caught_it.push_back(agent->shared_from_this());
 			}
@@ -278,7 +307,7 @@ const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
 	sample.clear();
 	std::pair<unsigned int, unsigned int> centre_point = target_agent.get_location();
 
-	int reach = (int)std::ceil(m_disease.infection_radius);
+	int reach = (int)std::ceil(m_disease.infection_radius / (double)std::max(1u, m_metres_per_square));
 	int min_x = (int)centre_point.first - reach;
 	int max_x = (int)centre_point.first + reach + 1;
 	int min_y = (int)centre_point.second - reach;
@@ -293,11 +322,8 @@ const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
 	{
 		for (int e = min_y; e < max_y; e++)
 		{
-			//everyone on a square is the same distance away
-			if (get_distance(i, centre_point.first, e, centre_point.second) >= m_disease.infection_radius)
-			{
-				continue;
-			}
+			//Everyone on a square counts as being on the same ground; how likely they are to be close enough to
+			//each other while they are there is worked out once, in spread_outdoors.
 			for (agent_body* body = m_world->pass_grid(i, e).first; body != nullptr; body = body->next_on_square)
 			{
 				if (body->health == Agent::infection_state::SUCEPTIBLE && body->inside == NOWHERE)

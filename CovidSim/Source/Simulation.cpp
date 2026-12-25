@@ -67,6 +67,17 @@ Simulation::Simulation(const simulation_options& options)
 	infection = std::make_shared<Infection>(world, 1);
 	infection->set_disease(options.town.disease);
 	infection->set_places(&places);
+	infection->set_square_size(options.town.metres_per_square);
+
+	//Children catch it less readily than adults and pass on less of it, and the old catch it a little more readily.
+	//The figures are from studies of COVID-19, where they were among the most argued over of all, and they are
+	//assumptions here.
+	for (size_t i = 0; i < agents.size() && i < population.people.size(); i++)
+	{
+		uint32_t age = population.people[i].age;
+		agents[i]->set_takes_in(age < 10 ? 0.4 : age < 20 ? 0.6 : age < 65 ? 1.0 : 1.1);
+		agents[i]->set_spreads_as(age < 10 ? 0.5 : age < 20 ? 0.85 : 1.0);
+	}
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
