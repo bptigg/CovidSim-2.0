@@ -18,7 +18,7 @@ Agent::~Agent()
 	//std::cout << "Agent deleted" << std::endl;
 }
 
-Agent::infection_state Agent::get_infection_state()
+Agent::infection_state Agent::get_infection_state() const
 {
 	return m_i_state;
 }
@@ -68,7 +68,7 @@ void Agent::set_latent_time(unsigned int time)
 	m_latent_time = time;
 }
 
-Agent::task_state Agent::get_task_state()
+Agent::task_state Agent::get_task_state() const
 {
 	return m_t_state;
 }
@@ -84,7 +84,7 @@ void Agent::set_location(const std::pair<unsigned int, unsigned int>& location)
 	m_y = location.second;
 }
 
-std::pair<unsigned int, unsigned int> Agent::get_location()
+std::pair<unsigned int, unsigned int> Agent::get_location() const
 {
 	return std::pair<unsigned int, unsigned int>(m_x, m_y);
 }
@@ -101,12 +101,12 @@ void Agent::set_task_location(const std::pair<unsigned int, unsigned int>& locat
 	m_task_y = location.second;
 }
 
-std::pair<unsigned int, unsigned int> Agent::get_task_location()
+std::pair<unsigned int, unsigned int> Agent::get_task_location() const
 {
 	return std::pair<unsigned int, unsigned int>(m_task_x, m_task_y);
 }
 
-std::pair<unsigned int, unsigned int> Agent::get_target_location()
+std::pair<unsigned int, unsigned int> Agent::get_target_location() const
 {
 	return std::pair<unsigned int, unsigned int>(m_target_x,m_target_y);
 }

@@ -1,9 +1,9 @@
 #include "Infection.h"
 
-bool Infection::collision_detection(std::shared_ptr<Agent>& infected_agent, std::shared_ptr<Agent>& target_agent)
+bool Infection::collision_detection(const Agent& infected_agent, const Agent& target_agent)
 {
-	std::pair<unsigned int, unsigned int> agent_1 = infected_agent->get_location();
-	std::pair<unsigned int, unsigned int> agent_2 = target_agent->get_location();
+	std::pair<unsigned int, unsigned int> agent_1 = infected_agent.get_location();
+	std::pair<unsigned int, unsigned int> agent_2 = target_agent.get_location();
 	
 	if (get_distance(agent_1.first, agent_2.first, agent_1.second, agent_2.second) < m_infection_radius)
 	{
@@ -119,8 +119,7 @@ void Infection::update_recovered_vector()
 		{
 			return false;
 		}
-		std::vector<double> weights = { CONSTANTS::REINFECTION_PROBABILITY, 1 - CONSTANTS::REINFECTION_PROBABILITY };
-		if (rng::Discrete_distribution(weights, 1)[0] == 0)
+		if (rng::Chance(CONSTANTS::REINFECTION_PROBABILITY))
 		{
 			agent->set_infection_state(Agent::infection_state::SUCEPTIBLE);
 			return true;
@@ -142,8 +141,6 @@ Infection::Infection(std::shared_ptr<Enviroment> world, unsigned int starting_in
 
 Infection::~Infection()
 {
-	std::cout <<"Infected: " <<  infected_agents.size() << std::endl;
-	std::cout <<"Recovered: " <<  recovered_agents.size() << std::endl;
 }
 
 void Infection::run_infection(Infection::infection_type type)
@@ -157,19 +154,18 @@ void Infection::run_infection(Infection::infection_type type)
 		{
 			if (infected_agents[i]->get_infection_state() == Agent::infection_state::INFECTED)
 			{
-				std::vector<std::shared_ptr<Agent>> sample = get_sample(infected_agents[i]);
+				const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
 				for (int e = 0; e < sample.size(); e++)
 				{
-					if (infected_agents[i] == sample[e])
+					if (infected_agents[i].get() == sample[e])
 					{
 						continue;
 					}
-					if (collision_detection(infected_agents[i], sample[e]) == true)
+					if (collision_detection(*infected_agents[i], *sample[e]) == true)
 					{
-						std::vector<double> infection_dist = { 1 - m_infection_probability, m_infection_probability };
-						if (rng::Discrete_distribution(infection_dist, 1)[0] == 1)
+						if (rng::Chance(m_infection_probability))
 						{
-							o_infected.push_back(sample[e]);
+							o_infected.push_back(sample[e]->shared_from_this());
 						}
 					}
 				}
@@ -198,10 +194,11 @@ void Infection::set_infection_probability(double probability)
 	m_infection_probability = probability;
 }
 
-std::vector<std::shared_ptr<Agent>> Infection::get_sample(std::shared_ptr<Agent>& target_agent)
+const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
 {
-	std::vector<std::shared_ptr<Agent>> sample = {};
-	std::pair<unsigned int, unsigned int> centre_point = target_agent->get_location();
+	std::vector<Agent*>& sample = m_sample; //reused, to save making a new list every time
+	sample.clear();
+	std::pair<unsigned int, unsigned int> centre_point = target_agent.get_location();
 
 	int min_x = centre_point.first - m_infection_radius;
 	int max_x = centre_point.first + m_infection_radius + 1;
@@ -217,17 +214,13 @@ std::vector<std::shared_ptr<Agent>> Infection::get_sample(std::shared_ptr<Agent>
 	{
 		for (int e = min_y; e < max_y; e++)
 		{
-			if (m_world->pass_grid(i,e)->agents.empty() == false)
+			for (Agent* agent = m_world->pass_grid(i, e).first; agent != nullptr; agent = agent->next_on_square)
 			{
-				for (int a = 0; a < m_world->pass_grid(i,e)->agents.size(); a++)
+				if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE)
 				{
-					if (m_world->pass_grid(i, e)->agents[a]->get_infection_state() == Agent::infection_state::SUCEPTIBLE)
-					{
-						sample.push_back(m_world->pass_grid(i, e)->agents[a]);
-					}
+					sample.push_back(agent);
 				}
 			}
-
 		}
 	}
 

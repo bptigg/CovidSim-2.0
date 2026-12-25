@@ -27,3 +27,6 @@ target_compile_definitions(covidsim_tests PRIVATE COVIDSIM_EXE="$<TARGET_FILE:Co
 add_dependencies(covidsim_tests CovidSim)
 add_test(NAME covidsim_tests COMMAND covidsim_tests)
 set_tests_properties(covidsim_tests PROPERTIES TIMEOUT 300)
+
+add_executable(covidsim_benchmark Tests/benchmark.cpp)
+target_link_libraries(covidsim_benchmark PRIVATE covidsim_core)

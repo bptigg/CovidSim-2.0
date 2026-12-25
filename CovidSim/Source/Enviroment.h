@@ -21,9 +21,11 @@
 class Enviroment
 {
 public:
+	//The people on one square, linked to each other in the order they arrived.
 	struct Points
 	{
-		std::vector<std::shared_ptr<Agent>> agents = {};
+		Agent* first = nullptr;
+		Agent* last = nullptr;
 	};
 
 	CONSTANTS::DAY_OF_THE_WEEK& day = m_day;
@@ -33,9 +35,13 @@ public:
 	double min_weather_score;
 	double max_weather_score;
 private:
+	void add_to_square(Agent& agent);
+	void remove_from_square(Agent& agent);
+
 	unsigned int m_grid_size = 0;
 	unsigned int m_num_agents = 0;
-	std::vector<std::vector<std::shared_ptr<Points>>> grid = {};
+	std::vector<std::shared_ptr<Agent>> m_agents = {}; //keeps everyone on the grid alive
+	std::vector<Points> grid = {}; //row by row
 
 	//std::map<std::string, std::tuple<std::shared_ptr<public_building>, std::shared_ptr<hospital>, std::shared_ptr<house>, std::shared_ptr<education_building>>> m_building_id_table;
 
@@ -47,8 +53,6 @@ private:
 	std::map<std::string, std::shared_ptr<public_transport>> m_public_transport_network;
 	std::map<int, std::string> m_node_map;
 
-	std::mutex m_position_lock;
-
 	CONSTANTS::DAY_OF_THE_WEEK m_day;
 	int m_time_of_day;
 
@@ -57,16 +61,16 @@ private:
 public:
 	Enviroment(unsigned int size, unsigned int num_agents, CONSTANTS::DAY_OF_THE_WEEK day, std::unique_ptr<world_clock> clk, std::unique_ptr<weather> weath);
 	~Enviroment();
-	void initilise_agent_location(std::vector<std::shared_ptr<Agent>> locations);
+	void initilise_agent_location(const std::vector<std::shared_ptr<Agent>>& locations);
 
 	std::map<std::string, std::shared_ptr<public_building>> return_public_list(TASK_CONSTANTS::public_building_type type) { return m_pbuilding_id_table[type]; }
 	std::shared_ptr<house> return_house(std::string id) { return m_house_id_table[id]; }
 
-	void edit_agent_location(const std::pair<unsigned int, unsigned int>& new_location, std::shared_ptr<Agent> target_agent);
+	void edit_agent_location(const std::pair<unsigned int, unsigned int>& new_location, Agent& target_agent);
 	//void update_public_building(int count, std::unique_ptr<public_buildings>& building); // will probably need to change 
 
 	unsigned int get_size();
-	const std::shared_ptr<Enviroment::Points> pass_grid(unsigned int index_1, unsigned int index_2);
+	const Points& pass_grid(unsigned int index_1, unsigned int index_2) const { return grid[index_1 * m_grid_size + index_2]; }
 
 	unsigned int get_num_agents();
 

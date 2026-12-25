@@ -1,24 +1,27 @@
 #include "friendship.h"
 
+#include <algorithm>
+
 void friendship::update_friendship_network()
 {
-	std::map<std::pair<int, int>,int> updated;
-	for (auto it = m_agents_index.begin(); it != m_agents_index.end(); it++)
+	auto add_friend = [this](int agent, int new_friend)
 	{
-		int size = m_agents[it->first]->friends.size();
-		for (int i = 0; i < size; i++)
+		std::vector<int>& known = m_friendship_network[agent];
+		if (std::find(known.begin(), known.end(), new_friend) == known.end())
 		{
-			std::string friend_id = m_agents[it->first]->friends[i];
-			if (updated[std::make_pair(m_agents_index[friend_id],it->second)] == 0)
-			{
-				if ((*m_friendship_network)(it->second, m_agents_index[friend_id]) == 0)
-				{
-					(*m_friendship_network)(it->second, m_agents_index[friend_id]) = 1;
-					(*m_friendship_network)(m_agents_index[friend_id], it->second) = 1;
-					matrix_updated = true;
-				}
-				updated[std::make_pair(it->second, m_agents_index[friend_id])] = 1;
-			}
+			known.push_back(new_friend);
+			matrix_updated = true;
+		}
+	};
+
+	for (auto& [id, index] : m_agents_index)
+	{
+		for (auto& friend_id : m_agents[id]->friends)
+		{
+			//friendship goes both ways, even if only one of them has listed it
+			int friend_index = m_agents_index[friend_id];
+			add_friend(index, friend_index);
+			add_friend(friend_index, index);
 		}
 	}
 	identify_friendship_triangle();
@@ -62,35 +65,25 @@ void friendship::identify_friendship_triangle()
 
 	if (matrix_updated == true)
 	{
-		Matrix<double> network = (*m_friendship_network);
-		Matrix<double> network_sq = network * network;
-
-		int col_size = network.get_col_size();
-		int row_size = network.get_row_size();
-
-		for (int i = 0; i < col_size; i++)
+		//any two friends of the same agent have that agent in common
+		std::map<std::pair<int, int>, int> in_common;
+		for (auto& known : m_friendship_network)
 		{
-			for (int e = i; e < row_size; e++)
+			for (size_t i = 0; i < known.size(); i++)
 			{
-				if (i != e)
+				for (size_t e = i + 1; e < known.size(); e++)
 				{
-					std::pair<std::string, std::string> triad = std::make_pair(m_agents_index_ref[i], m_agents_index_ref[e]);
-					if (m_agents_triangles[triad] == 0)
-					{
-						int amount = network_sq(i, e);
-						if (amount > 0)
-						{
-							std::string target_a = m_agents_index_ref[i];
-							std::string final_a = m_agents_index_ref[e];
-							m_agents_triangles[triad] = std::make_shared<open_triad>(target_a, final_a, amount);
-						}
-						else
-						{
-							m_agents_triangles.erase(triad);
-						}
-					}
+					in_common[std::minmax(known[i], known[e])]++;
 				}
 			}
+		}
+
+		m_agents_triangles.clear();
+		for (auto& [pair, amount] : in_common)
+		{
+			std::string target_a = m_agents_index_ref[pair.first];
+			std::string final_a = m_agents_index_ref[pair.second];
+			m_agents_triangles[std::make_pair(target_a, final_a)] = std::make_shared<open_triad>(target_a, final_a, amount);
 		}
 	}
 	matrix_updated = false;
@@ -177,5 +170,5 @@ friendship::friendship(std::vector<std::shared_ptr<Agent>> agent_vec)
 		m_agents_index[agent_vec[i]->agent_id] = i;
 	}
 
-	m_friendship_network = std::make_unique<Matrix<double>>(Matrix<double>(i, i));
+	m_friendship_network.resize(agent_vec.size());
 }

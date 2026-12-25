@@ -15,6 +15,7 @@
 #include "Infection.h"
 #include "Movement.h"
 #include "Random.h"
+#include "Simulation.h"
 #include "clock.h"
 
 namespace
@@ -232,6 +233,41 @@ TEST("agents are numbered in the order they are made, not by memory address")
 	CHECK(first.agent_id.find('x') == std::string::npos);
 }
 
+TEST("people wander in every direction equally often, one square at a time")
+{
+	rng::set_seed(1);
+	World world({ {10, 10} }, 0);
+	Movement movement(20, world.enviroment);
+	std::map<std::pair<int, int>, int> steps;
+	const int total = 40000;
+	for (int i = 0; i < total; i++)
+	{
+		world.enviroment->edit_agent_location({ 10, 10 }, *world.agents[0]);
+		movement.update_agent(world.agents[0]);
+		auto [x, y] = world.agents[0]->get_location();
+		steps[{ (int)x - 10, (int)y - 10 }]++;
+	}
+	CHECK_EQUAL(steps.size(), 4u);
+	// 10,000 each way is expected; 400 is more than four standard deviations.
+	for (auto step : { std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1} })
+		CHECK(std::abs(steps[step] - total / 4) < 400);
+}
+
+TEST("nobody walks off the edge of the town")
+{
+	World world({ {0, 0}, {19, 19} }, 0);
+	Movement movement(20, world.enviroment);
+	bool outside = false;
+	for (int i = 0; i < 20000; i++)
+		for (auto& agent : world.agents)
+		{
+			movement.update_agent(agent);
+			auto [x, y] = agent->get_location();
+			if (x > 19 || y > 19) outside = true;
+		}
+	CHECK(!outside);
+}
+
 TEST("in the default town, one case infects about three others if nobody is immune")
 {
 	// Expected infections = people in range per minute x infectious minutes x chance per minute.
@@ -291,6 +327,21 @@ TEST("the same seed gives the same run")
 TEST("a different seed gives a different run")
 {
 	CHECK(run_program("diff_a", "--seed 7 --days 14") != run_program("diff_b", "--seed 8 --days 14"));
+}
+
+TEST("the town grows with the number of people, so it stays as crowded")
+{
+	Results run = run_program("people", "--seed 1 --days 1 --people 5000");
+	CHECK_EQUAL(run["suceptible"].size(), 1440u);
+	CHECK(!run["suceptible"].empty() && run["suceptible"][0] == 4999);
+	CHECK_EQUAL(town_size(200), 40u);
+	CHECK_EQUAL(town_size(5000), 200u);
+}
+
+TEST("a town too small to give everyone friends is refused")
+{
+	std::string command = std::string("\"") + COVIDSIM_EXE + "\" --people 5 --days 1";
+	CHECK(std::system(command.c_str()) != 0);
 }
 
 TEST("an option the program does not know is refused")

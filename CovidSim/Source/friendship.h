@@ -32,8 +32,7 @@ private:
 
 	std::map<std::pair<std::string,std::string>, std::shared_ptr<open_triad>> m_agents_triangles;
 
-	std::unique_ptr<Matrix<double>> m_friendship_network;
-	std::unique_ptr<Matrix<double>> m_network_squared;
+	std::vector<std::vector<int>> m_friendship_network; //the index of everyone each agent is friends with
 
 	bool m_skip = false;
 	bool matrix_updated = false;

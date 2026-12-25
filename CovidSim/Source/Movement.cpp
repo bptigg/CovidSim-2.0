@@ -1,6 +1,6 @@
 #include "Movement.h"
 
-int Movement::update_agent(std::shared_ptr<Agent> target_agent, bool a_star, bool new_path, bool start, bool end)
+int Movement::update_agent(const std::shared_ptr<Agent>& target_agent, bool a_star, bool new_path, bool start, bool end)
 {
 	int result = 0;
 	Agent::task_state mode = target_agent->get_task_state();
@@ -62,7 +62,7 @@ int Movement::update_agent(std::shared_ptr<Agent> target_agent, bool a_star, boo
 
 	if ((mode == Agent::task_state::IDLE || mode == Agent::task_state::TRANSIT) && (a_star == false || new_path == false))
 	{
-		m_world->edit_agent_location(new_location, target_agent);
+		m_world->edit_agent_location(new_location, *target_agent);
 	}
 
 	return result;
@@ -217,7 +217,7 @@ int Movement::a_star(node& start_node, node& end_node, std::shared_ptr<path> val
 	return 0;
 }
 
-int Movement::movement_planning(std::shared_ptr<Agent>& target_agent)
+int Movement::movement_planning(const std::shared_ptr<Agent>& target_agent)
 {
 	int start = get_nearest_node(target_agent->get_location());
 	int end = get_nearest_node(target_agent->get_target_location());
@@ -332,7 +332,7 @@ bool Movement::check_valid_path(std::string& path_id)
 	return true;
 }
 
-std::pair<unsigned int, unsigned int> Movement::a_star_iterate(std::shared_ptr<Agent>& target_agent, bool& finished, bool start)
+std::pair<unsigned int, unsigned int> Movement::a_star_iterate(const std::shared_ptr<Agent>& target_agent, bool& finished, bool start)
 {
 	if (start == false)
 	{
@@ -426,12 +426,9 @@ void Movement::quicksort(std::vector<std::pair<double, int>>& arr, int low, int 
 	}
 }
 
-std::pair<unsigned int, unsigned int> Movement::agent_random_walk(std::shared_ptr<Agent>& target_agent)
+std::pair<unsigned int, unsigned int> Movement::agent_random_walk(const std::shared_ptr<Agent>& target_agent)
 {
-	Matrix<double> random_move(1, 4, 0.25);
-	random_move = generate_move_matrix(target_agent, true);
-	
-	unsigned int direction = rng::Discrete_distribution(random_move(0), 1)[0];
+	unsigned int direction = rng::Random_number(0, 4);
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
 	int x = location.first;
 	int y = location.second;
@@ -484,7 +481,7 @@ std::pair<unsigned int, unsigned int> Movement::agent_random_walk(std::shared_pt
 	return std::make_pair(x, y);
 }
 
-std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(std::shared_ptr<Agent>& target_agent)
+std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(const std::shared_ptr<Agent>& target_agent)
 {
 	Matrix<double> weighted_move(1, 4, 0);
 	weighted_move = generate_move_matrix(target_agent);
@@ -542,101 +539,84 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(std::shared_
 	return std::make_pair(x, y);
 }
 
-Matrix<double> Movement::generate_move_matrix(std::shared_ptr<Agent> target_agent, bool random)
+Matrix<double> Movement::generate_move_matrix(const std::shared_ptr<Agent>& target_agent)
 {
 	Matrix<double> move_matrix(1, 4, 0);
-	if (random == true)
+	int delta_x = target_agent->get_target_location().first - target_agent->get_location().first;
+	int delta_y = target_agent->get_target_location().second - target_agent->get_location().second;
+
+	bool x_ve = true, y_ve = true;
+
+	if (delta_x > 0)
 	{
-		std::vector<int> random_numbers = {};
-		int normalize = 0;
-		for (int i = 0; i < 4; i++)
+		x_ve = false;
+	}
+	if (delta_y > 0)
+	{
+		y_ve = false;
+	}
+
+	delta_x = abs(delta_x);
+	delta_y = abs(delta_y);
+
+	double y_scaler = 0;
+	double x_scaler = 0;
+	bool create_scaler = true;
+
+	if (delta_x == 0)
+	{
+		x_scaler = 0.2;
+		create_scaler = false;
+
+	}
+	if (delta_y == 0)
+	{
+		y_scaler = 0.2;
+		create_scaler = false;
+	}
+
+	if (create_scaler == true)
+	{
+		if (delta_x >= delta_y)
 		{
-			random_numbers.push_back(move_matrix(0, i) = rng::Random_number(0, 100, random_numbers));
-			normalize = normalize + random_numbers[i];
+			x_scaler = ((double)delta_y / (double)delta_x) / 2;
+			y_scaler = 1 - x_scaler;
 		}
-		for (int i = 0; i < 4; i++)
+		else
 		{
-			move_matrix(0, i) = (double)random_numbers[i] / normalize;
+			y_scaler = ((double)delta_x / (double)delta_y) / 2;
+			x_scaler = 1 - y_scaler;
 		}
+	}
+
+	double x_norm = (double)delta_x / m_grid_size;
+	double y_norm = (double)delta_y / m_grid_size;
+
+	double xopp_norm = 1 - x_norm;
+	double yopp_norm = 1 - y_norm;
+
+	std::vector<double> weights = { x_norm * x_scaler, xopp_norm * x_scaler, y_norm * y_scaler, yopp_norm * y_scaler };
+
+	if (x_ve == true)
+	{
+		move_matrix(0, 0) = weights[0];
+		move_matrix(0, 1) = weights[1];
 	}
 	else
 	{
-		int delta_x = target_agent->get_target_location().first - target_agent->get_location().first;
-		int delta_y = target_agent->get_target_location().second - target_agent->get_location().second;
+		move_matrix(0, 0) = weights[1];
+		move_matrix(0, 1) = weights[0];
+	}
 
-		bool x_ve = true, y_ve = true;
-
-		if (delta_x > 0)
-		{
-			x_ve = false;
-		}
-		if (delta_y > 0)
-		{
-			y_ve = false;
-		}
-
-		delta_x = abs(delta_x);
-		delta_y = abs(delta_y);
-
-		double y_scaler = 0;
-		double x_scaler = 0;
-		bool create_scaler = true;
-
-		if (delta_x == 0)
-		{
-			x_scaler = 0.2;
-			create_scaler = false;
-
-		}
-		if (delta_y == 0)
-		{
-			y_scaler = 0.2;
-			create_scaler = false;
-		}
-
-		if (create_scaler == true)
-		{
-			if (delta_x >= delta_y)
-			{
-				x_scaler = ((double)delta_y / (double)delta_x) / 2;
-				y_scaler = 1 - x_scaler;
-			}
-			else
-			{
-				y_scaler = ((double)delta_x / (double)delta_y) / 2;
-				x_scaler = 1 - y_scaler;
-			}
-		}
-
-		double x_norm = (double)delta_x / m_grid_size;
-		double y_norm = (double)delta_y / m_grid_size;
-
-		double xopp_norm = 1 - x_norm;
-		double yopp_norm = 1 - y_norm;
-
-		std::vector<double> weights = { x_norm * x_scaler, xopp_norm * x_scaler, y_norm * y_scaler, yopp_norm * y_scaler };
-
-		if (x_ve == true)
-		{
-			move_matrix(0, 0) = weights[0];
-			move_matrix(0, 1) = weights[1];
-		}
-		else
-		{
-			move_matrix(0, 0) = weights[1];
-			move_matrix(0, 1) = weights[0];
-		}
-
-		if (y_ve == true)
-		{
-			move_matrix(0, 2) = weights[2];
-			move_matrix(0, 3) = weights[3];
-		}
-		else
-		{
-			move_matrix(0, 3) = weights[3];
-			move_matrix(0, 2) = weights[2];
-		}
+	if (y_ve == true)
+	{
+		move_matrix(0, 2) = weights[2];
+		move_matrix(0, 3) = weights[3];
+	}
+	else
+	{
+		move_matrix(0, 3) = weights[3];
+		move_matrix(0, 2) = weights[2];
 	}
 	return move_matrix;
 }

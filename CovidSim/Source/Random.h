@@ -8,6 +8,8 @@ namespace rng
 {
 	void set_seed(unsigned int seed);
 
+	bool Chance(double probability); //true this often
+
 	std::vector<unsigned int> Discrete_distribution(std::vector<double>& weights, unsigned int runs);
 	int Discrete_distribution(std::vector<double> weights);
 	unsigned int Random_number(int min, int max, std::vector<int> used = {}); //max is not included

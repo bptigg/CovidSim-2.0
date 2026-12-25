@@ -18,6 +18,8 @@ private:
 	std::vector<std::shared_ptr<Agent>> latent_agents;
 	std::vector<std::shared_ptr<Agent>> recovered_agents;
 
+	std::vector<Agent*> m_sample;
+
 	std::mutex m_infection_lock;
 
 	unsigned int m_infected_previous = 0;
@@ -45,7 +47,7 @@ public:
 
 	std::pair<unsigned int, unsigned int> get_infected_numbers();
 private:
-	bool collision_detection(std::shared_ptr<Agent>& infected_agent, std::shared_ptr<Agent>& target_agent);
+	bool collision_detection(const Agent& infected_agent, const Agent& target_agent);
 	double get_distance(const int x_1, const int x_2, const int y_1, const int y_2);
 
 	unsigned int update_latent_vector(std::vector<std::shared_ptr<Agent>> infected_vec);
@@ -54,7 +56,7 @@ private:
 	void update_infected();
 	void update_recovered_vector();
 
-	std::vector<std::shared_ptr<Agent>> get_sample(std::shared_ptr<Agent>& target_agent); 
+	const std::vector<Agent*>& get_sample(const Agent& target_agent); 
 
 };
 

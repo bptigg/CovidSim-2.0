@@ -5,19 +5,7 @@ Enviroment::Enviroment(unsigned int size, unsigned int num_agents, CONSTANTS::DA
 	m_grid_size = size;
 	m_num_agents = num_agents;
 	m_day = day;
-	//Points* points = new Points[m_grid_size * m_grid_size];
-	int position = 0;
-	for (int i = 0; i < m_grid_size; i++)
-	{
-		std::vector<std::shared_ptr<Points>> temp = {};
-		for (int e = 0; e < m_grid_size; e++)
-		{
-			std::shared_ptr<Points> point(new Points);
-			temp.push_back(std::move(point));
-			position++;
-		}
-		grid.push_back(temp);
-	}
+	grid.resize((size_t)m_grid_size * m_grid_size);
 
 	m_clk = std::move(clk);
 	m_clk->set_up_clock(m_day);
@@ -32,40 +20,42 @@ Enviroment::Enviroment(unsigned int size, unsigned int num_agents, CONSTANTS::DA
 
 Enviroment::~Enviroment()
 {
-	for (int i = 0; i < m_grid_size; i++)
+}
+
+void Enviroment::add_to_square(Agent& agent)
+{
+	std::pair<unsigned int, unsigned int> location = agent.get_location();
+	Points& square = grid[location.first * m_grid_size + location.second];
+
+	agent.previous_on_square = square.last;
+	agent.next_on_square = nullptr;
+	(square.last ? square.last->next_on_square : square.first) = &agent;
+	square.last = &agent;
+}
+
+void Enviroment::remove_from_square(Agent& agent)
+{
+	std::pair<unsigned int, unsigned int> location = agent.get_location();
+	Points& square = grid[location.first * m_grid_size + location.second];
+
+	(agent.previous_on_square ? agent.previous_on_square->next_on_square : square.first) = agent.next_on_square;
+	(agent.next_on_square ? agent.next_on_square->previous_on_square : square.last) = agent.previous_on_square;
+}
+
+void Enviroment::initilise_agent_location(const std::vector<std::shared_ptr<Agent>>& locations)
+{
+	m_agents = locations;
+	for (auto& agent : m_agents)
 	{
-		grid[i].clear();
+		add_to_square(*agent);
 	}
 }
 
-void Enviroment::initilise_agent_location(std::vector<std::shared_ptr<Agent>> locations)
+void Enviroment::edit_agent_location(const std::pair<unsigned int, unsigned int>& new_location, Agent& target_agent)
 {
-	for (int i = 0; i < locations.size(); i++)
-	{
-		unsigned int x = std::get<0>(locations[i]->get_location());
-		unsigned int y = std::get<1>(locations[i]->get_location());
-		grid[x][y]->agents.push_back(locations[i]);
-	}
-}
-
-void Enviroment::edit_agent_location(const std::pair<unsigned int, unsigned int>& new_location, std::shared_ptr<Agent> target_agent)
-{
-	m_position_lock.lock();
-
-	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
-	unsigned int x = location.first;
-	unsigned int y = location.second;
-
-	grid[x][y]->agents.erase(std::remove(grid[x][y]->agents.begin(), grid[x][y]->agents.end(), target_agent));
-
-	x = new_location.first;
-	y = new_location.second;
-
-	grid[x][y]->agents.push_back(target_agent);
-
-	target_agent->set_location(new_location);
-
-	m_position_lock.unlock();
+	remove_from_square(target_agent);
+	target_agent.set_location(new_location);
+	add_to_square(target_agent);
 }
 
 //void Enviroment::update_public_building(int count, std::unique_ptr<public_buildings>& p_building)
@@ -84,11 +74,6 @@ void Enviroment::edit_agent_location(const std::pair<unsigned int, unsigned int>
 unsigned int Enviroment::get_size()
 {
 	return m_grid_size;
-}
-
-const std::shared_ptr<Enviroment::Points> Enviroment::pass_grid(unsigned int index_1, unsigned int index_2)
-{
-	return grid[index_1][index_2];
 }
 
 unsigned int Enviroment::get_num_agents()

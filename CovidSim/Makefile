@@ -3,6 +3,7 @@
 #   make              build the simulation and its tests
 #   make test         build and run the tests
 #   make run          build and run; pass options with ARGS="--seed 1 --days 21"
+#   make benchmark    time the simulation at several town sizes
 #   make DEBUG=1      build with debug information and memory checks
 #   make clean        remove everything this file built
 
@@ -21,6 +22,7 @@ endif
 
 PROGRAM := $(BUILD)/CovidSim
 TESTS   := $(BUILD)/covidsim_tests
+BENCH   := $(BUILD)/covidsim_benchmark
 
 # Two source folders have spaces in their names, which make splits into separate words.
 # Keeping only the words that end in .cpp, without their folders, puts the names back together.
@@ -31,8 +33,9 @@ CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$
              $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
              $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp))))
 TEST_OBJ  := $(BUILD)/tests/tests.o
+BENCH_OBJ := $(BUILD)/tests/benchmark.o
 
-.PHONY: all test run clean
+.PHONY: all test run benchmark clean
 
 all: $(PROGRAM) $(TESTS)
 
@@ -42,6 +45,9 @@ test: all
 run: $(PROGRAM)
 	./$(PROGRAM) $(ARGS)
 
+benchmark: $(BENCH)
+	./$(BENCH) $(ARGS)
+
 clean:
 	rm -rf build/debug build/release
 
@@ -50,6 +56,13 @@ $(PROGRAM): $(MAIN_OBJ) $(CORE_OBJS)
 
 $(TESTS): $(TEST_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(BENCH): $(BENCH_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(BENCH_OBJ): Tests/benchmark.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 $(BUILD)/source/%.o: Source/%.cpp
 	@mkdir -p $(@D)
@@ -68,4 +81,4 @@ $(TEST_OBJ): Tests/tests.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJ:.o=.d) $(BENCH_OBJ:.o=.d)

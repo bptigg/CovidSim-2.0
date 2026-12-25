@@ -1,5 +1,6 @@
 #pragma once
 #include <iostream>
+#include <memory>
 #include <tuple>
 #include <vector>
 #include <mutex>
@@ -7,7 +8,7 @@
 #include "Random.h"
 #include "Log.h"
 
-class Agent
+class Agent : public std::enable_shared_from_this<Agent>
 {
 public:
 	enum class infection_state
@@ -58,7 +59,7 @@ public:
 	Agent();
 	~Agent();
 
-	Agent::infection_state get_infection_state();
+	Agent::infection_state get_infection_state() const;
 	void set_infection_state(infection_state state);
 
 	unsigned int get_latent_time();
@@ -73,17 +74,17 @@ public:
 	unsigned int get_recoverd_time();
 	void set_recovered_time(unsigned int time);
 
-	Agent::task_state get_task_state();
+	Agent::task_state get_task_state() const;
 	void set_task_state(task_state state);
 
 	void set_location(const std::pair<unsigned int, unsigned int>& location);
-	std::pair<unsigned int, unsigned int> get_location();
+	std::pair<unsigned int, unsigned int> get_location() const;
 
 	void set_target_location(const std::pair<unsigned int, unsigned int>& location);
-	std::pair<unsigned int, unsigned int> get_target_location();
+	std::pair<unsigned int, unsigned int> get_target_location() const;
 
 	void set_task_location(const std::pair<unsigned int, unsigned int>& location);
-	std::pair<unsigned int, unsigned int> get_task_location();
+	std::pair<unsigned int, unsigned int> get_task_location() const;
 
 	void set_house_id(std::string id) { m_house_id = id; }
 	void set_task_id(std::string id) { m_task_id = id; }
@@ -99,6 +100,10 @@ public:
 
 
 public:
+	//The next and previous agent on the same square of the grid. Looked after by Enviroment.
+	Agent* next_on_square = nullptr;
+	Agent* previous_on_square = nullptr;
+
 	const std::string& work_id = m_work_id;
 	const std::string& task_id = m_task_id;
 	const std::string& house_id = m_house_id;

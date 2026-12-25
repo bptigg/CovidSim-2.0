@@ -13,6 +13,11 @@ void rng::set_seed(unsigned int seed)
 	generator().seed(seed);
 }
 
+bool rng::Chance(double probability)
+{
+	return std::bernoulli_distribution(probability)(generator());
+}
+
 std::vector<unsigned int> rng::Discrete_distribution(std::vector<double>& weights, unsigned int runs)
 {
 	std::vector<unsigned int> results = {};
