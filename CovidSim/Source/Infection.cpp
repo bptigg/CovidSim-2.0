@@ -60,8 +60,8 @@ void Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>> infecte
 		{
 			infected_vec[i]->set_infection_state(Agent::infection_state::LATENT);
 			latent_agents.push_back(infected_vec[i]);
-			infected_vec[i]->set_latent_time(random::Random_number(CONSTANTS::MIN_lATENT_TIME, CONSTANTS::MAX_LATENT_TIME));
-			infected_vec[i]->set_recovery_time(random::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
+			infected_vec[i]->set_latent_time(rng::Random_number(CONSTANTS::MIN_lATENT_TIME, CONSTANTS::MAX_LATENT_TIME));
+			infected_vec[i]->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
 		}
 	}
 	
@@ -117,7 +117,7 @@ void Infection::update_recovered_vector()
 		if (recovered_agents[index]->get_recoverd_time() == CONSTANTS::REINFECTION_TIME)
 		{
 			std::vector<double> weights = { CONSTANTS::REINFECTION_PROBABILITY, 1 - CONSTANTS::REINFECTION_PROBABILITY };
-			if (random::Discrete_distribution(weights, 1, true)[0] == 0)
+			if (rng::Discrete_distribution(weights, 1, true)[0] == 0)
 			{
 				recovered_agents[index]->set_infection_state(Agent::infection_state::SUCEPTIBLE);
 				recovered_agents.erase(std::remove(recovered_agents.begin(), recovered_agents.end(), recovered_agents[index]));
@@ -169,7 +169,7 @@ void Infection::run_infection(Infection::infection_type type)
 					if (collision_detection(infected_agents[i], sample[e]) == true)
 					{
 						std::vector<double> infection_dist = { 1 - CONSTANTS::INFECTION_PROBABILTY, CONSTANTS::INFECTION_PROBABILTY };
-						if (random::Discrete_distribution(infection_dist, 1, true)[0] == 1)
+						if (rng::Discrete_distribution(infection_dist, 1, true)[0] == 1)
 						{
 							o_infected.push_back(sample[e]);
 						}

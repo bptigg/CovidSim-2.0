@@ -354,7 +354,7 @@ void Movement::get_f_cost(node& _node, node& _end_node)
 
 double Movement::partition(std::vector<node>& arr, int low, int high)
 {
-	int random_pivot = random::Random_number(low, high);
+	int random_pivot = rng::Random_number(low, high);
 	node temp = arr[high];
 	arr[high] = arr[random_pivot];
 	arr[random_pivot] = temp;
@@ -391,7 +391,7 @@ void Movement::quicksort(std::vector<node>& arr, int low, int high)
 
 double Movement::partition(std::vector<std::pair<double, int>>& arr, int low, int high)
 {
-	int random_pivot = random::Random_number(low, high);
+	int random_pivot = rng::Random_number(low, high);
 	std::pair<double, int> temp = arr[high];
 	arr[high] = arr[random_pivot];
 	arr[random_pivot] = temp;
@@ -431,7 +431,7 @@ std::pair<unsigned int, unsigned int> Movement::agent_random_walk(std::shared_pt
 	Matrix<double> random_move(1, 4, 0.25);
 	random_move = generate_move_matrix(target_agent, true);
 	
-	unsigned int direction = random::Discrete_distribution(random_move(0), 1, true)[0];
+	unsigned int direction = rng::Discrete_distribution(random_move(0), 1, true)[0];
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
 	int x = location.first;
 	int y = location.second;
@@ -489,7 +489,7 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(std::shared_
 	Matrix<double> weighted_move(1, 4, 0);
 	weighted_move = generate_move_matrix(target_agent);
 
-	unsigned int direction = random::Discrete_distribution(weighted_move(0), 1, true)[0];
+	unsigned int direction = rng::Discrete_distribution(weighted_move(0), 1, true)[0];
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
 	int x = location.first;
 	int y = location.second;
@@ -551,7 +551,7 @@ Matrix<double> Movement::generate_move_matrix(std::shared_ptr<Agent> target_agen
 		int normalize = 0;
 		for (int i = 0; i < 4; i++)
 		{
-			random_numbers.push_back(move_matrix(0, i) = random::Random_number(0, 100, random_numbers));
+			random_numbers.push_back(move_matrix(0, i) = rng::Random_number(0, 100, random_numbers));
 			normalize = normalize + random_numbers[i];
 		}
 		for (int i = 0; i < 4; i++)

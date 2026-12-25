@@ -71,8 +71,8 @@ int main()
 	{
 		std::shared_ptr<Agent> agent(new Agent);
 		agents.push_back(std::move(agent));
-		int x = random::Random_number(0, 40, {}, true);
-		int y = random::Random_number(0, 40, std::vector<int>{x}, true);
+		int x = rng::Random_number(0, 40, {}, true);
+		int y = rng::Random_number(0, 40, std::vector<int>{x}, true);
 		agents[i]->set_location(std::make_pair(x, y));
 		Sleep(1);
 	}
@@ -82,11 +82,11 @@ int main()
 
 	for (int i = 0; i < 200; i++)
 	{
-		int random_n = random::Random_number(1, 6, {}, true);
+		int random_n = rng::Random_number(1, 6, {}, true);
 		std::vector<int> used_numbers = { i };
 		for (int e = 0; e < random_n; e++)
 		{
-			int index = random::Random_number(0, 200, used_numbers, true);
+			int index = rng::Random_number(0, 200, used_numbers, true);
 			used_numbers.push_back(index);
 			agents[i]->friends.push_back(agents[index]->agent_id);
 		}
@@ -120,7 +120,7 @@ int main()
 	output data_out(output::DATA::ON, output::DATA::OFF, output::DATA::ON, output::DATA::ON, infect);
 
 	agents[0]->set_infection_state(Agent::infection_state::INFECTED);
-	agents[0]->set_recovery_time(random::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
+	agents[0]->set_recovery_time(rng::Normal_distribution(CONSTANTS::AVG_INFECTION_TIME, CONSTANTS::INFECTION_SD));
 	infect->set_infection_vector(std::vector<std::shared_ptr<Agent>>{agents[0]});
 
 	unsigned int count = 0;

@@ -5,7 +5,7 @@
 
 #include "Log.h"
 
-namespace random
+namespace rng
 {
 	std::vector<unsigned int> Discrete_distribution(std::vector<double>& weights, unsigned int runs, bool random_device = false);
 	int Discrete_distribution(std::vector<double> weights, bool random_device = false);

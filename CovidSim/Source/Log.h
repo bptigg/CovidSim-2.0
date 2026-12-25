@@ -59,7 +59,7 @@ public:
 	{
 		get().output(critical_message, message, file, line, Terminal_colours::Critical);
 
-#ifdef _DEBUG
+#if defined(_DEBUG) && defined(_WIN32)
 		__debugbreak();
 #endif
 	}

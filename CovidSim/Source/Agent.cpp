@@ -8,7 +8,7 @@ Agent::Agent()
 	m_agent_id = ss.str();
 	m_edit = true;
 
-	m_extrovert = (double)random::Random_number(0, 100, {}, true) * 0.01;
+	m_extrovert = (double)rng::Random_number(0, 100, {}, true) * 0.01;
 
 }
 

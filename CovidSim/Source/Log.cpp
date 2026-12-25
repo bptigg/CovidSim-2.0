@@ -1,7 +1,9 @@
 #include "Log.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <conio.h>
+#endif
 
 const std::string Log::critical_message = "CRITICAL";
 const std::string Log::error_message = "ERROR";
@@ -17,7 +19,7 @@ Log::Log()
 {
 	std::string current_time = get_current_time();
 
-	if (std::filesystem::exists("logs") == FALSE)
+	if (std::filesystem::exists("logs") == false)
 	{
 		std::cout << "Logs directory doesn't exist... creating one\n";
 		std::filesystem::create_directory("logs");
@@ -61,6 +63,7 @@ void Log::output(const std::string& type, const char* message, const char* filep
 
 void Log::set_terminal_colour(Terminal_colours c)
 {
+#ifdef _WIN32
 	WORD colour = 7;
 	switch (c) {
 	case Terminal_colours::Critical:
@@ -83,6 +86,7 @@ void Log::set_terminal_colour(Terminal_colours c)
 		break;
 	}
 	SetConsoleTextAttribute(GetStdHandle(STD_OUTPUT_HANDLE), colour);
+#endif
 }
 
 std::string Log::get_current_time()
@@ -91,7 +95,11 @@ std::string Log::get_current_time()
 	struct tm CT_info;
 	char string_buffer[80];
 
+#ifdef _WIN32
 	localtime_s(&CT_info, &CT);
+#else
+	localtime_r(&CT, &CT_info);
+#endif
 
 	strftime(string_buffer, sizeof(string_buffer), "%d.%m.%Y %H.%M.%S", &CT_info);
 	return std::string(string_buffer);

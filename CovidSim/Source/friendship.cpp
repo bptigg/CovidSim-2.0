@@ -104,18 +104,18 @@ std::vector<std::string> friendship::get_friends(std::pair<std::string, std::str
 	std::shared_ptr<open_triad> connections = m_agents_triangles[key];
 
 	std::vector<int> random_sample = {};
-	int amount = random::Random_number(0, (m_agents[connections->m_target_agent]->friends.size() < limit) ? m_agents[connections->m_target_agent]->friends.size() : CONSTANTS::MAX_INVITES, {} ,true);
+	int amount = rng::Random_number(0, (m_agents[connections->m_target_agent]->friends.size() < limit) ? m_agents[connections->m_target_agent]->friends.size() : CONSTANTS::MAX_INVITES, {} ,true);
 	for (int i = 0; i < amount; i++)
 	{
-		random_sample.push_back(random::Random_number(0, m_agents[connections->m_target_agent]->friends.size(), random_sample, true));
+		random_sample.push_back(rng::Random_number(0, m_agents[connections->m_target_agent]->friends.size(), random_sample, true));
 		friends.push_back(m_agents[connections->m_target_agent]->friends[random_sample[i]]);
 	}
 
 	random_sample = {};
-	amount = random::Random_number(0, (m_agents[connections->m_final_agent]->friends.size() < limit) ? m_agents[connections->m_final_agent]->friends.size() : CONSTANTS::MAX_INVITES, {}, true);
+	amount = rng::Random_number(0, (m_agents[connections->m_final_agent]->friends.size() < limit) ? m_agents[connections->m_final_agent]->friends.size() : CONSTANTS::MAX_INVITES, {}, true);
 	for (int i = 0; i < amount; i++)
 	{
-		random_sample.push_back(random::Random_number(0, m_agents[connections->m_final_agent]->friends.size(), random_sample, true));
+		random_sample.push_back(rng::Random_number(0, m_agents[connections->m_final_agent]->friends.size(), random_sample, true));
 		friends.push_back(m_agents[connections->m_final_agent]->friends[random_sample[i]]);
 	}
 	
@@ -125,7 +125,7 @@ std::vector<std::string> friendship::get_friends(std::pair<std::string, std::str
 bool friendship::friend_check(double agent_1, double agent_2)
 {
 	double weight = (agent_1 + agent_2) / 2;
-	return random::Discrete_distribution({ 1 - weight, weight }, true);
+	return rng::Discrete_distribution({ 1 - weight, weight }, true);
 }
 
 std::pair<std::pair<std::string, std::string>, std::vector<std::string>> friendship::get_viable_pairing(int min_value, std::pair<std::string, std::string> optional_key)
@@ -139,7 +139,7 @@ std::pair<std::pair<std::string, std::string>, std::vector<std::string>> friends
 		std::vector<int> used = {};
 		while (pairing == false)
 		{
-			position = random::Random_number(0, m_agents_triangles.size(), used, true);
+			position = rng::Random_number(0, m_agents_triangles.size(), used, true);
 			used.push_back(position);
 
 			int i = 0;

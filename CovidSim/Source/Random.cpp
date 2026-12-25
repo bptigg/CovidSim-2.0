@@ -1,6 +1,6 @@
 #include "Random.h"
 
-std::vector<unsigned int> random::Discrete_distribution(std::vector<double>& weights, unsigned int runs, bool random_device)
+std::vector<unsigned int> rng::Discrete_distribution(std::vector<double>& weights, unsigned int runs, bool random_device)
 {
 	std::vector<unsigned int> results = {};
 
@@ -29,7 +29,7 @@ std::vector<unsigned int> random::Discrete_distribution(std::vector<double>& wei
 	return results;
 }
 
-int random::Discrete_distribution(std::vector<double> weights, bool random_device)
+int rng::Discrete_distribution(std::vector<double> weights, bool random_device)
 {
 
 	std::string time = Log::current_time();
@@ -53,7 +53,7 @@ int random::Discrete_distribution(std::vector<double> weights, bool random_devic
 	return result;
 }
 
-unsigned int random::Random_number(int min, int max, std::vector<int> used, bool random_device)
+unsigned int rng::Random_number(int min, int max, std::vector<int> used, bool random_device)
 {
 	std::default_random_engine gen;
 	std::uniform_int_distribution<int> random(min, max-1);
@@ -91,7 +91,7 @@ unsigned int random::Random_number(int min, int max, std::vector<int> used, bool
 	return 0;
 }
 
-unsigned int random::Normal_distribution(unsigned int mean, unsigned int standard_dev)
+unsigned int rng::Normal_distribution(unsigned int mean, unsigned int standard_dev)
 {
 	std::default_random_engine ngen;
 	std::normal_distribution<double> dist(mean, standard_dev);

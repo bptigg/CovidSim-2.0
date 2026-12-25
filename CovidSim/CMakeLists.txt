@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.16)
+project(CovidSim LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Threads REQUIRED)
+
+file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Source/*.cpp")
+list(REMOVE_ITEM CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Source/CovidSim.cpp")
+
+add_library(covidsim_core STATIC ${CORE_SOURCES})
+target_include_directories(covidsim_core PUBLIC Source)
+target_link_libraries(covidsim_core PUBLIC Threads::Threads)
+
+add_executable(CovidSim Source/CovidSim.cpp)
+target_link_libraries(CovidSim PRIVATE covidsim_core)
+
+enable_testing()
+add_executable(covidsim_tests Tests/tests.cpp)
+target_link_libraries(covidsim_tests PRIVATE covidsim_core)
+target_compile_definitions(covidsim_tests PRIVATE COVIDSIM_EXE="$<TARGET_FILE:CovidSim>")
+add_dependencies(covidsim_tests CovidSim)
+add_test(NAME covidsim_tests COMMAND covidsim_tests)
