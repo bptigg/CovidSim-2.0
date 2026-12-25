@@ -13,6 +13,8 @@
 // What a government can do about an epidemic: the levels it declares, what each closes or asks of people, and whether
 // the disease takes any notice.
 
+using harness::Results;
+using harness::run_program;
 using harness::temp_file;
 
 namespace
@@ -978,4 +980,29 @@ TEST("governance: the rules, left to themselves, hold back an outbreak")
 	CHECK_EQUAL(none, 0u);
 	CHECK(strictest > 0);
 	CHECK(governed * 4 < ungoverned * 3);
+}
+
+TEST("governance: a run writes down what the government did, if there was one")
+{
+	std::string path = temp_file("covidsim_governed.cvsn");
+	scenario town = busy_place(200);
+	CHECK_EQUAL(save_scenario(town, path), "");
+	Results without = run_program("ungoverned", "--seed 1 --scenario \"" + path + "\" --days 1");
+	CHECK_EQUAL(without.count("level"), 0u);
+
+	change_scenario(town, "government", "rules");
+	change_scenario(town, "government.beds_for_level", "0,0,2"); // level 2 from the start
+	change_scenario(town, "government.vaccine_ready", "1");
+	change_scenario(town, "government.vaccine_a_day", "0.05");
+	CHECK_EQUAL(save_scenario(town, path), "");
+	Results with = run_program("governed", "--seed 1 --scenario \"" + path + "\" --days 2");
+	for (const char* name : { "level", "equipment", "vaccinated" }) CHECK_EQUAL(with[name].size(), 2u * 1440u);
+	if (with["level"].size() == 2 * 1440 && with["vaccinated"].size() == 2 * 1440 && with["equipment"].size() == 2 * 1440)
+	{
+		CHECK_EQUAL(with["level"].front(), 2);
+		CHECK_EQUAL(with["vaccinated"][1439], 0);
+		CHECK_EQUAL(with["vaccinated"][1440], 10); // one in twenty of two hundred
+		CHECK(with["equipment"].back() < with["equipment"].front());
+	}
+	std::filesystem::remove(path);
 }

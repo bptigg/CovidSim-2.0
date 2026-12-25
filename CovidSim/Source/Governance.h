@@ -45,6 +45,7 @@ public:
 
 	bool complies(size_t person) const { return m_people[person].complies; }
 	bool vaccinated(size_t person) const { return m_people[person].dosed_on >= 0; }
+	uint32_t doses_given() const { return m_doses_given; }
 	double ppe_in_store() const { return m_ppe_sets; }
 	uint32_t hospital_staff() const { return m_hospital_staff; }
 

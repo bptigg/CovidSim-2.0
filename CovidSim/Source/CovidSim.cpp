@@ -84,6 +84,8 @@ int main(int argc, char* argv[])
 	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,
 		simulation.infection);
 
+	if (simulation.governance != nullptr) data_out.add_governance(simulation.governance.get());
+
 	Log::info("MODEL STARTS");
 
 	unsigned int max_count = options.town.days * CONSTANTS::DAY_LENGTH;

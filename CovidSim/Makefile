@@ -25,6 +25,7 @@ TESTS   := $(BUILD)/covidsim_tests
 BENCH   := $(BUILD)/covidsim_benchmark
 TOOL    := $(BUILD)/cvsn
 FITTER  := $(BUILD)/calibrate
+RIVALS  := $(BUILD)/governments
 
 # Two source folders have spaces in their names, which make splits into separate words.
 # Keeping only the words that end in .cpp, without their folders, puts the names back together.
@@ -39,10 +40,11 @@ TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests
 BENCH_OBJ := $(BUILD)/tests/benchmark.o
 TOOL_OBJ  := $(BUILD)/tools/cvsn.o
 FIT_OBJ   := $(BUILD)/tools/calibrate.o
+RIVAL_OBJ := $(BUILD)/tools/governments.o
 
 .PHONY: all test run benchmark clean
 
-all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER)
+all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER) $(RIVALS)
 
 test: all
 	./$(TESTS)
@@ -67,6 +69,13 @@ $(FITTER): $(FIT_OBJ) $(CORE_OBJS)
 
 $(TOOL): $(TOOL_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(RIVALS): $(RIVAL_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(RIVAL_OBJ): Tools/governments.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 $(FIT_OBJ): Tools/calibrate.cpp
 	@mkdir -p $(@D)
@@ -104,4 +113,4 @@ $(TEST_OBJS): $(BUILD)/tests/%.o: Tests/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' -DCVSN_EXE='"$(abspath $(TOOL))"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d) $(RIVAL_OBJ:.o=.d)

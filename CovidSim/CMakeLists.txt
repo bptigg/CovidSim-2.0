@@ -35,3 +35,6 @@ target_link_libraries(covidsim_benchmark PRIVATE covidsim_core)
 
 add_executable(cvsn Tools/cvsn.cpp)
 target_link_libraries(cvsn PRIVATE covidsim_core)
+
+add_executable(governments Tools/governments.cpp)
+target_link_libraries(governments PRIVATE covidsim_core)
