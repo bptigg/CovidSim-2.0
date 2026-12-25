@@ -1,0 +1,45 @@
+name: Simulation
+
+on:
+  push:
+    paths: ["CovidSim/**", ".github/workflows/simulation.yml"]
+  pull_request:
+    paths: ["CovidSim/**", ".github/workflows/simulation.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  make:
+    name: Linux, make
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: CovidSim
+    steps:
+      - uses: actions/checkout@v5
+      - run: make -j4
+      - run: make test
+      - name: Tests with memory checks
+        run: make DEBUG=1 -j4 && make DEBUG=1 test
+      - name: Speed (for information, never fails on a slow machine)
+        run: make benchmark
+
+  cmake:
+    name: ${{ matrix.os }}, CMake
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -S CovidSim -B build
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure

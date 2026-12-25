@@ -8,6 +8,7 @@ Agent::Agent()
 	static std::atomic<unsigned int> next_id = 0;
 	m_agent_id = std::to_string(next_id++);
 	m_edit = true;
+	m_own_body.agent = this;
 
 	m_extrovert = (double)rng::Random_number(0, 100) * 0.01;
 
@@ -16,16 +17,6 @@ Agent::Agent()
 Agent::~Agent()
 {
 	//std::cout << "Agent deleted" << std::endl;
-}
-
-Agent::infection_state Agent::get_infection_state() const
-{
-	return m_i_state;
-}
-
-void Agent::set_infection_state(infection_state state)
-{
-	m_i_state = state; 
 }
 
 unsigned int Agent::get_latent_time()
@@ -66,27 +57,6 @@ void Agent::set_recovered_time(unsigned int time)
 void Agent::set_latent_time(unsigned int time)
 {
 	m_latent_time = time;
-}
-
-Agent::task_state Agent::get_task_state() const
-{
-	return m_t_state;
-}
-
-void Agent::set_task_state(task_state state)
-{
-	m_t_state = state;
-}
-
-void Agent::set_location(const std::pair<unsigned int, unsigned int>& location)
-{
-	m_x = location.first;
-	m_y = location.second;
-}
-
-std::pair<unsigned int, unsigned int> Agent::get_location() const
-{
-	return std::pair<unsigned int, unsigned int>(m_x, m_y);
 }
 
 void Agent::set_target_location(const std::pair<unsigned int, unsigned int>& location)

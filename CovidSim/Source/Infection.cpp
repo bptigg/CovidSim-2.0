@@ -1,20 +1,5 @@
 #include "Infection.h"
 
-bool Infection::collision_detection(const Agent& infected_agent, const Agent& target_agent)
-{
-	std::pair<unsigned int, unsigned int> agent_1 = infected_agent.get_location();
-	std::pair<unsigned int, unsigned int> agent_2 = target_agent.get_location();
-	
-	if (get_distance(agent_1.first, agent_2.first, agent_1.second, agent_2.second) < m_infection_radius)
-	{
-		return true;
-	}
-	else
-	{
-		return false; 
-	}
-}
-
 double Infection::get_distance(const int x_1, const int x_2, const int y_1, const int y_2)
 {
 	int delta_x = x_2 - x_1;
@@ -157,16 +142,9 @@ void Infection::run_infection(Infection::infection_type type)
 				const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
 				for (int e = 0; e < sample.size(); e++)
 				{
-					if (infected_agents[i].get() == sample[e])
+					if (rng::Chance(m_infection_probability))
 					{
-						continue;
-					}
-					if (collision_detection(*infected_agents[i], *sample[e]) == true)
-					{
-						if (rng::Chance(m_infection_probability))
-						{
-							o_infected.push_back(sample[e]->shared_from_this());
-						}
+						o_infected.push_back(sample[e]->shared_from_this());
 					}
 				}
 			}
@@ -214,11 +192,16 @@ const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
 	{
 		for (int e = min_y; e < max_y; e++)
 		{
-			for (Agent* agent = m_world->pass_grid(i, e).first; agent != nullptr; agent = agent->next_on_square)
+			//everyone on a square is the same distance away
+			if (get_distance(i, centre_point.first, e, centre_point.second) >= m_infection_radius)
 			{
-				if (agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE)
+				continue;
+			}
+			for (agent_body* body = m_world->pass_grid(i, e).first; body != nullptr; body = body->next_on_square)
+			{
+				if (body->health == Agent::infection_state::SUCEPTIBLE)
 				{
-					sample.push_back(agent);
+					sample.push_back(body->agent);
 				}
 			}
 		}

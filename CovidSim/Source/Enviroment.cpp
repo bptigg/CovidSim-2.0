@@ -20,42 +20,58 @@ Enviroment::Enviroment(unsigned int size, unsigned int num_agents, CONSTANTS::DA
 
 Enviroment::~Enviroment()
 {
+	//hand everyone their own body back, as they may outlive the town
+	for (auto& agent : m_agents)
+	{
+		agent->m_own_body = *agent->m_body;
+		agent->m_own_body.next_on_square = nullptr;
+		agent->m_own_body.previous_on_square = nullptr;
+		agent->m_body = &agent->m_own_body;
+	}
 }
 
-void Enviroment::add_to_square(Agent& agent)
+void Enviroment::add_to_square(agent_body& body)
 {
-	std::pair<unsigned int, unsigned int> location = agent.get_location();
-	Points& square = grid[location.first * m_grid_size + location.second];
+	Points& square = grid[(size_t)body.x * m_grid_size + body.y];
 
-	agent.previous_on_square = square.last;
-	agent.next_on_square = nullptr;
-	(square.last ? square.last->next_on_square : square.first) = &agent;
-	square.last = &agent;
+	body.previous_on_square = square.last;
+	body.next_on_square = nullptr;
+	(square.last ? square.last->next_on_square : square.first) = &body;
+	square.last = &body;
 }
 
-void Enviroment::remove_from_square(Agent& agent)
+void Enviroment::remove_from_square(agent_body& body)
 {
-	std::pair<unsigned int, unsigned int> location = agent.get_location();
-	Points& square = grid[location.first * m_grid_size + location.second];
+	Points& square = grid[(size_t)body.x * m_grid_size + body.y];
 
-	(agent.previous_on_square ? agent.previous_on_square->next_on_square : square.first) = agent.next_on_square;
-	(agent.next_on_square ? agent.next_on_square->previous_on_square : square.last) = agent.previous_on_square;
+	(body.previous_on_square ? body.previous_on_square->next_on_square : square.first) = body.next_on_square;
+	(body.next_on_square ? body.next_on_square->previous_on_square : square.last) = body.previous_on_square;
 }
 
 void Enviroment::initilise_agent_location(const std::vector<std::shared_ptr<Agent>>& locations)
 {
+	if (m_agents.empty() == false)
+	{
+		Log::error("THIS TOWN ALREADY HAS ITS PEOPLE", __FILE__, __LINE__);
+		return;
+	}
 	m_agents = locations;
+	m_bodies.reserve(m_agents.size()); //the squares point at the bodies, so they must never move
 	for (auto& agent : m_agents)
 	{
-		add_to_square(*agent);
+		m_bodies.push_back(*agent->m_body);
+		agent->m_body = &m_bodies.back();
+		add_to_square(m_bodies.back());
 	}
 }
 
 void Enviroment::edit_agent_location(const std::pair<unsigned int, unsigned int>& new_location, Agent& target_agent)
 {
-	remove_from_square(target_agent);
-	target_agent.set_location(new_location);
-	add_to_square(target_agent);
+	agent_body& body = *target_agent.m_body;
+	remove_from_square(body);
+	body.x = new_location.first;
+	body.y = new_location.second;
+	add_to_square(body);
 }
 
 //void Enviroment::update_public_building(int count, std::unique_ptr<public_buildings>& p_building)

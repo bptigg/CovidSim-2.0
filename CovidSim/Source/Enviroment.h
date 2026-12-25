@@ -24,8 +24,8 @@ public:
 	//The people on one square, linked to each other in the order they arrived.
 	struct Points
 	{
-		Agent* first = nullptr;
-		Agent* last = nullptr;
+		agent_body* first = nullptr;
+		agent_body* last = nullptr;
 	};
 
 	CONSTANTS::DAY_OF_THE_WEEK& day = m_day;
@@ -35,12 +35,13 @@ public:
 	double min_weather_score;
 	double max_weather_score;
 private:
-	void add_to_square(Agent& agent);
-	void remove_from_square(Agent& agent);
+	void add_to_square(agent_body& body);
+	void remove_from_square(agent_body& body);
 
 	unsigned int m_grid_size = 0;
 	unsigned int m_num_agents = 0;
 	std::vector<std::shared_ptr<Agent>> m_agents = {}; //keeps everyone on the grid alive
+	std::vector<agent_body> m_bodies = {}; //one for each of m_agents, in the same order
 	std::vector<Points> grid = {}; //row by row
 
 	//std::map<std::string, std::tuple<std::shared_ptr<public_building>, std::shared_ptr<hospital>, std::shared_ptr<house>, std::shared_ptr<education_building>>> m_building_id_table;

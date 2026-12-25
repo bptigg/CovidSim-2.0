@@ -233,6 +233,18 @@ TEST("agents are numbered in the order they are made, not by memory address")
 	CHECK(first.agent_id.find('x') == std::string::npos);
 }
 
+TEST("people keep their place and health when the town they were in is gone")
+{
+	std::shared_ptr<Agent> agent;
+	{
+		World world({ {3, 4}, {3, 4} }, 1);
+		agent = world.agents[0];
+		world.enviroment->edit_agent_location({ 7, 8 }, *agent);
+	}
+	CHECK(agent->get_location() == std::make_pair(7u, 8u));
+	CHECK(agent->get_infection_state() == State::INFECTED);
+}
+
 TEST("people wander in every direction equally often, one square at a time")
 {
 	rng::set_seed(1);

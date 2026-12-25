@@ -8,21 +8,43 @@
 #include "Random.h"
 #include "Log.h"
 
+class Agent;
+
+//The few facts about an agent that are needed every minute. Enviroment keeps everyone's side by side in one block of
+//memory, because reading them from the much larger Agent objects is several times slower in a big town.
+struct agent_body
+{
+	enum class infection_state : unsigned char;
+	enum class task_state : unsigned char;
+
+	int x = 0;
+	int y = 0;
+	agent_body* next_on_square = nullptr;
+	agent_body* previous_on_square = nullptr;
+	Agent* agent = nullptr;
+	infection_state health{};
+	task_state task{};
+};
+
+enum class agent_body::infection_state : unsigned char
+{
+	SUCEPTIBLE = 0, LATENT, INFECTED, REMOVED
+};
+
+enum class agent_body::task_state : unsigned char
+{
+	IDLE = 0, TRANSIT, ACTIVE
+};
+
 class Agent : public std::enable_shared_from_this<Agent>
 {
 public:
-	enum class infection_state
-	{
-		SUCEPTIBLE = 0, LATENT, INFECTED, REMOVED
-	};
-
-	enum class task_state
-	{
-		IDLE = 0, TRANSIT, ACTIVE
-	};
+	using infection_state = agent_body::infection_state;
+	using task_state = agent_body::task_state;
 private:
-	int m_x = 0;
-	int m_y = 0;
+	friend class Enviroment; //moves the body in and out of its own storage
+	agent_body m_own_body; //used while the agent is not in a town
+	agent_body* m_body = &m_own_body;
 
 	int m_target_x = 0;
 	int m_target_y = 0;
@@ -33,9 +55,6 @@ private:
 	int m_age = 0;
 	double m_extrovert = 0;
 
-	infection_state m_i_state = infection_state::SUCEPTIBLE;
-	task_state m_t_state = task_state::IDLE;
-	
 	unsigned int m_latent_time = 0;
 	unsigned int m_infected_time = 0;
 	unsigned int m_revovery_time = 0;
@@ -57,10 +76,12 @@ public:
 public:
 
 	Agent();
+	Agent(const Agent&) = delete;
+	Agent& operator=(const Agent&) = delete;
 	~Agent();
 
-	Agent::infection_state get_infection_state() const;
-	void set_infection_state(infection_state state);
+	infection_state get_infection_state() const { return m_body->health; }
+	void set_infection_state(infection_state state) { m_body->health = state; }
 
 	unsigned int get_latent_time();
 	void set_latent_time(unsigned int time);
@@ -74,11 +95,16 @@ public:
 	unsigned int get_recoverd_time();
 	void set_recovered_time(unsigned int time);
 
-	Agent::task_state get_task_state() const;
-	void set_task_state(task_state state);
+	task_state get_task_state() const { return m_body->task; }
+	void set_task_state(task_state state) { m_body->task = state; }
 
-	void set_location(const std::pair<unsigned int, unsigned int>& location);
-	std::pair<unsigned int, unsigned int> get_location() const;
+	//Once the agent is in a town, move it with Enviroment::edit_agent_location instead
+	void set_location(const std::pair<unsigned int, unsigned int>& location)
+	{
+		m_body->x = location.first;
+		m_body->y = location.second;
+	}
+	std::pair<unsigned int, unsigned int> get_location() const { return { m_body->x, m_body->y }; }
 
 	void set_target_location(const std::pair<unsigned int, unsigned int>& location);
 	std::pair<unsigned int, unsigned int> get_target_location() const;
@@ -100,10 +126,6 @@ public:
 
 
 public:
-	//The next and previous agent on the same square of the grid. Looked after by Enviroment.
-	Agent* next_on_square = nullptr;
-	Agent* previous_on_square = nullptr;
-
 	const std::string& work_id = m_work_id;
 	const std::string& task_id = m_task_id;
 	const std::string& house_id = m_house_id;

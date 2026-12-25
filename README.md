@@ -28,4 +28,6 @@ make test
 make run ARGS="--seed 1 --days 21"
 ```
 
-The program takes `--seed` and `--days`. The same seed gives the same run, for example `CovidSim --seed 1 --days 21`.
+The program takes `--seed`, `--days` and `--people`. The same seed gives the same run with the same build, for example `CovidSim --seed 1 --days 21 --people 200`. Different compilers can turn the same seed into different runs.
+
+`make benchmark` times the simulation at several town sizes. GitHub builds and tests every change to the simulation on Linux and Windows.
