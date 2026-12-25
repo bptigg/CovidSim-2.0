@@ -77,6 +77,19 @@ struct disease_profile
 // Ready-made diseases, by short name: "covid" and "flu". Returns false if the name is not known.
 bool find_disease(const std::string& name, disease_profile& disease);
 
+// How many people fall in each age band, as percentages that add up to 100. The bands are the ones the old CovidSim
+// used, and the usual values are roughly those of the UK.
+struct age_bands
+{
+	static const size_t COUNT = 5;
+	static const uint32_t LOWEST_AGE[COUNT];  // 0, 5, 18, 50, 65
+	static const uint32_t HIGHEST_AGE[COUNT]; // 4, 17, 49, 64, 99
+
+	double percentage[COUNT] = { 6, 15, 41, 19, 19 };
+
+	bool operator==(const age_bands&) const = default;
+};
+
 struct scenario
 {
 	std::string name = "Default town";
@@ -85,6 +98,7 @@ struct scenario
 	uint32_t grid_size = 40;
 
 	disease_profile disease;
+	age_bands ages;
 
 	// Names of the data files chosen in the editor
 	std::string population_pyramid;

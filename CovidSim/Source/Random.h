@@ -1,5 +1,6 @@
 #pragma once
 
+#include <utility>
 #include <vector>
 #include <random>
 
@@ -14,4 +15,13 @@ namespace rng
 	int Discrete_distribution(std::vector<double> weights);
 	unsigned int Random_number(int min, int max, std::vector<int> used = {}); //max is not included
 	unsigned int Normal_distribution(unsigned int mean, unsigned int standard_dev);
+
+	//Puts the items in a random order.
+	template<typename T> void shuffle(std::vector<T>& items)
+	{
+		for (size_t i = items.size(); i > 1; i--)
+		{
+			std::swap(items[i - 1], items[Random_number(0, (int)i)]);
+		}
+	}
 }

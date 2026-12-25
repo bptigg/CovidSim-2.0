@@ -8,6 +8,7 @@
 #include "Enviroment.h"
 #include "Infection.h"
 #include "Movement.h"
+#include "Population.h"
 #include "Scenario.h"
 #include "friendship.h"
 
@@ -24,6 +25,7 @@ public:
 	std::vector<std::shared_ptr<Agent>> agents;
 	std::shared_ptr<Enviroment> world;
 	std::shared_ptr<Infection> infection;
+	population_plan population; //who lives where, and who goes where each day
 private:
 	std::unique_ptr<friendship> m_friendships;
 	std::unique_ptr<Movement> m_movement;

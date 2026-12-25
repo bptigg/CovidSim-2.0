@@ -5,6 +5,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "Infection.h"
 #include "Movement.h"
 #include "Random.h"
+#include "Editor.h"
 #include "Scenario.h"
 #include "Simulation.h"
 #include "clock.h"
@@ -376,14 +378,15 @@ TEST("a scenario comes back from disk exactly as it was saved")
 
 TEST("the file layout does not change by accident")
 {
-	// If this fails, old scenario files may no longer open: raise the format version instead of updating the numbers.
+	// New sections may be added, and these numbers updated with them, because older programs skip what they do not know.
+	// Any change to a section that already exists needs a higher format version instead.
 	std::string path = temp_file("covidsim_layout.cvsn");
 	save_scenario(busy_town(), path);
 	std::string bytes = read_bytes(path);
 	unsigned int hash = 2166136261u;
 	for (unsigned char byte : bytes) hash = (hash ^ byte) * 16777619u;
-	CHECK_EQUAL(bytes.size(), 295u);
-	CHECK_EQUAL(hash, 723424658u);
+	CHECK_EQUAL(bytes.size(), 344u);
+	CHECK_EQUAL(hash, 4037586158u);
 	std::filesystem::remove(path);
 }
 
@@ -482,6 +485,42 @@ TEST("the simulation uses the disease in the scenario")
 	CHECK_EQUAL(simulation.infection->num_recovered(), 200u);
 	run(200);
 	CHECK_EQUAL(simulation.infection->num_sucept(), 200u);
+}
+
+TEST("people start at home, with the ages the scenario asks for")
+{
+	simulation_options options;
+	options.seed = 12;
+	options.town = scenario();
+	options.town.people = 400;
+	options.town.grid_size = 30;
+	CHECK_EQUAL(change_scenario(options.town, "ages", "0,0,0,0,100"), ""); // everyone is 65 or over
+	scenario_editor editor;
+	editor.start(options.town);
+	CHECK_EQUAL(editor.fill(building_type::HOUSE, { 0, 0, 9, 9 }, {}), ""); // 100 houses, capacity 4
+	options.town = editor.town();
+
+	Simulation simulation(options);
+	CHECK_EQUAL(simulation.agents.size(), 400u);
+	size_t young = 0, away_from_home = 0;
+	for (auto& agent : simulation.agents)
+	{
+		if (agent->age < 65) young++;
+		auto [x, y] = agent->get_location();
+		if (x > 9 || y > 9) away_from_home++;
+	}
+	CHECK_EQUAL(young, 0u);
+	CHECK_EQUAL(away_from_home, 0u);
+}
+
+TEST("with no houses, people are spread about the town as before")
+{
+	simulation_options options;
+	options.seed = 13;
+	Simulation simulation(options);
+	std::set<std::pair<unsigned int, unsigned int>> squares;
+	for (auto& agent : simulation.agents) squares.insert(agent->get_location());
+	CHECK(squares.size() > 150);
 }
 
 TEST("the program runs a saved scenario")

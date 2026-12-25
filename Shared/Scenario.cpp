@@ -24,6 +24,14 @@ namespace
 	const uint32_t MAX_MINUTES = 100 * 365 * 1440;
 	const uint32_t MINUTES_IN_DAY = 1440;
 
+	std::string trim_zeros(std::string text)
+	{
+		if (text.find('.') == std::string::npos) return text;
+		while (text.back() == '0') text.pop_back();
+		if (text.back() == '.') text.pop_back();
+		return text;
+	}
+
 	// CRC-32, as used by zip and png. Finds any single damaged byte, and nearly all other damage.
 	uint32_t checksum(const std::string& bytes)
 	{
@@ -259,13 +267,26 @@ namespace
 		void (*write)(writer&, const scenario&);
 		void (*read)(reader&, scenario&);
 	};
-	const std::array<section, 6> SECTIONS = { {
+	void write_ages(writer& out, const scenario& town)
+	{
+		out.number((uint8_t)age_bands::COUNT);
+		for (double share : town.ages.percentage) out.real(share);
+	}
+	void read_ages(reader& in, scenario& town)
+	{
+		//a file from a version with more bands than this one cannot be used, rather than quietly losing people
+		if (in.number<uint8_t>() != age_bands::COUNT) throw std::runtime_error("it uses age bands this version does not know");
+		for (double& share : town.ages.percentage) share = in.real();
+	}
+
+	const std::array<section, 7> SECTIONS = { {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
 		{ "BLDG", write_buildings, read_buildings },
 		{ "STOP", write_stations, read_stations },
 		{ "LINE", write_lines, read_lines },
+		{ "AGES", write_ages, read_ages },
 	} };
 
 	// The settings that can be read and changed by name.
@@ -285,12 +306,13 @@ namespace
 		return true;
 	}
 	std::string show(const std::string& value) { return value; }
+	std::string show(double value);
 	std::string show(uint32_t value) { return std::to_string(value); }
 	std::string show(double value)
 	{
 		char buffer[400];
 		auto result = std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::fixed);
-		return std::string(buffer, result.ptr);
+		return trim_zeros(std::string(buffer, result.ptr));
 	}
 	bool assign(std::string& value, const std::string& text) { value = text; return true; }
 	bool assign(uint32_t& value, const std::string& text) { return parse(text, value); }
@@ -321,6 +343,27 @@ namespace
 			SETTING("disease.infectious_sd", disease.infectious_sd),
 			SETTING("disease.immunity_time", disease.immunity_time),
 			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
+			{ "ages",
+				[](const scenario& town)
+				{
+					std::string text;
+					for (double share : town.ages.percentage) text += (text.empty() ? "" : ",") + show(share);
+					return text;
+				},
+				[](scenario& town, const std::string& text)
+				{
+					age_bands bands;
+					size_t band = 0;
+					for (size_t from = 0; band < age_bands::COUNT; band++)
+					{
+						size_t comma = text.find(',', from);
+						if ((comma == std::string::npos) != (band + 1 == age_bands::COUNT)) return false;
+						if (!parse(text.substr(from, comma - from), bands.percentage[band])) return false;
+						from = comma + 1;
+					}
+					town.ages = bands;
+					return true;
+				} },
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),
@@ -329,6 +372,9 @@ namespace
 		return all;
 	}
 }
+
+const uint32_t age_bands::LOWEST_AGE[age_bands::COUNT] = { 0, 5, 18, 50, 65 };
+const uint32_t age_bands::HIGHEST_AGE[age_bands::COUNT] = { 4, 17, 49, 64, 99 };
 
 uint32_t town_size(uint32_t people)
 {
@@ -375,6 +421,14 @@ std::string check_scenario(const scenario& town)
 	if (!between(town.people, MIN_PEOPLE, MAX_PEOPLE)) return "The town needs between 10 and 10 million people.";
 	if (!between(town.days, 1, MAX_DAYS)) return "The run needs to last between 1 day and 100 years.";
 	if (!between(town.grid_size, 2, MAX_GRID)) return "The grid needs to be between 2 and 10,000 squares wide.";
+
+	double total = 0;
+	for (double share : town.ages.percentage)
+	{
+		if (!between(share, 0, 100)) return "Each age band needs between 0 and 100 per cent of the people.";
+		total += share;
+	}
+	if (std::abs(total - 100) > 0.01) return "The age bands add up to " + show(total) + " per cent instead of 100.";
 
 	const disease_profile& disease = town.disease;
 	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 squares.";

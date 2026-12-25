@@ -6,12 +6,25 @@ Simulation::Simulation(const simulation_options& options)
 	int people = options.town.people;
 	int size = options.town.grid_size;
 
+	population = plan_population(options.town);
 	for (int i = 0; i < people; i++)
 	{
 		agents.push_back(std::make_shared<Agent>());
-		int x = rng::Random_number(0, size);
-		int y = rng::Random_number(0, size, std::vector<int>{x});
-		agents[i]->set_location(std::make_pair(x, y));
+		agents[i]->set_age(population.people[i].age);
+
+		//people start the run at home; those with no home are spread about the town
+		int home = population.people[i].house;
+		if (home != NOWHERE)
+		{
+			const scenario_building& house = options.town.buildings[population.houses[home]];
+			agents[i]->set_location(std::make_pair(house.x, house.y));
+		}
+		else
+		{
+			int x = rng::Random_number(0, size);
+			int y = rng::Random_number(0, size, std::vector<int>{x});
+			agents[i]->set_location(std::make_pair(x, y));
+		}
 	}
 
 	m_friendships = std::make_unique<friendship>(agents);

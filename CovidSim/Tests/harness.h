@@ -1,6 +1,7 @@
 #pragma once
 
 // Plain test program: each TEST registers itself, and main() in tests.cpp runs them all.
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <iostream>
