@@ -1,4 +1,3 @@
-// Plain test program: each TEST registers itself, and main() runs them all.
 #include <cstdlib>
 #include <cmath>
 #include <filesystem>
@@ -8,6 +7,8 @@
 #include <map>
 #include <string>
 #include <vector>
+
+#include "harness.h"
 
 #include "Agent.h"
 #include "Constants.h"
@@ -19,30 +20,7 @@
 #include "Simulation.h"
 #include "clock.h"
 
-namespace
-{
-	struct Test { std::string name; std::function<void()> body; };
-	std::vector<Test>& tests() { static std::vector<Test> all; return all; }
-	int failures = 0;
-
-	struct Register { Register(const char* name, std::function<void()> body) { tests().push_back({ name, body }); } };
-
-	template<typename A, typename B>
-	void check_equal(const A& actual, const B& expected, const char* what, int line)
-	{
-		if (!(actual == expected))
-		{
-			failures++;
-			std::cout << "    line " << line << ": " << what << " was " << actual << ", expected " << expected << "\n";
-		}
-	}
-}
-
-#define JOIN_(a, b) a##b
-#define JOIN(a, b) JOIN_(a, b)
-#define TEST(name) static void JOIN(test_, __LINE__)(); static Register JOIN(reg_, __LINE__)(name, JOIN(test_, __LINE__)); static void JOIN(test_, __LINE__)()
-#define CHECK_EQUAL(actual, expected) check_equal((actual), (expected), #actual, __LINE__)
-#define CHECK(condition) check_equal(static_cast<bool>(condition), true, #condition, __LINE__)
+using harness::temp_file;
 
 namespace
 {
@@ -355,8 +333,6 @@ TEST("the town grows with the number of people, so it stays as crowded")
 
 namespace
 {
-	std::string temp_file(const std::string& name) { return (std::filesystem::temp_directory_path() / name).string(); }
-
 	scenario busy_town()
 	{
 		scenario town;
@@ -536,14 +512,14 @@ TEST("an option the program does not know is refused")
 int main()
 {
 	int failed_tests = 0;
-	for (auto& test : tests())
+	for (auto& test : harness::tests())
 	{
-		int before = failures;
+		int before = harness::failures;
 		test.body();
-		bool passed = failures == before;
+		bool passed = harness::failures == before;
 		if (!passed) failed_tests++;
 		std::cout << (passed ? "PASS  " : "FAIL  ") << test.name << "\n";
 	}
-	std::cout << tests().size() - failed_tests << " of " << tests().size() << " tests passed\n";
+	std::cout << harness::tests().size() - failed_tests << " of " << harness::tests().size() << " tests passed\n";
 	return failed_tests == 0 ? 0 : 1;
 }

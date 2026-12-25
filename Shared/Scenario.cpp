@@ -9,6 +9,7 @@
 #include <functional>
 #include <iterator>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace
 {
@@ -329,6 +330,11 @@ namespace
 	}
 }
 
+uint32_t town_size(uint32_t people)
+{
+	return (uint32_t)std::lround(std::sqrt(people * 8.0));
+}
+
 bool find_disease(const std::string& name, disease_profile& disease)
 {
 	if (name == "covid")
@@ -353,6 +359,14 @@ bool find_disease(const std::string& name, disease_profile& disease)
 	return false;
 }
 
+// A name has to fit on one line, because scripts are read a line at a time.
+static std::string check_name(const std::string& name)
+{
+	if (name.size() > 1000) return "One of the names is longer than 1,000 characters.";
+	for (unsigned char c : name) if (c < 32) return "A name cannot contain line breaks or tabs.";
+	return "";
+}
+
 std::string check_scenario(const scenario& town)
 {
 	auto between = [](double value, double low, double high) { return value >= low && value <= high; }; // false for NaN
@@ -374,24 +388,33 @@ std::string check_scenario(const scenario& town)
 
 	for (auto* text : { &town.name, &disease.name, &town.population_pyramid, &town.population_race_dist, &town.adult_medical_data, &town.child_medical_data })
 	{
-		if (text->size() > 1000) return "One of the names is longer than 1,000 characters.";
+		std::string problem = check_name(*text);
+		if (!problem.empty()) return problem;
 	}
 
+	std::unordered_set<uint64_t> used;
+	auto taken = [&used](uint32_t x, uint32_t y) { return !used.insert(((uint64_t)x << 32) | y).second; };
 	for (auto& building : town.buildings)
 	{
 		if (building.type >= building_type::COUNT || building.size >= building_size::COUNT) return "A building has an unknown type or size.";
 		if (!on_grid(building.x, building.y)) return "A building is outside the town.";
+		if (taken(building.x, building.y)) return "Two things are on the same square.";
 		if (building.opens > MINUTES_IN_DAY || building.closes > MINUTES_IN_DAY) return "A building opens or closes after the end of the day.";
 	}
 	for (auto& station : town.stations)
 	{
 		if (!on_grid(station.x, station.y)) return "A station is outside the town.";
+		if (taken(station.x, station.y)) return "Two things are on the same square.";
 		if (station.types.empty() || station.types.size() > (size_t)transport_type::COUNT) return "A station needs between one and four types of transport.";
 		for (auto type : station.types) if (type >= transport_type::COUNT) return "A station has an unknown type of transport.";
 	}
+	std::unordered_set<std::string> names;
 	for (auto& line : town.lines)
 	{
-		if (line.name.size() > 1000) return "One of the names is longer than 1,000 characters.";
+		if (line.name.empty()) return "A line needs a name.";
+		if (!names.insert(line.name).second) return "There are two lines called " + line.name + ".";
+		std::string problem = check_name(line.name);
+		if (!problem.empty()) return problem;
 		if (line.type >= transport_type::COUNT) return "A line has an unknown type of transport.";
 		for (auto stop : line.stops)
 		{

@@ -1,0 +1,81 @@
+#pragma once
+
+// Everything that can be done to a scenario while editing it, with undo. Both the command-line editor and the
+// graphical one are meant to make their changes through this, so that they follow the same rules.
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "Scenario.h"
+
+// What to change about a building or station. Anything left empty stays as it is, or gets its usual value when new.
+struct place_details
+{
+	std::optional<building_size> size;
+	std::optional<uint32_t> staff;
+	std::optional<uint32_t> capacity;
+	std::optional<uint32_t> opens;
+	std::optional<uint32_t> closes;
+};
+
+struct area
+{
+	uint32_t x1, y1, x2, y2; // two opposite corners, both included, in any order
+};
+
+// Every change either works completely and can be undone, or returns a sentence saying why not and changes nothing.
+class scenario_editor
+{
+public:
+	const scenario& town() const { return m_town; }
+	const std::string& filepath() const { return m_filepath; }
+	bool unsaved() const { return m_unsaved; }
+
+	// Begin again with this town and nothing to undo. The path is where a new town will be saved.
+	void start(const scenario& town, const std::string& filepath = "");
+	std::string open(const std::string& filepath);
+	std::string save(const std::string& filepath);
+
+	std::string set(const std::string& name, const std::string& value);
+
+	std::string place(building_type type, uint32_t x, uint32_t y, const place_details& details = {}); // replaces a building
+	std::string fill(building_type type, area where, const place_details& details = {});              // goes around stations
+	std::string change(uint32_t x, uint32_t y, const place_details& details);
+	std::string clear(area where); // lines no longer stop at a station that is cleared
+
+	std::string place_station(uint32_t x, uint32_t y, const std::vector<transport_type>& types, const place_details& details = {});
+
+	std::string add_line(const scenario_line& line);
+	std::string remove_line(const std::string& name);
+	std::string rename_line(const std::string& name, const std::string& new_name);
+	std::string set_loop(const std::string& name, bool loop);
+	std::string add_stop(const std::string& line, uint32_t x, uint32_t y, std::optional<size_t> position = {}); // the first is 1
+	std::string remove_stop(const std::string& line, size_t position);
+
+	std::string undo();
+	std::string redo();
+
+private:
+	scenario m_town;
+	std::string m_filepath;
+	bool m_unsaved = false;
+	std::vector<scenario> m_undo;
+	std::vector<scenario> m_redo;
+
+	std::string apply(const std::function<std::string(scenario&)>& edit);
+};
+
+// Names as typed and shown, such as "place-of-worship", "large" and "light-rail"
+std::string type_name(building_type type);
+std::string type_name(building_size size);
+std::string type_name(transport_type type);
+bool find_type(const std::string& name, building_type& type);
+bool find_type(const std::string& name, building_size& size);
+bool find_type(const std::string& name, transport_type& type);
+
+// Assumed values for a new building or station. The public buildings and transport match the simulation's Constants.h.
+uint32_t usual_capacity(building_type type, building_size size);
+uint32_t usual_staff(building_type type, uint32_t capacity);
+uint32_t usual_capacity(const std::vector<transport_type>& types);

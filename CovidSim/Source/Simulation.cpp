@@ -1,12 +1,5 @@
 #include "Simulation.h"
 
-#include <cmath>
-
-unsigned int town_size(unsigned int people)
-{
-	return (unsigned int)std::lround(std::sqrt(people * 8.0));
-}
-
 Simulation::Simulation(const simulation_options& options)
 {
 	rng::set_seed(options.seed);

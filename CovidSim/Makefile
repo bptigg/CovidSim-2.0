@@ -34,7 +34,7 @@ CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$
              $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
              $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp)))) \
              $(patsubst ../Shared/%.cpp,$(BUILD)/shared/%.o,$(wildcard ../Shared/*.cpp))
-TEST_OBJ  := $(BUILD)/tests/tests.o
+TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o
 BENCH_OBJ := $(BUILD)/tests/benchmark.o
 TOOL_OBJ  := $(BUILD)/tools/cvsn.o
 
@@ -57,7 +57,7 @@ clean:
 $(PROGRAM): $(MAIN_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
-$(TESTS): $(TEST_OBJ) $(CORE_OBJS)
+$(TESTS): $(TEST_OBJS) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(TOOL): $(TOOL_OBJ) $(CORE_OBJS)
@@ -91,8 +91,8 @@ $(BUILD)/shared/%.o: ../Shared/%.cpp
 	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 # The tests run the real program, so they need to know where it is.
-$(TEST_OBJ): Tests/tests.cpp
+$(TEST_OBJS): $(BUILD)/tests/%.o: Tests/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' $(ALL_CXXFLAGS) -c "$<" -o $@
+	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' -DCVSN_EXE='"$(abspath $(TOOL))"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJ:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d)

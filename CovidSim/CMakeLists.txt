@@ -23,10 +23,10 @@ add_executable(CovidSim Source/CovidSim.cpp)
 target_link_libraries(CovidSim PRIVATE covidsim_core)
 
 enable_testing()
-add_executable(covidsim_tests Tests/tests.cpp)
+add_executable(covidsim_tests Tests/tests.cpp Tests/editor_tests.cpp)
 target_link_libraries(covidsim_tests PRIVATE covidsim_core)
-target_compile_definitions(covidsim_tests PRIVATE COVIDSIM_EXE="$<TARGET_FILE:CovidSim>")
-add_dependencies(covidsim_tests CovidSim)
+target_compile_definitions(covidsim_tests PRIVATE COVIDSIM_EXE="$<TARGET_FILE:CovidSim>" CVSN_EXE="$<TARGET_FILE:cvsn>")
+add_dependencies(covidsim_tests CovidSim cvsn)
 add_test(NAME covidsim_tests COMMAND covidsim_tests)
 set_tests_properties(covidsim_tests PROPERTIES TIMEOUT 300)
 

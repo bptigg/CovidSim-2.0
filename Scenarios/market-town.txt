@@ -1,0 +1,43 @@
+# A small example town. Build it with:  cvsn edit market-town.cvsn < Scenarios/market-town.txt
+set name "Market town"
+set days 60
+
+fill house 1 1 8 6
+fill house 24 26 33 33
+fill house 2 26 9 33 small
+fill work 26 4 31 8
+
+place hospital 34 18 large
+place primary-school 11 4
+place secondary-school 22 29
+place place-of-worship 17 22
+fill shop 14 17 18 18
+place supermarket 21 17
+place cafe 14 20 hours=08:00-17:00
+place pub 16 20 hours=11:00-23:00
+place restaurant 18 20 hours=17:00-23:00
+fill park 11 24 15 27
+
+station 5 9 bus
+station 17 14 bus,train
+station 28 11 bus
+station 32 20 bus
+station 28 23 bus
+station 6 23 bus
+station 0 14 train
+station 39 14 train
+
+line "Town circular" bus colour=2e8b57 loop
+stop "Town circular" 5 9
+stop "Town circular" 17 14
+stop "Town circular" 28 11
+stop "Town circular" 32 20
+stop "Town circular" 28 23
+stop "Town circular" 6 23
+
+line "Main line" train colour=333333
+stop "Main line" 0 14
+stop "Main line" 17 14
+stop "Main line" 39 14
+
+save

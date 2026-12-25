@@ -32,16 +32,24 @@ The program takes `--seed`, `--days` and `--people`. The same seed gives the sam
 
 ## Scenarios
 
-A scenario is a binary `.cvsn` file holding the town, the people and the disease. [Shared/FORMAT.md](Shared/FORMAT.md) describes it. The `cvsn` tool, built alongside the simulation, makes and changes them:
+A scenario is a binary `.cvsn` file holding the town, the people and the disease. [Shared/FORMAT.md](Shared/FORMAT.md) describes it. `cvsn`, built alongside the simulation, is the command-line editor for them:
 
 ```
+cvsn edit town.cvsn                 # edit by typing; help lists the commands
+cvsn map town.cvsn                  # draw the town and its transport lines in letters
 cvsn new flu.cvsn people=5000 days=60 disease=flu
-cvsn show flu.cvsn
-cvsn set flu.cvsn disease.infection_chance=0.0002
-CovidSim --scenario flu.cvsn --seed 1
+CovidSim --scenario town.cvsn --seed 1
 ```
 
-The simulation does not use a scenario's buildings or transport yet, and the editor cannot save or open scenarios yet.
+Commands can also come from a file, which builds the example town:
+
+```
+cvsn edit market-town.cvsn < Scenarios/market-town.txt
+```
+
+`cvsn script town.cvsn` does the reverse and prints the commands that rebuild a town, so that scenarios can be compared in git.
+
+The simulation does not use a scenario's buildings or transport yet. The graphical editor cannot save or open scenarios yet; it is meant to be built on the same code as `cvsn`, in `Shared/Editor.h`.
 
 ## Speed and checks
 

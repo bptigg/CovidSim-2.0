@@ -101,6 +101,10 @@ struct scenario
 
 const uint32_t MIN_PEOPLE = 10; // everyone needs up to five different friends
 
+// The grid size that keeps a town as crowded as the default one of 200 people on a 40x40 grid, which the infection chance
+// is set for: one COVID-19 case there infects about 3 others (R0 of 3, an assumed early value) if nobody is immune.
+uint32_t town_size(uint32_t people);
+
 // Each of these returns an empty string if all is well, or a sentence saying what is wrong.
 std::string check_scenario(const scenario& town);
 std::string save_scenario(const scenario& town, const std::string& filepath);

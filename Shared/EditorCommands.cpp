@@ -1,0 +1,568 @@
+#include "EditorCommands.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cstdio>
+#include <map>
+#include <stdexcept>
+
+namespace
+{
+	// Thrown while reading a command, and turned into run_command's answer.
+	struct mistake : std::runtime_error { using std::runtime_error::runtime_error; };
+
+	// Splits on spaces. "Quotes" keep words together, \ keeps the next character as it is, and # starts a comment.
+	std::vector<std::string> split(const std::string& command)
+	{
+		std::vector<std::string> words;
+		size_t i = 0;
+		auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
+		while (true)
+		{
+			while (i < command.size() && space(command[i])) i++;
+			if (i == command.size() || command[i] == '#') return words;
+			std::string word;
+			bool quoted = false;
+			for (; i < command.size() && (quoted || !space(command[i])); i++)
+			{
+				if (command[i] == '"') quoted = !quoted;
+				else if (command[i] == '\\' && i + 1 < command.size()) word += command[++i];
+				else word += command[i];
+			}
+			if (quoted) throw mistake("A \" is missing its partner.");
+			words.push_back(word);
+		}
+	}
+
+	std::string quote(const std::string& text)
+	{
+		std::string quoted = "\"";
+		for (char c : text)
+		{
+			if (c == '"' || c == '\\') quoted += '\\';
+			quoted += c;
+		}
+		return quoted + "\"";
+	}
+
+	uint32_t to_number(const std::string& text, int base = 10)
+	{
+		uint32_t value = 0;
+		auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+		if (error != std::errc() || end != text.data() + text.size()) throw mistake(quote(text) + " is not a number that can be used here.");
+		return value;
+	}
+
+	template<typename T> T to_type(const std::string& text)
+	{
+		T type{};
+		if (find_type(text, type)) return type;
+		std::string choices;
+		for (int i = 0; i < (int)T::COUNT; i++) choices += (i ? ", " : "") + type_name((T)i);
+		throw mistake(quote(text) + " is not one of: " + choices + ".");
+	}
+
+	uint32_t to_minutes(const std::string& text) // 09:30
+	{
+		size_t colon = text.find(':');
+		if (colon == std::string::npos) throw mistake("Write times like 09:30, not " + quote(text) + ".");
+		uint32_t hours = to_number(text.substr(0, colon)), minutes = to_number(text.substr(colon + 1));
+		if (hours > 24 || minutes > 59 || hours * 60 + minutes > 1440) throw mistake(quote(text) + " is not a time of day.");
+		return hours * 60 + minutes;
+	}
+	std::string from_minutes(uint32_t minutes)
+	{
+		char buffer[32];
+		std::snprintf(buffer, sizeof(buffer), "%02u:%02u", (unsigned)(minutes / 60), (unsigned)(minutes % 60));
+		return buffer;
+	}
+
+	// The words of a command, taken one at a time.
+	class arguments
+	{
+		std::vector<std::string> m_words;
+		size_t m_next = 1;
+		std::string m_usage;
+	public:
+		arguments(const std::vector<std::string>& words, const std::string& usage) : m_words(words), m_usage(usage) {}
+
+		bool more() const { return m_next < m_words.size(); }
+		std::string word()
+		{
+			if (!more()) throw mistake("Something is missing. Use: " + m_usage);
+			return m_words[m_next++];
+		}
+		uint32_t number() { return to_number(word()); }
+		void done() const
+		{
+			if (more()) throw mistake("There is something extra: " + quote(m_words[m_next]) + ". Use: " + m_usage);
+		}
+		place_details details()
+		{
+			place_details details;
+			while (more())
+			{
+				std::string text = word();
+				size_t equals = text.find('=');
+				std::string name = text.substr(0, equals), value = equals == std::string::npos ? "" : text.substr(equals + 1);
+				if (equals == std::string::npos) details.size = to_type<building_size>(text);
+				else if (name == "size") details.size = to_type<building_size>(value);
+				else if (name == "staff") details.staff = to_number(value);
+				else if (name == "capacity") details.capacity = to_number(value);
+				else if (name == "hours")
+				{
+					size_t dash = value.find('-');
+					if (dash == std::string::npos) throw mistake("Write opening hours like hours=09:00-17:30.");
+					details.opens = to_minutes(value.substr(0, dash));
+					details.closes = to_minutes(value.substr(dash + 1));
+				}
+				else throw mistake("There is no detail called " + quote(name) + ". Use: " + m_usage);
+			}
+			return details;
+		}
+	};
+
+	std::string hours(const scenario_building& building)
+	{
+		return from_minutes(building.opens) + "-" + from_minutes(building.closes);
+	}
+
+	std::string colour(const scenario_line& line)
+	{
+		char buffer[8];
+		std::snprintf(buffer, sizeof(buffer), "%02x%02x%02x", line.red, line.green, line.blue);
+		return buffer;
+	}
+
+	std::string types(const scenario_station& station)
+	{
+		std::string text;
+		for (auto type : station.types) text += (text.empty() ? "" : ",") + type_name(type);
+		return text;
+	}
+
+	void look(const scenario& town, uint32_t x, uint32_t y, std::ostream& out)
+	{
+		for (auto& building : town.buildings)
+		{
+			if (building.x != x || building.y != y) continue;
+			out << type_name(building.type) << ", " << type_name(building.size) << ", capacity " << building.capacity << ", staff " << building.staff
+				<< (building.opens == building.closes ? ", always open" : ", open " + hours(building)) << "\n";
+			return;
+		}
+		for (size_t i = 0; i < town.stations.size(); i++)
+		{
+			auto& station = town.stations[i];
+			if (station.x != x || station.y != y) continue;
+			out << "station for " << types(station) << ", capacity " << station.capacity << ", staff " << station.staff << "\n";
+			for (auto& line : town.lines) if (std::count(line.stops.begin(), line.stops.end(), i)) out << "  line " << line.name << "\n";
+			return;
+		}
+		out << "empty\n";
+	}
+
+	void list_lines(const scenario& town, std::ostream& out)
+	{
+		if (town.lines.empty()) out << "There are no transport lines.\n";
+		for (auto& line : town.lines)
+		{
+			out << line.name << " (" << type_name(line.type) << ", colour " << colour(line) << (line.loop ? ", loop" : "") << ")\n";
+			for (size_t i = 0; i < line.stops.size(); i++)
+			{
+				auto& station = town.stations[line.stops[i]];
+				out << "  " << i + 1 << ". " << station.x << " " << station.y << "\n";
+			}
+		}
+	}
+
+	void summary(const scenario& town, std::ostream& out)
+	{
+		out << describe_scenario(town) << "\n" << town.buildings.size() << " buildings, " << town.stations.size() << " stations, " << town.lines.size() << " transport lines\n";
+		std::map<building_type, size_t> counts;
+		for (auto& building : town.buildings) counts[building.type]++;
+		for (auto& [type, count] : counts) out << "  " << count << " x " << type_name(type) << "\n";
+	}
+
+	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:";
+	const char STATION_LETTERS[] = "BLRT";
+	static_assert(sizeof(BUILDING_LETTERS) - 1 == (size_t)building_type::COUNT);
+	static_assert(sizeof(STATION_LETTERS) - 1 == (size_t)transport_type::COUNT);
+
+	uint32_t squares_per_letter(area where, uint32_t max_width) { return (where.x2 - where.x1) / std::max(max_width, 1u) + 1; }
+
+	// Which of two things to show when they share a letter's worth of map
+	int importance(building_type type)
+	{
+		if (type == building_type::WALKING) return 1;
+		if (type == building_type::HOUSE) return 2;
+		if (type == building_type::GENERIC_WORK) return 4;
+		return type == building_type::HOSPITAL ? 6 : 5;
+	}
+	const int LINE_IMPORTANCE = 3, STATION_IMPORTANCE = 7;
+
+	struct canvas
+	{
+		area where;
+		uint32_t scale;
+		int width, height;
+		std::vector<char> letters;
+		std::vector<int> ranks;
+
+		canvas(area shown, uint32_t squares) : where(shown), scale(squares),
+			width((shown.x2 - shown.x1) / squares + 1), height((shown.y2 - shown.y1) / squares + 1),
+			letters((size_t)width * height, '.'), ranks((size_t)width * height, 0) {}
+
+		int column(uint32_t x) const { return floor_divide((int)x - (int)where.x1); }
+		int row(uint32_t y) const { return floor_divide((int)y - (int)where.y1); }
+		int floor_divide(int value) const { int by = (int)scale; return value >= 0 ? value / by : -((by - 1 - value) / by); }
+
+		void put(int column, int row, char letter, int rank)
+		{
+			if (column < 0 || row < 0 || column >= width || row >= height) return;
+			size_t at = (size_t)row * width + column;
+			if (rank == LINE_IMPORTANCE && ranks[at] == rank && letters[at] != letter) letter = '#'; // two lines cross
+			if (rank < ranks[at]) return;
+			letters[at] = letter;
+			ranks[at] = rank;
+		}
+
+		// A straight line of - | / and \ between two stations, not covering either
+		void connect(int x, int y, int end_x, int end_y)
+		{
+			int across = std::abs(end_x - x), up = std::abs(end_y - y);
+			int step_x = end_x > x ? 1 : -1, step_y = end_y > y ? 1 : -1;
+			int error = across - up;
+			while (x != end_x || y != end_y)
+			{
+				bool moves_x = 2 * error > -up, moves_y = 2 * error < across;
+				if (moves_x) { error -= up; x += step_x; }
+				if (moves_y) { error += across; y += step_y; }
+				if (x == end_x && y == end_y) return;
+				put(x, y, !moves_y ? '-' : !moves_x ? '|' : step_x == step_y ? '/' : '\\', LINE_IMPORTANCE);
+			}
+		}
+	};
+
+	const std::vector<std::pair<std::string, std::string>>& usages()
+	{
+		static const std::vector<std::pair<std::string, std::string>> all = {
+			{ "place", "place <type> <x> <y> [size] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "fill", "fill <type> <x1> <y1> <x2> <y2> [size] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "change", "change <x> <y> [size=large] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "clear", "clear <x> <y> [x2 y2]" },
+			{ "station", "station <x> <y> <transport>[,transport...] [staff=N] [capacity=N]" },
+			{ "line", "line <name> <transport> [colour=ff8000] [loop]" },
+			{ "stop", "stop <line> <x> <y> [position]" },
+			{ "remove-stop", "remove-stop <line> <position>" },
+			{ "remove-line", "remove-line <line>" },
+			{ "rename-line", "rename-line <line> <new name>" },
+			{ "loop", "loop <line> on|off" },
+			{ "set", "set <setting> <value>" },
+			{ "disease", "disease covid|flu" },
+			{ "map", "map [x1 y1 x2 y2]" },
+			{ "key", "key" },
+			{ "look", "look <x> <y>" },
+			{ "lines", "lines" },
+			{ "show", "show" },
+			{ "undo", "undo" },
+			{ "redo", "redo" },
+			{ "save", "save [file]" },
+			{ "help", "help" },
+		};
+		return all;
+	}
+
+	std::vector<std::pair<char, std::string>> key_entries()
+	{
+		std::vector<std::pair<char, std::string>> entries;
+		for (int i = 0; i < (int)building_type::COUNT; i++) entries.push_back({ BUILDING_LETTERS[i], type_name((building_type)i) });
+		for (int i = 0; i < (int)transport_type::COUNT; i++) entries.push_back({ STATION_LETTERS[i], type_name((transport_type)i) + " station" });
+		entries.push_back({ 'X', "station with several types of transport" });
+		entries.push_back({ '#', "transport lines crossing" });
+		return entries;
+	}
+
+	std::string run(scenario_editor& editor, const std::vector<std::string>& words, std::ostream& out)
+	{
+		const std::string& command = words[0];
+		auto usage = std::find_if(usages().begin(), usages().end(), [&](auto& entry) { return entry.first == command; });
+		if (usage == usages().end()) return "There is no command called " + quote(command) + ". Type help for a list.";
+		arguments in(words, usage->second);
+		const scenario& town = editor.town();
+
+		if (command == "place")
+		{
+			auto type = to_type<building_type>(in.word());
+			uint32_t x = in.number(), y = in.number();
+			return editor.place(type, x, y, in.details());
+		}
+		if (command == "fill")
+		{
+			auto type = to_type<building_type>(in.word());
+			area where{};
+			for (auto* corner : { &where.x1, &where.y1, &where.x2, &where.y2 }) *corner = in.number();
+			return editor.fill(type, where, in.details());
+		}
+		if (command == "change")
+		{
+			uint32_t x = in.number(), y = in.number();
+			if (!in.more()) in.word();
+			return editor.change(x, y, in.details());
+		}
+		if (command == "clear")
+		{
+			area where{};
+			where.x1 = where.x2 = in.number();
+			where.y1 = where.y2 = in.number();
+			if (in.more()) { where.x2 = in.number(); where.y2 = in.number(); }
+			in.done();
+			return editor.clear(where);
+		}
+		if (command == "station")
+		{
+			uint32_t x = in.number(), y = in.number();
+			std::string list = in.word() + ",";
+			std::vector<transport_type> all;
+			for (size_t from = 0, comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1) all.push_back(to_type<transport_type>(list.substr(from, comma - from)));
+			return editor.place_station(x, y, all, in.details());
+		}
+		if (command == "line")
+		{
+			scenario_line line;
+			line.name = in.word();
+			line.type = to_type<transport_type>(in.word());
+			while (in.more())
+			{
+				std::string word = in.word();
+				if (word == "loop") line.loop = true;
+				else if (word.rfind("colour=", 0) == 0 && word.size() == 13)
+				{
+					uint32_t value = to_number(word.substr(7), 16);
+					line.red = (uint8_t)(value >> 16);
+					line.green = (uint8_t)(value >> 8);
+					line.blue = (uint8_t)value;
+				}
+				else return "Use: " + usage->second;
+			}
+			return editor.add_line(line);
+		}
+		if (command == "stop")
+		{
+			std::string line = in.word();
+			uint32_t x = in.number(), y = in.number();
+			std::optional<size_t> position;
+			if (in.more()) position = in.number();
+			in.done();
+			return editor.add_stop(line, x, y, position);
+		}
+		if (command == "remove-stop")
+		{
+			std::string line = in.word();
+			uint32_t position = in.number();
+			in.done();
+			return editor.remove_stop(line, position);
+		}
+		if (command == "remove-line")
+		{
+			std::string line = in.word();
+			in.done();
+			return editor.remove_line(line);
+		}
+		if (command == "rename-line")
+		{
+			std::string line = in.word(), name = in.word();
+			in.done();
+			return editor.rename_line(line, name);
+		}
+		if (command == "loop")
+		{
+			std::string line = in.word(), state = in.word();
+			in.done();
+			if (state != "on" && state != "off") return "Use: " + usage->second;
+			return editor.set_loop(line, state == "on");
+		}
+		if (command == "set")
+		{
+			std::string name = in.word(), value = in.word();
+			in.done();
+			return editor.set(name, value);
+		}
+		if (command == "disease")
+		{
+			std::string name = in.word();
+			in.done();
+			return editor.set("disease", name);
+		}
+		if (command == "map")
+		{
+			area where{ 0, 0, town.grid_size - 1, town.grid_size - 1 };
+			if (in.more())
+			{
+				for (auto* corner : { &where.x1, &where.y1, &where.x2, &where.y2 }) *corner = in.number();
+				if (where.x1 > where.x2) std::swap(where.x1, where.x2);
+				if (where.y1 > where.y2) std::swap(where.y1, where.y2);
+				if (where.x2 >= town.grid_size || where.y2 >= town.grid_size) return "Part of that area is outside the town.";
+			}
+			in.done();
+			const uint32_t WIDTH = 72;
+			std::string map = draw_map(town, where, WIDTH);
+			out << map;
+			uint32_t scale = squares_per_letter(where, WIDTH);
+			if (scale > 1) out << "Each letter covers " << scale << " x " << scale << " squares.\n";
+			std::string used;
+			for (auto& [letter, meaning] : key_entries()) if (map.find(letter) != std::string::npos) used += (used.empty() ? "" : ", ") + std::string(1, letter) + " " + meaning;
+			if (!used.empty()) out << used << "\n";
+			return "";
+		}
+		if (command == "look")
+		{
+			uint32_t x = in.number(), y = in.number();
+			in.done();
+			if (x >= town.grid_size || y >= town.grid_size) return "That square is outside the town.";
+			look(town, x, y, out);
+			return "";
+		}
+		if (command == "save")
+		{
+			std::string filepath = in.more() ? in.word() : editor.filepath();
+			in.done();
+			if (filepath.empty()) return "Give the file a name, for example: save town.cvsn";
+			std::string problem = editor.save(filepath);
+			if (problem.empty()) out << "Saved " << filepath << "\n";
+			return problem;
+		}
+
+		in.done();
+		if (command == "key") out << map_key();
+		if (command == "lines") list_lines(town, out);
+		if (command == "show") summary(town, out);
+		if (command == "help") out << command_help();
+		if (command == "undo") return editor.undo();
+		if (command == "redo") return editor.redo();
+		return "";
+	}
+}
+
+std::string run_command(scenario_editor& editor, const std::string& command, std::ostream& out)
+{
+	try
+	{
+		std::vector<std::string> words = split(command);
+		return words.empty() ? "" : run(editor, words, out);
+	}
+	catch (const mistake& problem)
+	{
+		return problem.what();
+	}
+}
+
+std::string command_help()
+{
+	std::string text;
+	for (auto& [name, usage] : usages()) text += "  " + usage + "\n";
+	text += "\nPut names with spaces in \"quotes\". Square 0 0 is at the bottom left.\n\nBuildings:";
+	for (int i = 0; i < (int)building_type::COUNT; i++) text += (i % 7 == 0 ? "\n  " : ", ") + type_name((building_type)i);
+	text += "\nTransport:\n  bus, light-rail, rapid-transit, train\nSizes:\n  small, medium, large\n";
+	return text;
+}
+
+std::string write_script(const scenario& town)
+{
+	std::string script;
+	auto say = [&script](const std::string& command) { script += command + "\n"; };
+
+	// Every setting, written as "name = value". The shortest latent time is lowered first and set last, so that it is
+	// never longer than the longest one on the way.
+	say("set disease.latent_min 0");
+	std::string latent_min;
+	std::string settings = describe_scenario(town);
+	for (size_t from = 0, end; (end = settings.find('\n', from)) != std::string::npos; from = end + 1)
+	{
+		std::string line = settings.substr(from, end - from);
+		size_t equals = line.find(" = ");
+		std::string command = "set " + line.substr(0, equals) + " " + quote(line.substr(equals + 3));
+		if (line.substr(0, equals) == "disease.latent_min") latent_min = command;
+		else say(command);
+	}
+	say(latent_min);
+
+	auto& list = town.buildings;
+	for (size_t i = 0; i < list.size();)
+	{
+		// blocks of matching buildings, in the order fill would have made them, become one command
+		auto matches = [&](size_t at, uint32_t x, uint32_t y)
+		{
+			if (at >= list.size()) return false;
+			scenario_building expected = list[i];
+			expected.x = x;
+			expected.y = y;
+			return list[at] == expected;
+		};
+		uint32_t x = list[i].x, y = list[i].y, width = 1, height = 1;
+		while (matches(i + width, x + width, y)) width++;
+		auto row_matches = [&](uint32_t row)
+		{
+			for (uint32_t column = 0; column < width; column++) if (!matches(i + (size_t)row * width + column, x + column, y + row)) return false;
+			return true;
+		};
+		while (row_matches(height)) height++;
+
+		std::string details = " " + type_name(list[i].size) + " staff=" + std::to_string(list[i].staff) + " capacity=" + std::to_string(list[i].capacity);
+		if (list[i].opens != 0 || list[i].closes != 0) details += " hours=" + hours(list[i]);
+		std::string corner = std::to_string(x) + " " + std::to_string(y);
+		if (width == 1 && height == 1) say("place " + type_name(list[i].type) + " " + corner + details);
+		else say("fill " + type_name(list[i].type) + " " + corner + " " + std::to_string(x + width - 1) + " " + std::to_string(y + height - 1) + details);
+		i += (size_t)width * height;
+	}
+	for (auto& station : town.stations)
+	{
+		say("station " + std::to_string(station.x) + " " + std::to_string(station.y) + " " + types(station) + " staff=" + std::to_string(station.staff) + " capacity=" + std::to_string(station.capacity));
+	}
+	for (auto& line : town.lines)
+	{
+		say("line " + quote(line.name) + " " + type_name(line.type) + " colour=" + colour(line) + (line.loop ? " loop" : ""));
+		for (auto stop : line.stops) say("stop " + quote(line.name) + " " + std::to_string(town.stations[stop].x) + " " + std::to_string(town.stations[stop].y));
+	}
+	return script;
+}
+
+std::string draw_map(const scenario& town, area where, uint32_t max_width)
+{
+	canvas map(where, squares_per_letter(where, max_width));
+
+	for (auto& building : town.buildings) map.put(map.column(building.x), map.row(building.y), BUILDING_LETTERS[(size_t)building.type], importance(building.type));
+	for (auto& line : town.lines)
+	{
+		size_t links = line.stops.size() < 2 ? 0 : line.stops.size() - (line.loop ? 0 : 1);
+		for (size_t i = 0; i < links; i++)
+		{
+			auto& from = town.stations[line.stops[i]];
+			auto& to = town.stations[line.stops[(i + 1) % line.stops.size()]];
+			map.connect(map.column(from.x), map.row(from.y), map.column(to.x), map.row(to.y));
+		}
+	}
+	for (auto& station : town.stations) map.put(map.column(station.x), map.row(station.y), station.types.size() > 1 ? 'X' : STATION_LETTERS[(size_t)station.types[0]], STATION_IMPORTANCE);
+
+	std::string text;
+	size_t margin = std::to_string(where.y2).size();
+	for (int row = map.height - 1; row >= 0; row--)
+	{
+		std::string label = std::to_string(where.y1 + row * map.scale);
+		text += std::string(margin - label.size(), ' ') + label + " " + std::string(&map.letters[(size_t)row * map.width], map.width) + "\n";
+	}
+	std::string bottom(margin + 1, ' ');
+	int spacing = std::to_string(where.x2).size() < 4 ? 5 : 10;
+	for (int column = 0; column < map.width; column += spacing)
+	{
+		bottom.resize(margin + 1 + column, ' ');
+		bottom += std::to_string(where.x1 + column * map.scale);
+	}
+	return text + bottom + "\n";
+}
+
+std::string map_key()
+{
+	std::string text = "  . empty\n";
+	for (auto& [letter, meaning] : key_entries()) text += "  " + std::string(1, letter) + " " + meaning + "\n";
+	return text + "  - | / \\ transport lines\n";
+}
