@@ -288,7 +288,16 @@ namespace
 		town.disease.indoor_multiplier = in.real();
 	}
 
-	const std::array<section, 8> SECTIONS = { {
+	void write_behaviour(writer& out, const scenario& town)
+	{
+		out.number((uint8_t)town.behaviour);
+	}
+	void read_behaviour(reader& in, scenario& town)
+	{
+		town.behaviour = in.type<behaviour_model>();
+	}
+
+	const std::array<section, 9> SECTIONS = { {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -297,6 +306,7 @@ namespace
 		{ "LINE", write_lines, read_lines },
 		{ "AGES", write_ages, read_ages },
 		{ "AIR ", write_air, read_air },
+		{ "BHVR", write_behaviour, read_behaviour },
 	} };
 
 	// The settings that can be read and changed by name.
@@ -354,6 +364,15 @@ namespace
 			SETTING("disease.immunity_time", disease.immunity_time),
 			SETTING("disease.immunity_loss_chance", disease.immunity_loss_chance),
 			SETTING("disease.indoor_multiplier", disease.indoor_multiplier),
+			{ "behaviour",
+				[](const scenario& town) { return std::string(town.behaviour == behaviour_model::TIMETABLE ? "timetable" : "rules"); },
+				[](scenario& town, const std::string& text)
+				{
+					if (text == "timetable") town.behaviour = behaviour_model::TIMETABLE;
+					else if (text == "rules") town.behaviour = behaviour_model::RULES;
+					else return false;
+					return true;
+				} },
 			{ "ages",
 				[](const scenario& town)
 				{

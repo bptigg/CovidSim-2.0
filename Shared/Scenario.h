@@ -98,6 +98,15 @@ struct age_bands
 	bool operator==(const age_bands&) const = default;
 };
 
+// How people decide what to do. The rules are the plain ones written into the simulation; a trained network may be
+// offered here later, and both are meant to be swappable so that runs can be compared.
+enum class behaviour_model : uint8_t
+{
+	TIMETABLE = 0, // work, school and home at fixed times, and nothing else
+	RULES = 1,     // each person weighs up what they feel like doing
+	COUNT
+};
+
 struct scenario
 {
 	std::string name = "Default town";
@@ -107,6 +116,7 @@ struct scenario
 
 	disease_profile disease;
 	age_bands ages;
+	behaviour_model behaviour = behaviour_model::RULES;
 
 	// Names of the data files chosen in the editor
 	std::string population_pyramid;

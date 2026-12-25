@@ -307,6 +307,7 @@ TEST("work: shift workers do not live at work")
 		int today = (int)simulation.day();
 		for (Agent* agent : simulation.places.at(find_place(simulation, B::SHOP)).inside)
 		{
+			if (!agent->working_here()) continue; // customers are not on the rota
 			minutes_at_work[agent]++;
 			days_worked[agent].insert(today);
 		}

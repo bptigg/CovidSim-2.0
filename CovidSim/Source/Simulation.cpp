@@ -59,6 +59,8 @@ Simulation::Simulation(const simulation_options& options)
 		if (m_located[i].house != NOWHERE) places.enter((size_t)m_located[i].house, *agents[i], false);
 	}
 
+	behaviour = Behaviour(options.town, places, population);
+
 	m_movement = std::make_unique<Movement>(size, world);
 	infection = std::make_shared<Infection>(world, 1);
 	infection->set_disease(options.town.disease);
@@ -73,21 +75,24 @@ void Simulation::step()
 {
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
+	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{
 		Agent& agent = *agents[i];
-		int wanted = where_to_be(m_located[i], minute, today);
+		int wanted = behaviour.where_to_be(i, m_minute_count, minute, today, m_weather, places, agent);
 
 		if (wanted == NOWHERE)
 		{
 			//nowhere to be: wander, as people did before there were buildings
 			agent.set_task_state(Agent::task_state::IDLE);
 			m_movement->update_agent(agents[i]);
+			behaviour.pass_a_minute(i, agent, minute, places);
 			continue;
 		}
 		if (agent.get_inside() == wanted)
 		{
+			behaviour.pass_a_minute(i, agent, minute, places);
 			continue;
 		}
 		const Places::building& destination = places.at((size_t)wanted);
@@ -95,8 +100,14 @@ void Simulation::step()
 		if (agent.get_location() == door)
 		{
 			//at the door: go in, or wait outside if it is full
+			bool working_here = behaviour.working_now(i, wanted, minute, today);
+			bool welcome = working_here || wanted == m_located[i].house || places.serving((size_t)wanted, minute, today);
 			places.leave(agent);
-			places.enter((size_t)wanted, agent, m_located[i].staff && wanted == m_located[i].daily_place);
+			if (!welcome || !places.enter((size_t)wanted, agent, working_here))
+			{
+				behaviour.give_up(i); //full or shut, so they will think again
+			}
+			behaviour.pass_a_minute(i, agent, minute, places);
 			continue;
 		}
 
@@ -105,10 +116,12 @@ void Simulation::step()
 		agent.set_task_state(Agent::task_state::TRANSIT);
 		agent.set_target_location(door);
 		m_movement->update_agent(agents[i]);
+		behaviour.pass_a_minute(i, agent, minute, places);
 	}
 
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	world->update_world_clock();
+	m_minute_count++;
 }
 
 void Simulation::walk(size_t person)

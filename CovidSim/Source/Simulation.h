@@ -8,6 +8,7 @@
 #include "Enviroment.h"
 #include "Infection.h"
 #include "Movement.h"
+#include "Behaviour.h"
 #include "Places.h"
 #include "Population.h"
 #include "Scenario.h"
@@ -28,9 +29,12 @@ public:
 	std::shared_ptr<Infection> infection;
 	population_plan population; //who lives where, and who goes where each day
 	Places places;
+	Behaviour behaviour;
 private:
-	//the same people, with their homes as building numbers rather than places in the list of houses
+	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;
+	uint32_t m_minute_count = 0; //minutes since the run started
+	double m_weather = 0.5;      //from nothing at all to the finest day, worked out once a minute
 
 	std::unique_ptr<friendship> m_friendships;
 	std::unique_ptr<Movement> m_movement;
