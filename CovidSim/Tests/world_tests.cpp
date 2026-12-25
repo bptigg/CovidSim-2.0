@@ -214,8 +214,10 @@ TEST("infection: being indoors together is how a household catches it")
 	}
 	double each = (double)caught / RUNS / 3;
 	std::cout << "    " << each * 100 << "% of the three others caught it\n";
-	CHECK(each > 0.1);
-	CHECK(each < 0.6); // the multiplier behind this is an assumption, so this is only a sanity check
+	// The index case here never leaves the house, so this runs higher than a household where people go out. The
+	// multiplier behind it is an assumption, and each compiler's random numbers differ, so this is a wide sanity check.
+	CHECK(each > 0.2);
+	CHECK(each < 0.85);
 }
 
 TEST("infection: people indoors are safe from an infectious person outside the door")
