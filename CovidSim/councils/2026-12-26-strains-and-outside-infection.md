@@ -1,7 +1,7 @@
 # Council 5: outside infection curve and strains (26 Dec 2026)
 
 Seven members (Sonnet), three rounds, then the owner's decisions on the open points (lines starting "Owner"). Figures
-marked "owner"). Figures are assumptions unless said otherwise.
+are assumptions unless said otherwise.
 
 ## Outside curve
 - Every curve type fills one daily table of new infections. SIR with an incubation stage first; settings: R, days
