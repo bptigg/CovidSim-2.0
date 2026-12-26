@@ -34,6 +34,7 @@ epidemiology, performance, editor, game design, skeptic. Three rounds. All seven
   testing with misses, quarantine, share of services running, open or closed.
 - Step 1: returning residents and imported cases. Step 2: residents away, and visitors from a fixed, capped pool
   made at the start (never add or delete people mid-run). Outsiders are not otherwise simulated.
+- Owner, after the ruling: the outside infection level follows a basic SIR curve with settings the user can change.
 - Fit with it off; report residents, visitors and imported cases separately.
 - After roads, live closures and the refit. (The skeptic would allow step 1 at any time.)
 
