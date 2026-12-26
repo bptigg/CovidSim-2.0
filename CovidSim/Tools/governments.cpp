@@ -20,6 +20,7 @@
 
 #include "Governance.h"
 #include "Simulation.h"
+#include "setting_kind.h"
 
 namespace
 {
@@ -66,21 +67,6 @@ namespace
 			{ "vaccine from day 0", always({}, true), [](government_settings& town) { town.vaccine_ready = 0; } },
 			{ "vaccine beforehand", always({}, true), [](government_settings& town) { town.vaccine_ready = 0; town.vaccine_a_day = 1; town.vaccine_takes = 0; } },
 		};
-	}
-
-	enum setting_kind { HOMES, SCHOOLS, WORK, HOSPITALS, VENUES, TRANSPORT, OUTDOORS, KINDS };
-	const char* const KIND_NAMES[KINDS] = { "home", "school", "work", "hosp", "venue", "trans", "out" };
-
-	setting_kind kind_of(const Places& places, int inside)
-	{
-		if (inside == NOWHERE) return OUTDOORS;
-		const Places::building& place = places.at((size_t)inside);
-		if (place.station || place.vehicle) return TRANSPORT;
-		if (open_to_the_sky(place.type)) return OUTDOORS;
-		if (place.type == building_type::HOUSE) return HOMES;
-		if (place.type == building_type::HOSPITAL) return HOSPITALS;
-		if (place.type == building_type::GENERIC_WORK) return WORK;
-		return shut_by(place.type) == measure::SHUT_SCHOOLS ? SCHOOLS : VENUES;
 	}
 
 	struct outcome

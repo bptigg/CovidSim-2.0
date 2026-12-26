@@ -117,7 +117,8 @@ void Simulation::step()
 			//Whoever is waiting for a lift waits outside if the place has shut, or if they work there and have finished.
 			//Otherwise a shop would count them as its staff, and stay open, until their car came.
 			int inside = agent.get_inside();
-			if (inside != NOWHERE && cars.waiting(i) && (agent.working_here() || !places.within_hours((size_t)inside, minute, today)))
+			if (inside != NOWHERE && cars.waiting(i) && (agent.working_here() || places.at((size_t)inside).ordered_shut
+				|| !places.within_hours((size_t)inside, minute, today)))
 			{
 				places.leave(agent);
 			}

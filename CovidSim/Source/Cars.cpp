@@ -230,12 +230,18 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 	int home = m_people[asked.rider].house;
 	const std::vector<uint32_t>& friends = behaviour.friends_of(asked.rider);
 
+	//A ban on mixing binds everyone who keeps to it, so two households share a car only if both people are free to meet.
+	auto may_sit_with = [&](size_t other)
+	{
+		bool same_household = home != NOWHERE && m_people[other].house == home;
+		return same_household || (behaviour.may_meet(asked.rider) && behaviour.may_meet(other));
+	};
 	//Whether this person would have the other in their car. Everything to do with who may share one belongs here.
 	//Someone keeping apart from the people they live with is not going to sit in a car with them, or with anyone else,
-	//though nobody is left to walk to hospital.
+	//though that does not keep anyone from being driven to hospital. A ban does, unless it is by their own household.
 	auto would_share = [&](size_t driver)
 	{
-		if (agents[driver]->keeping_apart()) return false;
+		if (agents[driver]->keeping_apart() || !may_sit_with(driver)) return false;
 		return !rider.keeping_apart() || on_the_way_to_hospital(rider);
 	};
 
@@ -254,6 +260,7 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 		{
 			trip& journey = m_setting_off[(size_t)which];
 			if (!would_share(journey.driver)) continue;
+			if (!std::all_of(journey.lifts.begin(), journey.lifts.end(), [&](const trip::lift& lift) { return may_sit_with(lift.rider); })) continue;
 			if (!household && !rng::Chance(m_settings.friend_lifts)) continue;
 			if (fit_in(journey, asked, rider, places)) return true;
 		}

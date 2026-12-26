@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Governance.h"
 #include "Random.h"
 
 namespace
@@ -75,29 +76,34 @@ namespace
 	}
 }
 
-//Whether someone would meet other people at all just now: not if they feel ill and are careful about it. Everything
-//friends arrange asks this three times over - before asking anyone, before saying yes, and before setting off - so any
-//other reason for keeping away from people, such as being told to, belongs here.
+//Whether someone would meet other people at all just now: not if they keep to an order against it, nor if they feel ill
+//and are careful about it. Everything friends arrange asks this three times over - before asking anyone, before saying
+//yes, and before setting off - so any other reason for keeping away from people belongs here.
 bool Behaviour::willing_to_meet(size_t person, bool feels_ill) const
 {
-	return !(feels_ill && rng::Chance(m_people[person].traits.caution));
+	return may_meet(person) && !(feels_ill && rng::Chance(m_people[person].traits.caution));
 }
 
 //Whether someone has nothing else on: no work or school, no club, nothing arranged with anyone else, and not still
-//out by then, perhaps with other friends.
-bool Behaviour::free_then(const resident& who, uint32_t starts, uint32_t lasts, uint32_t minute_count,
-	CONSTANTS::DAY_OF_THE_WEEK day) const
+//out by then, perhaps with other friends. Someone sent home by the government, or whose club cannot meet, has that time
+//to themselves; nobody knows how long an order will last, so they reckon on it lasting.
+bool Behaviour::free_then(size_t person, uint32_t starts, uint32_t lasts, uint32_t minute_count,
+	CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const
 {
+	const resident& who = m_people[person];
 	uint32_t ends = starts + lasts;
 	if (who.going_to != NOWHERE && (int)starts < who.outing_ends) return false;
+	bool has_to_go_in = who.plan.daily_place != NOWHERE
+		&& (m_governance == nullptr || !m_governance->sent_home(person, places.at((size_t)who.plan.daily_place)));
 	for (uint32_t minute : { starts, starts + std::min(lasts, OPEN_FOR_AT_LEAST) })
 	{
-		if (who.plan.daily_place != NOWHERE && !who.plan.rests_on(day_of(minute, minute_count, day))
+		if (has_to_go_in && !who.plan.rests_on(day_of(minute, minute_count, day))
 			&& between_times((int)(minute % MINUTES_IN_DAY), who.plan.shift_starts, who.plan.shift_ends)) return false;
 	}
 	for (uint32_t which : who.goes_to)
 	{
 		const meeting& club = m_meetings[which];
+		if (places.at((size_t)club.where).ordered_shut) continue;
 		if ((club.on_days & (1 << (int)day_of(starts, minute_count, day))) == 0) continue;
 		uint32_t club_starts = starts - starts % MINUTES_IN_DAY + club.starts;
 		if (starts < club_starts + club.lasts && club_starts < ends) return false;
@@ -114,9 +120,10 @@ bool Behaviour::free_then(const resident& who, uint32_t starts, uint32_t lasts, 
 
 //Settles when to meet: soon, or at whichever of a few times over the next days best suits the place. False if there
 //is no such time.
-bool Behaviour::find_a_time(const resident& who, meeting& plan, uint32_t minute_count, int minute_of_day,
+bool Behaviour::find_a_time(size_t person, meeting& plan, uint32_t minute_count, int minute_of_day,
 	CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places) const
 {
+	const resident& who = m_people[person];
 	building_type type = places.at((size_t)plan.where).type;
 	std::vector<uint32_t> times;
 	std::vector<double> how_good;
@@ -133,7 +140,7 @@ bool Behaviour::find_a_time(const resident& who, meeting& plan, uint32_t minute_
 		uint32_t later = starts + OPEN_FOR_AT_LEAST;
 		if (!places.within_hours((size_t)plan.where, minute, that_day)) continue;
 		if (!places.within_hours((size_t)plan.where, (int)(later % MINUTES_IN_DAY), day_of(later, minute_count, day))) continue;
-		if (!free_then(who, starts, plan.lasts, minute_count, day)) continue;
+		if (!free_then(person, starts, plan.lasts, minute_count, day, places)) continue;
 		bool today = starts / MINUTES_IN_DAY == minute_count / MINUTES_IN_DAY;
 		times.push_back(starts);
 		how_good.push_back(how_it_suits(1, type, who.plan.age, minute, that_day, today ? weather : WHO_KNOWS_THE_WEATHER));
@@ -174,7 +181,7 @@ bool Behaviour::ask_friends_along(size_t person, int where, double hours, uint32
 	plan.where = where;
 	plan.lasts = (uint16_t)(hours * 60);
 	plan.regular = false;
-	if (!find_a_time(who, plan, minute_count, minute_of_day, day, weather, places)) return false;
+	if (!find_a_time(person, plan, minute_count, minute_of_day, day, weather, places)) return false;
 	plan.who.push_back((uint32_t)person);
 
 	uint32_t which = m_next_meet_up++;
@@ -206,7 +213,7 @@ void Behaviour::answer_friends(size_t person, uint32_t minute_count, CONSTANTS::
 		const Places::building& place = places.at((size_t)plan.where);
 		uint32_t starts = start_of(plan);
 		if (minute_count + minutes_to(place, agent) > starts + TOO_LATE) continue; //they would never get there
-		if (!free_then(who, starts, plan.lasts, minute_count, day)) continue;
+		if (!free_then(person, starts, plan.lasts, minute_count, day, places)) continue;
 
 		double from_home = 0;
 		if (who.plan.house != NOWHERE)
@@ -241,8 +248,10 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 		meeting& plan = found->second;
 		const Places::building& place = places.at((size_t)plan.where);
 		uint32_t starts = start_of(plan), getting_there = minutes_to(place, agent);
+		//An order that rules it out rules it out at once, however far off it is, so that nobody stays in for it.
+		bool forbidden = place.ordered_shut || !may_meet(person);
 		//too early yet, or the doors are not open, in which case they give it a few minutes
-		if (minute_count + getting_there < starts || !places.serving((size_t)plan.where, minute_of_day, day))
+		if (!forbidden && (minute_count + getting_there < starts || !places.serving((size_t)plan.where, minute_of_day, day)))
 		{
 			i++;
 			continue;
@@ -251,7 +260,7 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 		//They decide this once, now, rather than wondering every minute until they talk themselves out of it.
 		who.meeting_up.erase(who.meeting_up.begin() + (long)i);
 		bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
-		bool stays_away = !willing_to_meet(person, feels_ill)
+		bool stays_away = forbidden || !willing_to_meet(person, feels_ill)
 			|| (open_to_the_sky(place.type) && weather < BAD_WEATHER && rng::Chance(RAINED_OFF))
 			|| rng::Chance(LETS_FRIENDS_DOWN * (1.0 - who.traits.conscientiousness));
 		if (!stays_away)

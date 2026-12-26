@@ -52,7 +52,7 @@ public:
 	void set_governance(const Governance* governance) { m_governance = governance; }
 
 	// Whether this person is free to meet people from other households on purpose: calling on a friend, going to a
-	// club, or anything else arranged between them. Always, with no government; otherwise as they are told, if they
+	// club, sharing a car, or anything else arranged between them. Always, with no government; otherwise as they are told, if they
 	// are the sort to do as they are told.
 	bool may_meet(size_t person) const;
 
@@ -151,11 +151,11 @@ private:
 	//Friends asking friends along. All in Meetups.cpp.
 	bool ask_friends_along(size_t person, int where, double hours, uint32_t minute_count, int minute_of_day,
 		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places, bool feels_ill);
-	bool find_a_time(const resident& who, meeting& plan, uint32_t minute_count, int minute_of_day,
+	bool find_a_time(size_t person, meeting& plan, uint32_t minute_count, int minute_of_day,
 		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places) const;
 	bool willing_to_meet(size_t person, bool feels_ill) const;
-	bool free_then(const resident& who, uint32_t starts, uint32_t lasts, uint32_t minute_count,
-		CONSTANTS::DAY_OF_THE_WEEK day) const;
+	bool free_then(size_t person, uint32_t starts, uint32_t lasts, uint32_t minute_count,
+		CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const;
 	void answer_friends(size_t person, uint32_t minute_count, CONSTANTS::DAY_OF_THE_WEEK day, double weather,
 		const Places& places, const Agent& agent);
 	bool off_to_meet(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,

@@ -16,8 +16,6 @@ namespace
 	//England, and the first vaccines were not licensed for children under twelve.
 	const uint32_t MASK_AGE = 11;
 	const uint32_t VACCINE_AGE = 12;
-
-	const uint32_t A_CAR_HOLDS = 9; // anything on wheels with more room than this is public transport
 }
 
 measure shut_by(building_type type)
@@ -40,7 +38,8 @@ measure shut_by(building_type type)
 bool masks_worn_in(const Places::building& place)
 {
 	//these two have no type of their own, and say they are houses
-	if (place.vehicle) return place.capacity > A_CAR_HOLDS;
+	if (place.car) return false; //it was advice, not law, and people who share one mostly live together
+	if (place.vehicle) return true;
 	if (place.station) return true;
 	switch (place.type)
 	{

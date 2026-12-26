@@ -56,8 +56,11 @@ so people who are keeping apart neither give lifts nor take them, except to hosp
 the street, so someone driving alone can neither catch the disease nor pass it on until they arrive. Cars therefore do
 two opposite things: they take people off buses and pavements, and they shut a few of them up together.
 
-Whoever is waiting for a lift stays where they are, unless the place has shut or they work there and have finished, in
-which case they wait outside. A driver who dies or falls badly ill stops where they are and everyone gets out. A car left
+Two households share a car only if nobody in it is keeping to a ban on mixing, whether they are at the wheel, already
+aboard or asking. The ban holds for friends even on the way to hospital; a person's own household still takes them.
+
+Whoever is waiting for a lift stays where they are, unless the place has shut, by the clock or by order, or they work
+there and have finished, in which case they wait outside. A driver who dies or falls badly ill stops where they are and everyone gets out. A car left
 somewhere by a driver who is no longer with it is put back outside its house at four in the morning, which stands for
 somebody fetching it.
 
@@ -125,6 +128,10 @@ enough to walk there, may still think better of it, and go home when they have h
 more an invitation is worth than an idle fancy (six times), and how often people let each other down (up to one time in
 five) are guesses, listed at the top of `Meetups.cpp`.
 
+Under a government, whoever keeps to a ban on mixing neither asks, accepts nor goes. What was arranged before the ban, or
+at a place since ordered shut, is off at once, so nobody stays in for it. Those who ignore the ban still meet each other.
+People sent home from work or school, and members of a club whose place is shut, count that time as free.
+
 What it does to the example market town of 600 people, with `meet_ups` at 1, against the same town without:
 
 | | without | with |
@@ -187,7 +194,8 @@ otherwise a level would turn on one person's test.
 A place that is shut is shut to everyone, and its pupils and staff stay at home. The rest is up to people. The share who
 do as they are told (80%) are the most careful and conscientious ones, not a random draw, and the same order decides who
 accepts a vaccine (85%). A visit takes two: nobody calls on a friend who is keeping to a ban on mixing, whatever they
-think of it themselves. People sent home from work have the day to themselves, and until they are told to stay at home
+think of it themselves. The same goes for meeting up with friends and for lifts between households. Nobody wears a mask in
+a car, where it was advice and not law. People sent home from work have the day to themselves, and until they are told to stay at home
 they go out in it.
 
 **A mask** stops half of what its wearer gives off and three tenths of what they would breathe in. People under eleven
@@ -257,10 +265,10 @@ minute of every run and none would move the answer as much as the uncertainty al
 
 ## Planned (TBC)
 
-None of this is built yet, and details may change.
+None of this is built yet, except where it says so, and details may change.
 
-**Outdoor spread fix (TBC).** With the default sizes a passer-by is looked for in nine squares but the chance is worked
-out for one, which looks to overstate outdoor spread by up to about nine times. To be proved by a test first.
+**Outdoor spread fix (done in stage 8).** A passer-by was looked for in nine squares but the chance was worked out for
+one, which overstated outdoor spread nine times. See "Outdoors" above.
 
 **Leaving in time (TBC).** People allow for the whole journey, waits included, decline what they cannot reach, and head
 steadily for where they are going. Public transport should then be quicker than walking.
