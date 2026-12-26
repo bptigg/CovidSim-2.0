@@ -54,6 +54,17 @@ namespace
 	}
 }
 
+uint32_t usual_room(transport_type type)
+{
+	switch (type)
+	{
+	case transport_type::LIGHT_RAIL: return DEFAULT_CAPACITY::LIGHT_RAIL;
+	case transport_type::RAPID_TRANSIT: return DEFAULT_CAPACITY::RAPID_TRANSIT;
+	case transport_type::TRAIN: return DEFAULT_CAPACITY::TRAINS;
+	default: return DEFAULT_CAPACITY::BUS;
+	}
+}
+
 Places::Places(const scenario& town)
 {
 	for (const scenario_building& from : town.buildings)
@@ -68,7 +79,8 @@ Places::Places(const scenario& town)
 		to.staff_needed = from.staff;
 		to.garden = from.garden;
 		to.air = air_in(from.type);
-		to.shared_air = shared_air_of(to.air, to.capacity);
+		to.built_for = to.capacity;
+		to.shared_air = shared_air_of(to.air, to.built_for);
 		m_buildings.push_back(to);
 	}
 	for (const scenario_station& from : town.stations)
@@ -80,7 +92,10 @@ Places::Places(const scenario& town)
 		to.capacity = from.capacity;
 		to.staff_needed = from.staff;
 		to.air = { 5.0, 8.0, 0.3, 1.33, 1.67, 0.33, 0.8 }; // a concourse: airy, and people wait rather than linger
-		to.shared_air = shared_air_of(to.air, to.capacity);
+		//A station is as big as what stops there needs, whatever number the scenario lets in.
+		for (transport_type type : from.types) to.built_for += usual_room(type);
+		if (from.types.empty()) to.built_for = usual_room(transport_type::BUS);
+		to.shared_air = shared_air_of(to.air, to.built_for);
 		m_buildings.push_back(to);
 	}
 
@@ -99,24 +114,26 @@ Places::Places(const scenario& town)
 	}
 }
 
-size_t Places::add_vehicle(uint32_t capacity)
+size_t Places::add_vehicle(transport_type type, uint32_t capacity)
 {
 	building on_the_move;
 	on_the_move.vehicle = true;
 	on_the_move.capacity = capacity;
 	on_the_move.air = air_in_a_vehicle();
-	on_the_move.shared_air = shared_air_of(on_the_move.air, capacity);
+	on_the_move.built_for = usual_room(type);
+	on_the_move.shared_air = shared_air_of(on_the_move.air, on_the_move.built_for);
 	m_buildings.push_back(on_the_move);
 	return m_buildings.size() - 1;
 }
 
 size_t Places::add_car(uint32_t seats)
 {
-	size_t which = add_vehicle(seats);
+	size_t which = add_vehicle(transport_type::BUS, seats);
 	building& car = m_buildings[which];
 	car.car = true;
 	car.air = air_in_a_car();
-	car.shared_air = shared_air_of(car.air, seats);
+	car.built_for = seats;
+	car.shared_air = shared_air_of(car.air, car.built_for);
 	return which;
 }
 

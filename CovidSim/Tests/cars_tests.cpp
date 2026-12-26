@@ -175,7 +175,7 @@ namespace
 	}
 
 	size_t in_a_car(Places& places, size_t) { return places.add_car(5); }
-	size_t on_a_bus(Places& places, size_t) { return places.add_vehicle(100); }
+	size_t on_a_bus(Places& places, size_t) { return places.add_vehicle(transport_type::BUS, 100); }
 	size_t at_home(Places&, size_t pair) { return pair; }
 }
 

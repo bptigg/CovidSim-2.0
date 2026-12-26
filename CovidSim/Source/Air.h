@@ -14,7 +14,7 @@
 // been measured for this model, and they need checking against real data.
 struct air_space
 {
-	double volume_each;  // cubic metres of room for each person the place holds
+	double volume_each;  // cubic metres of room for each person the place was built for
 	double air_changes;  // how many times an hour the ventilation replaces the air
 	double close;        // how much of their time people here spend within talking distance of one another
 	double crowd_full;   // how many people are within talking distance when the place is full
@@ -34,7 +34,7 @@ air_space air_in_a_car();
 
 // How much of the air in a place is replaced each minute, for each person it holds, which is what thins the breath of
 // everyone in the room. Worked out once for each building when the town is loaded.
-double shared_air_of(const air_space& air, uint32_t capacity);
+double shared_air_of(const air_space& air, uint32_t built_for);
 
 // How many people are close enough to talk to, given how full the place is.
-double crowding_of(const air_space& air, size_t people, uint32_t capacity);
+double crowding_of(const air_space& air, size_t people, uint32_t built_for);

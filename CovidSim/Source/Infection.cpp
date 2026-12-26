@@ -285,7 +285,7 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		if (room < here) breath *= (double)room / (double)here; //their share of the building's infectious people
 		double shared = place.air.one_room_holds > 0
 			? shared_air_of(place.air, (uint32_t)place.air.one_room_holds) : place.shared_air;
-		double crowd = crowding_of(place.air, room, place.air.one_room_holds > 0 ? (uint32_t)room : place.capacity);
+		double crowd = crowding_of(place.air, room, place.air.one_room_holds > 0 ? (uint32_t)room : place.built_for);
 		double close_by = place.air.close * crowd / (double)room;
 		//The scaling stands for the contacts the model does not draw. A car is like a home in having none: everyone in
 		//it is in the model, and they are all in reach of one another.

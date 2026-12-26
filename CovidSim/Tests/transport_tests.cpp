@@ -281,3 +281,47 @@ TEST("transport: getting off a bus leaves the town's own lists straight")
 	}
 	CHECK_EQUAL(wrong, 0u);
 }
+
+namespace
+{
+	// Shuts 60 people in a bus stop made to hold so many, five of them ill, and counts who has caught it after an hour. Nobody
+	// moves and the draws are the same every time, so whatever difference there is comes from the stop itself.
+	unsigned int caught_waiting(uint32_t stop_holds)
+	{
+		scenario town = build({ "fill house 0 0 9 9", "station 5 15 bus staff=0 capacity=" + std::to_string(stop_holds) }, 60);
+		change_scenario(town, "ages", "0,0,100,0,0");
+		simulation_options options;
+		options.seed = 48;
+		options.town = town;
+		options.town.disease.infection_chance = 0.0004;
+		Simulation simulation(options);
+		size_t stop = town.buildings.size();
+		for (auto& agent : simulation.agents) CHECK(simulation.places.enter(stop, *agent, false));
+		simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 5 });
+		unsigned int before = simulation.infection->num_sucept();
+		rng::set_seed(48);
+		for (int minute = 0; minute < 60; minute++) simulation.infection->run_infection(Infection::infection_type::INDOORS);
+		std::cout << "    holds " << stop_holds << ": shared air " << simulation.places.at(stop).shared_air << ", caught by "
+			<< before - simulation.infection->num_sucept() << "\n";
+		return before - simulation.infection->num_sucept();
+	}
+}
+
+TEST("transport: letting more people into a station does not make it a bigger room")
+{
+	unsigned int usual = caught_waiting(100); // what a bus stop holds unless told otherwise
+	CHECK_EQUAL(caught_waiting(60), usual);
+	CHECK_EQUAL(caught_waiting(1000), usual);
+}
+
+TEST("transport: letting more people onto a vehicle does not make it a bigger one, but a train is bigger than a bus")
+{
+	Places places;
+	const Places::building bus = places.at(places.add_vehicle(T::BUS, 100));
+	const Places::building packed = places.at(places.add_vehicle(T::BUS, 300));
+	const Places::building train = places.at(places.add_vehicle(T::TRAIN, 100));
+	CHECK_EQUAL(packed.capacity, 300u);
+	CHECK_EQUAL(packed.shared_air, bus.shared_air);
+	CHECK_EQUAL(packed.built_for, bus.built_for);
+	CHECK(train.shared_air < bus.shared_air);
+}

@@ -31,6 +31,9 @@ const int USUAL_OPENING = 9 * 60;  // when a workplace has no hours of its own
 const int USUAL_CLOSING = 17 * 60;
 const int DAYS_OFF = 2;            // a week
 
+// How many people a vehicle of each kind is made for, and so how big it is.
+uint32_t usual_room(transport_type type);
+
 class Places
 {
 public:
@@ -42,6 +45,7 @@ public:
 		bool car = false;     //and if it is a vehicle, whether it is somebody's car
 		uint32_t x = 0, y = 0;
 		uint32_t capacity = 0;
+		uint32_t built_for = 0;         // how many the room was made for, which is what its size goes by, however many are let in
 		uint32_t opens = 0, closes = 0; // minutes after midnight; the same time twice means always open
 		uint32_t staff_needed = 0;
 		uint32_t shifts = 1;            // how many shifts it takes to cover the hours
@@ -82,7 +86,7 @@ public:
 	void shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const;
 
 	// Adds a vehicle, which belongs to no square until it is moved, and returns its place number.
-	size_t add_vehicle(uint32_t capacity);
+	size_t add_vehicle(transport_type type, uint32_t capacity);
 	size_t add_car(uint32_t seats);
 
 	// Moves a vehicle to a square.

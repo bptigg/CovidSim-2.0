@@ -233,6 +233,21 @@ there, and it is now above the 2 to 4 it should lie in. That is for the one refi
 
 It costs next to nothing: a day for 21,600 people with cars and meet-ups takes 20.2 seconds of computing, against 18.8.
 
+## Buses, trains and stations
+
+**How big they are.** The room in a station or vehicle goes by the kinds of transport it is for, and not by how many people
+the scenario lets in. Until 26 December 2026 a higher capacity made the room bigger and spread the people in it out. An hour
+for 60 people at a bus stop, five of them ill and an `infection_chance` of 0.0004, with the same random draws each time:
+
+| the stop holds | caught it before | after |
+| --- | --- | --- |
+| 60 | 3 | 2 |
+| 100, the usual | 2 | 2 |
+| 1000 | 0 | 2 |
+
+Stations at their usual capacity, such as all those in the market town, are what they were. A scenario cannot yet say how
+big a station is.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that

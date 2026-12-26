@@ -53,17 +53,17 @@ air_space air_in_a_vehicle() { return { 1.0, 15.0, 0.3, 1.33, 1.67, 0.33, 0.8, 0
 // or more with the windows down at speed, and which of them is usual is an assumption that needs checking.
 air_space air_in_a_car() { return { 0.6, 2.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0 }; }
 
-double shared_air_of(const air_space& air, uint32_t capacity)
+double shared_air_of(const air_space& air, uint32_t built_for)
 {
-	if (air.volume_each <= 0 || capacity == 0) return 0; // open to the sky: the breath goes up and away
-	double room = air.volume_each * capacity;
+	if (air.volume_each <= 0 || built_for == 0) return 0; // open to the sky: the breath goes up and away
+	double room = air.volume_each * built_for;
 	double cleared_an_hour = room * (air.air_changes + AIR_CLEARS_ITSELF);
 	return 60.0 / cleared_an_hour; // how much of one person's breath each person breathes in a minute
 }
 
-double crowding_of(const air_space& air, size_t people, uint32_t capacity)
+double crowding_of(const air_space& air, size_t people, uint32_t built_for)
 {
-	if (capacity == 0) return air.crowd_group;
-	double how_full = std::sqrt((double)people / (double)capacity);
+	if (built_for == 0) return air.crowd_group;
+	double how_full = std::sqrt((double)people / (double)built_for);
 	return std::min(air.crowd_most, std::max(air.crowd_group, air.crowd_full * how_full));
 }

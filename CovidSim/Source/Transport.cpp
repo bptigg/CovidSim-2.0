@@ -44,17 +44,6 @@ namespace
 		}
 	}
 
-	uint32_t vehicle_capacity(transport_type type)
-	{
-		switch (type)
-		{
-		case transport_type::LIGHT_RAIL: return DEFAULT_CAPACITY::LIGHT_RAIL;
-		case transport_type::RAPID_TRANSIT: return DEFAULT_CAPACITY::RAPID_TRANSIT;
-		case transport_type::TRAIN: return DEFAULT_CAPACITY::TRAINS;
-		default: return DEFAULT_CAPACITY::BUS;
-		}
-	}
-
 	const uint32_t NEVER = 1000000;          //as good as no route at all
 	const uint32_t DWELL = 1;                //minutes a vehicle waits at each stop
 	const double FURTHEST_WALK_TO_A_STOP = 25; //squares; further than this and people would rather walk the whole way
@@ -90,7 +79,7 @@ Transport::Transport(const scenario& town, Places& places)
 		along.type = from.type;
 		along.loop = from.loop;
 		along.headway = minutes_between_vehicles(from.type);
-		along.vehicle_capacity = vehicle_capacity(from.type);
+		along.vehicle_capacity = usual_room(from.type);
 		for (uint32_t stop : from.stops)
 		{
 			//the scenario numbers stations among themselves, and the simulation counts buildings first
@@ -130,7 +119,7 @@ Transport::Transport(const scenario& town, Places& places)
 				if (minute == (uint32_t)((uint64_t)round * sent_out / how_many))
 				{
 					vehicle one = first;
-					one.place = places.add_vehicle(along.vehicle_capacity);
+					one.place = places.add_vehicle(along.type, along.vehicle_capacity);
 					auto [x, y] = where_it_is(one, places);
 					places.move(one.place, x, y);
 					m_vehicles.push_back(one);
@@ -152,7 +141,7 @@ Transport::Transport(const scenario& town, Places& places)
 		{
 			vehicle one;
 			one.which_line = which;
-			one.place = places.add_vehicle(along.vehicle_capacity);
+			one.place = places.add_vehicle(along.type, along.vehicle_capacity);
 			//start them spaced out along the route, so they do not all arrive together
 			uint32_t start_at = (uint32_t)((uint64_t)round_trip * i / how_many);
 			uint32_t gone = 0;
