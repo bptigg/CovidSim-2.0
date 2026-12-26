@@ -333,7 +333,8 @@ TEST("cars: a town with none runs just as it did before there were any")
 	rng::set_seed(9);
 	unsigned int next = rng::Random_number(0, 1000000);
 	rng::set_seed(9);
-	Cars cars(town, places, population);
+	Routes routes(town);
+	Cars cars(town, places, population, routes);
 	CHECK_EQUAL(rng::Random_number(0, 1000000), next);
 	CHECK(cars.all().empty());
 	CHECK(!cars.can_drive(0));

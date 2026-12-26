@@ -20,6 +20,7 @@
 #include "Enviroment.h"
 #include "Places.h"
 #include "Population.h"
+#include "Routes.h"
 #include "Scenario.h"
 
 class Cars
@@ -50,7 +51,8 @@ public:
 
 	// Gives households their cars. Make it once every other place has been made, as each car is another one.
 	// Draws no random numbers when nobody owns one, so a town without cars runs just as it did before there were any.
-	Cars(const scenario& town, Places& places, const population_plan& population);
+	// The routes must outlast it.
+	Cars(const scenario& town, Places& places, const population_plan& population, const Routes& routes);
 
 	const std::vector<car>& all() const { return m_cars; }
 	bool can_drive(size_t person) const { return !m_people.empty() && m_people[person].drives; }
@@ -105,7 +107,7 @@ private:
 	struct request { size_t rider = 0; int to = NOWHERE; };
 
 	car_settings m_settings;
-	double m_squares_a_minute = 5;
+	const Routes* m_routes = nullptr;
 	std::vector<car> m_cars;
 	std::vector<traveller> m_people;
 	std::vector<std::vector<size_t>> m_lives_at; // house to the people who live there

@@ -13,13 +13,6 @@ namespace
 	const int NO_ERRANDS_BEFORE = 7 * 60;   //nobody is got out of bed to give a lift, except to hospital
 	const int NO_ERRANDS_AFTER = 23 * 60;
 	const int FETCHED_HOME_AT = 4 * 60;     //a car left somewhere is back outside its own house by the morning
-	const double WALKING_SQUARES_A_MINUTE = 1.0;
-
-	double distance_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
-	{
-		double across = (double)x1 - x2, up = (double)y1 - y2;
-		return std::sqrt(across * across + up * up);
-	}
 
 	bool alive(const Agent& agent) { return agent.get_infection_state() != Agent::infection_state::DEAD; }
 	bool on_the_way_to_hospital(const Agent& agent) { return agent.needs_care() && agent.ready_for_care(); }
@@ -32,11 +25,11 @@ namespace
 	}
 }
 
-Cars::Cars(const scenario& town, Places& places, const population_plan& population)
+Cars::Cars(const scenario& town, Places& places, const population_plan& population, const Routes& routes)
+	: m_routes(&routes)
 {
 	m_settings = town.cars;
 	if (m_settings.owned <= 0) return;
-	m_squares_a_minute = m_settings.speed * 1000.0 / 60.0 / std::max(1u, town.metres_per_square);
 
 	m_people.resize(population.people.size());
 	m_lives_at.resize(places.count());
@@ -81,7 +74,7 @@ Cars::Cars(const scenario& town, Places& places, const population_plan& populati
 
 uint32_t Cars::drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 {
-	return (uint32_t)std::ceil(distance_between(x1, y1, x2, y2) / m_squares_a_minute) + TO_PARK;
+	return m_routes->drive_minutes(x1, y1, x2, y2) + TO_PARK;
 }
 
 //The car this person could drive away from where they are now, or NOWHERE. If they have one out already it is that one,
@@ -108,7 +101,7 @@ int Cars::car_to_hand(size_t person, const Agent& agent, const Places& places) c
 
 bool Cars::would_ask_for_a_lift(uint32_t x, uint32_t y, const Places::building& there) const
 {
-	return !m_cars.empty() && distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE > m_settings.furthest_walk;
+	return !m_cars.empty() && m_routes->walk_at_a_glance(x, y, there.x, there.y) > m_settings.furthest_walk;
 }
 
 double Cars::minutes_with_the_car(size_t person, const Places::building& from, const Places::building& to) const
@@ -414,9 +407,8 @@ void Cars::drive_on(size_t which, Places& places, Enviroment& world, const std::
 	car::stop stop = one.route.front();
 	one.minutes_along++;
 	double how_far = std::min(1.0, (double)one.minutes_along / one.leg_minutes);
-	places.move(one.place,
-		(uint32_t)std::lround(one.from_x + ((double)stop.x - one.from_x) * how_far),
-		(uint32_t)std::lround(one.from_y + ((double)stop.y - one.from_y) * how_far));
+	auto [x, y] = m_routes->along_the_drive(one.from_x, one.from_y, stop.x, stop.y, how_far);
+	places.move(one.place, x, y);
 	if (one.minutes_along < one.leg_minutes) return;
 
 	bool last = one.route.size() == 1;
