@@ -265,6 +265,16 @@ average difference, with one standard error. Over 20 seeds of a week, 100 commut
 stations allowed to hold ten times as many people change nothing in any run. With the bus line 54.4 people have still not
 caught it, and without it 69.4: 15.1 fewer, give or take 6.8, with 24.6 infections aboard or at the stops.
 
+## Roads
+
+**Only the first part is in, as of 26 December 2026.** A scenario can hold roads, streets and footpaths: lines through the
+squares of the town, each open to any of people on foot, cars and buses, with a speed limit if wanted. They join only at
+squares that both go through. Every building and station has a door onto the nearest road that can be walked along,
+unless another is chosen. Text commands draw, list and check them.
+
+**Nobody follows them yet.** Journeys are still worked out as if the ground were open, so roads do not yet change who
+goes where, how long it takes or who catches what. A town with no roads is meant to stay exactly as it is once they do.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that
@@ -379,8 +389,28 @@ None of this is built yet, except where it says so, and details may change.
 **Outdoor spread fix (done in stage 8).** A passer-by was looked for in nine squares but the chance was worked out for
 one, which overstated outdoor spread nine times. See "Outdoors" above.
 
-**Leaving in time (TBC).** People allow for the whole journey, waits included, decline what they cannot reach, and head
-steadily for where they are going. Public transport should then be quicker than walking.
+**Leaving in time (done in stage 8, off unless a scenario asks).** See "Getting there on time" above.
+
+**The rest of the roads (TBC).** People route along them; rivers and railways are crossed only at bridges; roads can be
+laid automatically without touching the ones drawn by hand; any road can be closed and reopened during a run. Zoning and
+pedestrian streets are separate layers that can overlap.
+
+**More public transport (TBC).** Air that depends on the kind of vehicle and its windows, full vehicles that leave people
+behind, timetables and sick drivers, fares by zone (buses flat), running costs and parking for cars, a choice of how to
+travel, masks and seating.
+
+**Strains (TBC).** Strains mutate inside the town, changing most properties of the virus; the chance of a mutation is set
+by the scenario. Each has a short signature showing how close it is to another. Protection after catching it is full for
+21 days, then follows points the scenario gives, with straight lines between them.
+
+**Infection from outside (TBC, off by default).** The world outside follows a simple curve that can be adjusted, with any
+number of fixed strains competing. It arrives through airports, ports, stations and roads out, and the government sees
+it late and under-counted.
+
+**Dashboard (TBC).** A map that can be zoomed, with every person searchable and clickable, and plots of any measure
+against time or another. Government actions are listed and marked on the time plots. It uses a new renderer kept in a
+repository of its own. The scenario editor moves to it much later; until then whatever it would change keeps a way to be
+changed from code.
 
 **Flexible schedules (TBC).** People block out their own day around sleep, work, school and promises, and move hobbies
 and rest about. Something coming up makes things just before it less tempting. Pubs cloud judgement the longer they stay.
