@@ -179,8 +179,9 @@ about 0.05 a week. Friends are drawn from the whole town, so in a big one they l
 ## Getting there on time
 
 Every way of getting about asks one place for the way and how long it takes (`Routes.h`): walking, cars and lifts, buses
-and trains, and people choosing where to go. There are no roads, so people walk up and across the squares, vehicles go
-in a straight line, and people judge whether somewhere is near by the straight line too.
+and trains, and people choosing where to go. In a town with
+no roads, people walk up and across the squares, vehicles go in a straight line, and people judge whether somewhere is
+near by the straight line too. In a town with roads all of them go by, and judge by, the way along the roads (see Roads).
 
 Everybody who works out when to set off uses one estimate of the journey (`Travel.cpp`): at the wheel if they have a car to
 hand and it is far enough, by bus or train if that is quicker, and otherwise on foot. It counts the longest wait for each
@@ -267,14 +268,26 @@ caught it, and without it 69.4: 15.1 fewer, give or take 6.8, with 24.6 infectio
 
 ## Roads
 
-**Still being built, as of 26 December 2026.** A scenario can hold roads, streets and footpaths: lines through the
-squares of the town, each open to any of people on foot, cars and buses, with a speed limit if wanted. They join only at
-squares that both go through. Every building and station has a door onto the nearest road that can be walked along,
-unless another is chosen. Text commands draw, list and check them.
+A scenario can hold roads, streets and footpaths: lines through the squares of the town, going straight across or up, each
+open to any of people on foot, cars and buses, with a speed limit if wanted. A limit only slows down what would go faster;
+cars do `cars.speed` at most, which already allows for corners and lights. Roads join only at squares that both go
+through. Every building and station has a door onto the nearest road that can be walked along, unless another is chosen.
+Text commands draw, change, list and check them, through functions that a visual editor can call (`Shared/Editor.h`).
 
-**People follow them.** Where a town has roads, people on foot, cars and buses keep to the ones they may use, and places
-that are cut off are reported. The effect on speed and on what the disease does has not yet been measured. A town with
-no roads is meant to stay exactly as it was.
+Where a town has roads, everyone takes the quickest way along those they may use: shortest on foot, fastest in a car or
+bus. Trains, light rail and rapid transit have tracks of their own and go straight. Places that no road joins to the rest
+are reported (`cut-off`, and at the start of a run), and people reach them over open ground. Nobody yet avoids traffic or
+a busy road, and roads cannot be closed during a run. A town with no roads runs exactly as it did before there were any:
+69 runs of 23 scenarios came out the same to the last digit.
+
+Measured on 26 December 2026, with a street every four squares each way:
+
+- **Speed.** A town of 10,000 people took 17% longer to run than without roads, over five pairs of runs of four or five
+  days (11% to 30%). The aim was under 10%.
+- **Punctuality.** In the market town, 2.6% of journeys were late against 2.2% without roads.
+- **Disease.** Over 12 pairs of 30-day runs of the market town, each begun by one case, 37 people had caught it on average
+  against 16, a difference of 20 give or take 16. That is too uncertain to say that roads change it. Nothing has been
+  fitted again.
 
 ## How long people stay
 
