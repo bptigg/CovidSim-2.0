@@ -159,7 +159,281 @@ meant to leave they may put it off, up to three times. The long tail this produc
 carry much of the risk of going out at all, and shortening opening hours cuts that tail in a way that a fixed visit
 length cannot show.
 
+## Government
+
+A town has no government unless its scenario gives it one (`set government rules`), and without one nothing below
+happens and not one random number is drawn. With one, every figure is an assumption that has been fitted to nothing;
+they are listed with their reasons in `Shared/GovernmentSettings.h`, and each is a setting that starts `government.`
+
+**Who decides** is kept apart from **what follows**. A `Government` is told once a day how things stand and answers with
+what is ordered; `Governance` carries it out, whoever ordered it. What it is told is only what a real one would know:
+the cases reported in the last two weeks, which are 40% of those there were, three days late, along with the beds in
+use, the deaths, the equipment in store and the share of people vaccinated. A trained network can take the place of the
+rules by answering the same question, and `Tools/governments` runs any number of them on the same town and seeds. What
+the government itself draws at random, whose case is found and who is a key worker, comes from a generator of its own,
+so one that orders nothing leaves a run exactly as it would have been.
+
+**The rules** have three levels. Each comes in the day the reported cases of the last week reach a share of the town
+(0.1%, 0.3% and 0.6%) or the hospital fills so far (10%, 25% and 50% of beds), and is eased one level at a time once the
+figures have been below what it needs for a fortnight. A small town also needs at least three, six and nine cases, as
+otherwise a level would turn on one person's test.
+
+| Level | What comes in with it |
+| --- | --- |
+| 1 | Masks in shops, on transport and in other indoor places where people are not eating or at a desk; equipment for hospital staff |
+| 2 | Pubs, clubs, cafes, restaurants, cinemas, theatres and arenas shut; no visits to other households and no clubs |
+| 3 | Shops and places of worship shut, but not supermarkets; schools shut; offices for key workers only (30%); everyone else to stay at home but for one trip a day, for food or to walk in the open |
+
+A place that is shut is shut to everyone, and its pupils and staff stay at home. The rest is up to people. The share who
+do as they are told (80%) are the most careful and conscientious ones, not a random draw, and the same order decides who
+accepts a vaccine (85%). A visit takes two: nobody calls on a friend who is keeping to a ban on mixing, whatever they
+think of it themselves. People sent home from work have the day to themselves, and until they are told to stay at home
+they go out in it.
+
+**A mask** stops half of what its wearer gives off and three tenths of what they would breathe in. People under eleven
+do without.
+
+**Hospital equipment** stops four fifths of both. It is not something hospitals simply have: it is worn only while the
+government says so, by staff on the ward, one set for each shift. There are five sets in store for each of the staff,
+about a week's worth, and seven days after it is first declared half a set a day for each of them starts to arrive, which
+is less than the 0.7 or so they get through. When the store is empty the staff who come on shift go without. Before it is
+declared, and in a town with no government, the hospital is as dangerous as it ever was. Staff who fall badly ill on
+shift are admitted like anyone else, and are back on the staff when they are over it.
+
+**A vaccine** exists from day 300, longer than most runs, so a scenario that wants one sets `government.vaccine_ready`.
+There are doses for 0.5% of people a day, hospital staff first and then from the oldest down to twelve. Two weeks after
+their dose a person is 60% less likely to catch the disease each time they meet it, and if they do is 80% less likely to
+need a bed or die.
+
+Left out: people tiring of the rules, a vaccine wearing off or needing a second dose, tracing contacts, ordering the ill
+to isolate (the careful do so already), schools staying open for key workers' children, help for those who lose their
+work, and any difference in how seriously people take the disease as it spreads.
+
+**What it does.** `governments market-town.cvsn 12 30 30`: the market town of 600 people, 30 days, 30 people ill at the
+start, the average of twelve runs of each on the same twelve seeds. Each measure on its own is in force from the first
+day to the last. Measured on 26 December 2026, before cars and friends asking friends along were merged; run it again
+after that.
+
+| Government | Ever ill | Change from none, with its standard error | Most in hospital at once |
+| --- | --- | --- | --- |
+| None | 271 | | 6.0 |
+| **The rules** | 68 | -203 ± 18 | 3.7 |
+| Schools shut | 102 | -169 ± 17 | 2.8 |
+| Masks | 192 | -80 ± 16 | 4.3 |
+| Hospital equipment | 229 | -42 ± 16 | 5.0 |
+| Hospital equipment that never runs out | 227 | -45 ± 16 | 5.2 |
+| Offices for key workers only | 252 | -20 ± 13 | 5.7 |
+| Stay at home | 258 | -13 ± 20 | 5.7 |
+| No mixing | 262 | -9 ± 16 | 5.8 |
+| Hospitality shut | 263 | -8 ± 17 | 6.1 |
+| Shops shut | 264 | -8 ± 11 | 5.3 |
+| All of the above | 48 | -223 ± 21 | 2.0 |
+| Vaccine from day 0, at 0.5% of people a day | 260 | -12 ± 5 | 5.7 |
+| Everyone willing vaccinated beforehand | 126 | -146 ± 21 | 2.0 |
+
+How to read it:
+
+- Runs on one seed are the same epidemic only until a government first changes what somebody does; after that they part
+  company like any two runs. A change of less than about two standard errors is no evidence of anything. That covers
+  offices, staying at home, mixing, hospitality and shops, each on its own, and they are in no order among themselves.
+- The rules spent 27 of the 30 days at some level and 22 at level 3. With 30 people ill among 600 at the start they are
+  soon at the top, so this shows what a lockdown does and not how well the lower levels do.
+- Shutting schools does most of the work because about half of all infections in this town happen in them, and shutting
+  venues does little because they have only about one in twenty-five. That is as much a fault of the model as a
+  finding: schools and hospitals come out above the believable range given above and venues well below it, so the order
+  of these measures should not be read as advice about a real town.
+- Equipment cut infections in the hospital from 43 to 13, and to 3 when it never ran out. The total was no different
+  between those two, as far as twelve runs can tell.
+- Deaths were one or two a run, too few to compare.
+
+The levels are set by shares of the town and of its beds. In a town of a few thousand or more the least number of cases
+stops mattering, but one made bigger by raising `people` alone still has one hospital, and a few patients will trip
+`beds_for_level`.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
 minute of every run and none would move the answer as much as the uncertainty already in the figures above.
+
+## Planned (TBC)
+
+None of this is built yet, and details may change.
+
+**Outdoor spread fix (TBC).** With the default sizes a passer-by is looked for in nine squares but the chance is worked
+out for one, which looks to overstate outdoor spread by up to about nine times. To be proved by a test first.
+
+**Leaving in time (TBC).** People allow for the whole journey, waits included, decline what they cannot reach, and head
+steadily for where they are going. Public transport should then be quicker than walking.
+
+**Flexible schedules (TBC).** People block out their own day around sleep, work, school and promises, and move hobbies
+and rest about. Something coming up makes things just before it less tempting. Pubs cloud judgement the longer they stay.
+
+**Judgement and body stress (TBC).** Drink and illness affect judgement, in lateness and in life choices generally.
+Stress, from bad sources and from good ones such as exercise, affects the chance of infection and recovery. How severe
+symptoms are comes later.
+
+**Drink, stress and fitness in more detail (TBC).** Alcohol adds to body stress as well as clouding judgement, and
+illness clouds it too. Fitness builds over weeks and helps with infection and recovery. Symptom severity is described below.
+
+**Symptom severity (TBC).** Each case is given a severity from 0 to 1, drawn once when the person falls ill, with body
+stress shifting the odds. Five levels are read from it: none, mild, moderate, serious and severe. Severe means needing a
+bed, and hospital and death totals by age stay as they are now. It is built after body stress and before the refit.
+
+**A much larger town (TBC),** with the disease figures fitted again once everything above is in.
+
+**Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
+social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the
+model. A trained network would have access to the same hooks. Which flags to offer is settled once the model is built.
+
+**Approval (TBC).** Each person has an approval score made of five parts, in place of the fixed 80% who do as they are
+told. It decides how closely they follow the rules and whether they accept a vaccine. The town average is what the rules
+read as `public_anger`. Money and patience could also feed body stress.
+
+| Part | Goes down when | Goes up when |
+|---|---|---|
+| Trust | U-turns, leaks, short notice | rules are consistent and clear |
+| Worry | cases fall | cases rise, or someone they know is ill |
+| Patience | restrictions drag on | restrictions ease |
+| Money | work is lost with no furlough | wages are covered |
+| Fairness | rules hit their group hardest | rules apply evenly |
+
+Furlough could be a setting of its own, 0 to 100% of wages covered: more costs the budget more but keeps more at home.
+
+Approval does not move in straight steps. The lower it already is, the more a setback takes off and the less good news
+puts back. As a starting point, a loss is multiplied by 1.5 minus approval and a gain by 0.5 plus approval, so at 20%
+approval a 10 point setback costs 13 and 10 points of good news give 7. At 80% it is the other way round. A slow drift
+back towards each person's usual level stops everyone ending up at one extreme.
+
+**Pushback and riots (TBC).** Low approval that lasts climbs a ladder, district by district: grumbling, quiet
+rule-breaking, protests, then riots, usually set off by a spark such as a new rule or a U-turn. Protests are crowds that
+can spread the disease. Riots shut damaged places, hurt people, take hospital beds and lower trust further. The rules can
+read the level of unrest.
+
+**Difficulty (TBC).** Presets that set the virus and the public separately, so an easy virus can meet an angry town.
+
+| Level | Virus | Public |
+|---|---|---|
+| Easy | slow, mild | trusting |
+| Normal | today's figures | mixed |
+| Hard | faster, deadlier | sceptical |
+| Nightmare | new variants appear | short fuse |
+
+**Demographics (TBC).** The population varies in social, political, ethnic, religious and economic background, and this
+plays into both the public response and infection. It should act through things the model can follow: household size and
+generations, crowding, work and whether it can be done from home, money, health, places of worship and gatherings, access
+to care and vaccines, and trust in government. Any remaining difference between groups is a setting with a cited source,
+off by default. No group is given a tendency to riot or to break rules just for being that group.
+
+Demographics mostly act through behaviour and living conditions, and only indirectly on the chance of infection.
+
+**What the rules language could do (TBC).**
+
+| Kind | Examples |
+|---|---|
+| Logic | and, or, not, either, unless, at least 2 of, any or all districts |
+| Time | for 7 days, within the last 14, since, until, one thing then another, delays, at most twice, not again for 30 days |
+| Trends | rising or doubling, averages, forecasts, clamped sliders, weighted scores |
+| Government | named states, announcing ahead, a budget, chance of a U-turn, trials in one district |
+
+The budget is what closures cost: each uses some up every day, and when it runs low the government has to reopen unless
+there is a crisis. It could refill slowly. Flags are true or false, or sliders such as capacity (0 to 100%) and distance
+in metres. There are no free-form loops.
+
+### Example rules (TBC: the language does not exist yet and every name is made up)
+
+Later rules beat earlier ones. No free-form loops. Chance uses the run's seed, so a run can be replayed.
+
+```
+# ---------- starting point ----------
+defaults:
+    state            = calm
+    distance         = 0m
+    masks            = off
+    pubs_open        = true
+    pub_capacity     = 100%
+    school_capacity  = 100%
+    shop_capacity    = 100%
+    transport_cap    = 100%
+    household_visits = unlimited
+
+budget = 1000                      # spent by closures
+costs per day:
+    school_capacity < 100%   : 6
+    pubs_open == false       : 4
+    stay_home == true        : 15
+
+# ---------- what the government watches ----------
+define rising:   cases rising 20% a week
+define surge:    at least 2 of (cases_per_1000 > 3, rising, positive_tests > 8%)
+define crisis:   forecast(beds_used, 14 days) > 85% or deaths within last 7 days > 5
+define quiet:    average(cases_per_1000, 7 days) < 1 and not rising
+
+# ---------- moving between states (acts late, on purpose) ----------
+when state == calm and surge for 3 days:
+    after 2 days: state = alert
+
+when state != lockdown and crisis:
+    announce lockdown 3 days ahead         # people may panic buy
+    after 3 days: state = lockdown
+
+when state == lockdown and quiet for 14 days and beds_used < 30%:
+    state = alert
+    not again for 21 days
+
+when state == alert and quiet for 21 days:
+    state = calm
+
+# ---------- what each state means ----------
+when state == alert:
+    distance         = clamp(cases_per_1000 * 0.3m, 1m, 2m)
+    masks            = shops, transport
+    pub_capacity     = 60%
+    shop_capacity    = 70%
+    household_visits = 6
+
+when state == lockdown:
+    stay_home        = true
+    pubs_open        = false
+    school_capacity  = 20%                 # key workers' children
+    shop_capacity    = 40%
+    transport_cap    = 50%
+    distance         = 2m
+    masks            = everywhere_indoors
+    household_visits = 0
+
+# ---------- exceptions ----------
+when state == alert and month in June..August:
+    pubs_open = outdoors_only
+
+when state == lockdown and days_in_state > 30:
+    household_visits = 1                   # support bubble
+
+for people aged 70+:
+    when state != calm:
+        shopping_hours   = 08:00..09:00
+        household_visits = 2 unless state == lockdown
+
+for districts where cases_per_1000 > 8 and state != lockdown:
+    pubs_open       = false
+    travel_out      = essential_only
+
+for schools where cases_in_school >= 3 within last 7 days:
+    close_year_group for 10 days
+
+# ---------- politics, money and patience ----------
+when budget < 200 and state == lockdown and not crisis:
+    school_capacity = 100%
+    shop_capacity   = 70%
+    stay_home       = false
+
+when public_anger > 70% for 5 days:
+    chance 30%: state = alert              # U-turn, at most 1 time
+                                           # otherwise: hold firm
+
+when days_in_state(lockdown) > 60:
+    compliance drops 1% per day
+
+when vaccine_ready and doses_available > 0:
+    vaccinate in order (health_staff, 80+, 70+, 50+, everyone_12+)
+    when vaccinated > 60% and not surge: state = calm
+```

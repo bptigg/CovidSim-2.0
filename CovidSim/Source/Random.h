@@ -4,7 +4,8 @@
 #include <vector>
 #include <random>
 
-//Every draw in the model comes from one generator, so a run can be repeated by giving it the same seed.
+//Every draw in the model comes from one generator, so a run can be repeated by giving it the same seed. The one
+//exception is what a government draws for itself, which has a stream of its own, seeded from the same number.
 namespace rng
 {
 	void set_seed(unsigned int seed);
@@ -23,6 +24,15 @@ namespace rng
 	//A draw whose logarithm is normal: half the draws fall below the middle value, a few run far above it. This is
 	//the shape of how long people stay somewhere, and of a good many other everyday durations.
 	double Around(double middle, double spread);
+
+	//Luck of its own, for something whose draws must not change anybody else's. It repeats with the same seed too.
+	class stream
+	{
+		std::mt19937 m_generator;
+	public:
+		explicit stream(unsigned int seed) : m_generator(seed) {}
+		bool Chance(double probability) { return std::bernoulli_distribution(probability)(m_generator); }
+	};
 
 	//Puts the items in a random order.
 	template<typename T> void shuffle(std::vector<T>& items)

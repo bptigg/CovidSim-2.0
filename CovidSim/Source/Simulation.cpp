@@ -80,6 +80,13 @@ Simulation::Simulation(const simulation_options& options)
 		agents[i]->set_spreads_as(age < 10 ? 0.5 : age < 20 ? 0.85 : 1.0);
 	}
 
+	std::unique_ptr<Government> government = options.government ? options.government(options.town.government) : make_government(options.town.government);
+	if (government != nullptr)
+	{
+		governance = std::make_unique<Governance>(options.town, places, population, behaviour, std::move(government), options.seed);
+		behaviour.set_governance(governance.get());
+	}
+
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
 
@@ -127,8 +134,16 @@ void Simulation::step()
 			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;
 		}
+		//A nurse too ill to be at work is a patient like any other, and one again on the staff once they are over it
+		bool working_here = behaviour.working_now(i, wanted, minute, today) && !(agent.needs_care() && agent.ready_for_care());
 		if (agent.get_inside() == wanted)
 		{
+			const Places::building& here = places.at((size_t)wanted);
+			if (here.type == building_type::HOSPITAL && !here.station && !here.vehicle && agent.working_here() != working_here)
+			{
+				places.leave(agent);
+				places.enter((size_t)wanted, agent, working_here); //there is room: they were in it
+			}
 			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;
 		}
@@ -137,7 +152,6 @@ void Simulation::step()
 		if (agent.get_location() == door)
 		{
 			//at the door: go in, or wait outside if it is full
-			bool working_here = behaviour.working_now(i, wanted, minute, today);
 			//A station is a platform: people wait there whether or not anyone is on duty. Its staff are modelled as
 			//people with a job to go to, not as a condition for the buses running.
 			bool welcome = working_here || wanted == m_located[i].house || places.at((size_t)wanted).station
@@ -159,6 +173,7 @@ void Simulation::step()
 		behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 	}
 
+	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	world->update_world_clock();
 	m_minute_count++;

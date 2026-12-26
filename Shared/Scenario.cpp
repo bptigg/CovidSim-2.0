@@ -1,5 +1,6 @@
 #include "Scenario.h"
 
+#include <algorithm>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -389,6 +390,68 @@ namespace
 		town.meet_ups = in.real();
 	}
 
+	// What the government is and how it behaves. A town that says nothing about its government has no such section, so
+	// that its file is the same as it was before there were any.
+	void write_government(writer& out, const scenario& town)
+	{
+		const government_settings& government = town.government;
+		if (government == government_settings()) return;
+		out.number((uint8_t)government.model);
+		out.number((uint8_t)government_settings::LEVELS);
+		for (double cases : government.cases_for_level) out.real(cases);
+		for (double beds : government.beds_for_level) out.real(beds);
+		out.number(government.fewest_cases);
+		out.number(government.eases_after);
+		out.number((uint8_t)government_settings::MEASURES);
+		for (uint32_t level : government.measure_at) out.number((uint8_t)level);
+		out.real(government.compliance);
+		out.real(government.testing_finds);
+		out.number(government.reports_take);
+		out.real(government.key_workers);
+		out.real(government.mask_protects_others);
+		out.real(government.mask_protects_wearer);
+		out.real(government.ppe_protects);
+		out.real(government.ppe_stock);
+		out.real(government.ppe_a_day);
+		out.number(government.ppe_arrives_after);
+		out.number(government.vaccine_ready);
+		out.real(government.vaccine_a_day);
+		out.real(government.vaccine_uptake);
+		out.real(government.vaccine_against_catching);
+		out.real(government.vaccine_against_illness);
+		out.number(government.vaccine_takes);
+	}
+	void read_government(reader& in, scenario& town)
+	{
+		government_settings& government = town.government;
+		government.model = in.type<government_model>();
+		if (in.number<uint8_t>() != government_settings::LEVELS) throw std::runtime_error("it uses lockdown levels this version does not know");
+		for (double& cases : government.cases_for_level) cases = in.real();
+		for (double& beds : government.beds_for_level) beds = in.real();
+		government.fewest_cases = in.number<uint32_t>();
+		government.eases_after = in.number<uint32_t>();
+		//measures are only ever added at the end, so a file from before the newest ones says nothing of them
+		size_t measures = in.number<uint8_t>();
+		if (measures > government_settings::MEASURES) throw std::runtime_error("it uses a measure this version does not know");
+		for (size_t i = 0; i < government_settings::MEASURES; i++) government.measure_at[i] = i < measures ? in.number<uint8_t>() : 0;
+		government.compliance = in.real();
+		government.testing_finds = in.real();
+		government.reports_take = in.number<uint32_t>();
+		government.key_workers = in.real();
+		government.mask_protects_others = in.real();
+		government.mask_protects_wearer = in.real();
+		government.ppe_protects = in.real();
+		government.ppe_stock = in.real();
+		government.ppe_a_day = in.real();
+		government.ppe_arrives_after = in.number<uint32_t>();
+		government.vaccine_ready = in.number<uint32_t>();
+		government.vaccine_a_day = in.real();
+		government.vaccine_uptake = in.real();
+		government.vaccine_against_catching = in.real();
+		government.vaccine_against_illness = in.real();
+		government.vaccine_takes = in.number<uint32_t>();
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -404,6 +467,7 @@ namespace
 		{ "GRDN", write_gardens, read_gardens },
 		{ "GRID", write_grid, read_grid },
 		{ "MEET", write_meet_ups, read_meet_ups },
+		{ "GOVT", write_government, read_government },
 	};
 
 	// The settings that can be read and changed by name.
@@ -435,26 +499,30 @@ namespace
 	bool assign(uint32_t& value, const std::string& text) { return parse(text, value); }
 	bool assign(double& value, const std::string& text) { return parse(text, value); }
 
-	std::string show_by_age(const by_age& chances)
+	// Several numbers of the same kind, written with commas between them: one for each age band, or each level.
+	template<size_t N> std::string show_list(const double (&values)[N])
 	{
 		std::string text;
-		for (double chance : chances.chance) text += (text.empty() ? "" : ",") + show(chance);
+		for (double value : values) text += (text.empty() ? "" : ",") + show(value);
 		return text;
 	}
 
-	bool read_by_age(const std::string& text, by_age& chances)
+	template<size_t N> bool read_list(const std::string& text, double (&values)[N])
 	{
-		by_age read;
-		for (size_t band = 0, from = 0; band < age_bands::COUNT; band++)
+		double read[N];
+		for (size_t i = 0, from = 0; i < N; i++)
 		{
 			size_t comma = text.find(',', from);
-			if ((comma == std::string::npos) != (band + 1 == age_bands::COUNT)) return false;
-			if (!parse(text.substr(from, comma - from), read.chance[band])) return false;
+			if ((comma == std::string::npos) != (i + 1 == N)) return false;
+			if (!parse(text.substr(from, comma - from), read[i])) return false;
 			from = comma + 1;
 		}
-		chances = read;
+		std::copy(std::begin(read), std::end(read), values);
 		return true;
 	}
+
+	std::string show_by_age(const by_age& chances) { return show_list(chances.chance); }
+	bool read_by_age(const std::string& text, by_age& chances) { return read_list(text, chances.chance); }
 
 	// find returns the setting's place in a scenario, for example [](auto& town) -> auto& { return town.people; }
 	template<typename Find> setting make(const std::string& name, Find find)
@@ -464,6 +532,9 @@ namespace
 			[find](scenario& town, const std::string& text) { return assign(find(town), text); } };
 	}
 #define SETTING(name, member) make(name, [](auto& town) -> auto& { return town.member; })
+#define LIST_SETTING(name, member) { name, \
+	[](const scenario& town) { return show_list(town.member); }, \
+	[](scenario& town, const std::string& text) { return read_list(text, town.member); } }
 
 	const std::vector<setting>& settings()
 	{
@@ -535,6 +606,43 @@ namespace
 					town.ages = bands;
 					return true;
 				} },
+			{ "government",
+				[](const scenario& town) { return std::string(town.government.model == government_model::RULES ? "rules" : "none"); },
+				[](scenario& town, const std::string& text)
+				{
+					if (text == "none") town.government.model = government_model::NONE;
+					else if (text == "rules") town.government.model = government_model::RULES;
+					else return false;
+					return true;
+				} },
+			LIST_SETTING("government.cases_for_level", government.cases_for_level),
+			LIST_SETTING("government.beds_for_level", government.beds_for_level),
+			SETTING("government.fewest_cases", government.fewest_cases),
+			SETTING("government.eases_after", government.eases_after),
+			SETTING("government.masks_at", government.measure_at[(size_t)measure::MASKS]),
+			SETTING("government.ppe_at", government.measure_at[(size_t)measure::HOSPITAL_PPE]),
+			SETTING("government.shut_hospitality_at", government.measure_at[(size_t)measure::SHUT_HOSPITALITY]),
+			SETTING("government.no_mixing_at", government.measure_at[(size_t)measure::NO_MIXING]),
+			SETTING("government.shut_shops_at", government.measure_at[(size_t)measure::SHUT_SHOPS]),
+			SETTING("government.shut_schools_at", government.measure_at[(size_t)measure::SHUT_SCHOOLS]),
+			SETTING("government.work_from_home_at", government.measure_at[(size_t)measure::WORK_FROM_HOME]),
+			SETTING("government.stay_at_home_at", government.measure_at[(size_t)measure::STAY_AT_HOME]),
+			SETTING("government.compliance", government.compliance),
+			SETTING("government.testing_finds", government.testing_finds),
+			SETTING("government.reports_take", government.reports_take),
+			SETTING("government.key_workers", government.key_workers),
+			SETTING("government.mask_protects_others", government.mask_protects_others),
+			SETTING("government.mask_protects_wearer", government.mask_protects_wearer),
+			SETTING("government.ppe_protects", government.ppe_protects),
+			SETTING("government.ppe_stock", government.ppe_stock),
+			SETTING("government.ppe_a_day", government.ppe_a_day),
+			SETTING("government.ppe_arrives_after", government.ppe_arrives_after),
+			SETTING("government.vaccine_ready", government.vaccine_ready),
+			SETTING("government.vaccine_a_day", government.vaccine_a_day),
+			SETTING("government.vaccine_uptake", government.vaccine_uptake),
+			SETTING("government.vaccine_against_catching", government.vaccine_against_catching),
+			SETTING("government.vaccine_against_illness", government.vaccine_against_illness),
+			SETTING("government.vaccine_takes", government.vaccine_takes),
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),
@@ -601,6 +709,9 @@ std::string check_scenario(const scenario& town)
 		total += share;
 	}
 	if (std::abs(total - 100) > 0.01) return "The age bands add up to " + show(total) + " per cent instead of 100.";
+
+	std::string government_problem = check_government(town.government);
+	if (!government_problem.empty()) return government_problem;
 
 	const disease_profile& disease = town.disease;
 	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 metres.";

@@ -21,6 +21,17 @@ void output::record()
 	if (m_recovered.is_open()) { m_recovered << m_infection->num_recovered() << '\n'; }
 	if (m_hospital.is_open()) { m_hospital << m_infection->num_in_hospital() << '\n'; }
 	if (m_dead.is_open()) { m_dead << m_infection->num_dead() << '\n'; }
+	if (m_level.is_open()) { m_level << m_governance->in_force().level << '\n'; }
+	if (m_equipment.is_open()) { m_equipment << (long long)m_governance->ppe_in_store() << '\n'; }
+	if (m_vaccinated.is_open()) { m_vaccinated << m_governance->doses_given() << '\n'; }
+}
+
+void output::add_governance(const Governance* governance)
+{
+	m_governance = governance;
+	open(m_level, DATA::ON, "level");
+	open(m_equipment, DATA::ON, "equipment");
+	open(m_vaccinated, DATA::ON, "vaccinated");
 }
 
 output::output(DATA s, DATA l, DATA i, DATA r, DATA hospital, DATA dead, std::shared_ptr<Infection> infection)

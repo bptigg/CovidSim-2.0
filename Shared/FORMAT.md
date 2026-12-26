@@ -36,8 +36,12 @@ it does not know, and uses the default values for any section that is missing.
 | `HLTH` | u8 number of age bands, then that many reals for the chance of needing a hospital bed, that many for the chance of dying, then real death multiplier without a bed, real how much less a patient in a bed spreads it, real how far through the illness someone is admitted |
 | `GRDN` | u32 number of buildings, then one bit for each, least significant bit first, saying whether that house has a garden |
 | `MEET` | real chance that the most sociable person asks friends along. Left out when it is 0, and a file without it is a town where nobody does |
+| `GOVT` | u8 kind of government, u8 number of lockdown levels, that many reals for the weekly cases that bring in each, that many reals for the share of hospital beds in use that does, u32 fewest cases that bring in level 1, u32 days before easing, u8 number of measures, then a u8 for each: the level it comes in at, or 0 for never; reals for compliance and share of cases found; u32 days before a case is reported; reals for key workers, how much a mask protects others, and its wearer, how much hospital equipment protects, sets of it in store and delivered each day for each of the staff; u32 days before deliveries start, u32 day a vaccine is ready; reals for doses a day, uptake, protection against catching it and against falling badly ill; u32 days before a dose works |
 
-Times are in minutes. The numbers for each building, size and transport type are listed in `Scenario.h`. Places that are
+`GOVT` is left out when every setting in it has its usual value, which means no government. The kinds of government and
+the order of the measures are listed in `GovernmentSettings.h`.
+
+Times are in minutes unless they say otherwise. The numbers for each building, size and transport type are listed in `Scenario.h`. Places that are
 open to the sky (parks, playgrounds, sports grounds and nature reserves) use the outdoor multiplier rather than the
 indoor one, and need nobody to work in them, so they stay open when everything else shuts.
 

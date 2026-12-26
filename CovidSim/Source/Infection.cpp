@@ -27,7 +27,7 @@ void Infection::start_them_off(std::vector<std::shared_ptr<Agent>> infected)
 		agent->set_infected_time(0);
 		agent->set_recovered_time(0);
 		agent->set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
-		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)]));
+		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)] * agent->falls_ill()));
 		agent->set_ready_for_care(false);
 		agent->set_had_care(false);
 	}
@@ -102,7 +102,7 @@ void Infection::update_infected_vector()
 		agent->set_infected_time(0);
 		agent->set_infection_state(Agent::infection_state::INFECTED);
 		//and we learn whether this is going to be one of the bad ones
-		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)]));
+		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)] * agent->falls_ill()));
 		agent->set_ready_for_care(false);
 		agent->set_had_care(false);
 		infected_agents.push_back(agent);
@@ -146,7 +146,7 @@ size_t Infection::band_for(const Agent& agent) const
 //The end of the illness: they either come through it or they do not.
 void Infection::decide_outcome(Agent& agent)
 {
-	double chance = m_disease.death_chance.chance[band_for(agent)];
+	double chance = m_disease.death_chance.chance[band_for(agent)] * agent.falls_ill();
 	if (agent.needs_care() && !agent.had_care())
 	{
 		chance *= m_disease.death_without_care; //nobody could take them in

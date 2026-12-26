@@ -4,6 +4,7 @@
 #include <map>
 #include <cmath>
 
+#include "Governance.h"
 #include "Random.h"
 
 namespace
@@ -337,6 +338,7 @@ int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_d
 	const Places& places) const
 {
 	const resident& who = m_people[person];
+	if (!may_meet(person)) return NOWHERE;
 	int today = (int)(minute_count / MINUTES_IN_DAY);
 	for (uint32_t which : who.goes_to)
 	{
@@ -367,6 +369,11 @@ bool Behaviour::working_now(size_t person, int place, int minute_of_day, CONSTAN
 	const resident& who = m_people[person];
 	return who.plan.staff && place == who.plan.daily_place && !who.plan.rests_on(day)
 		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends);
+}
+
+bool Behaviour::may_meet(size_t person) const
+{
+	return m_governance == nullptr || m_governance->may_mix(person);
 }
 
 void Behaviour::give_up(size_t person)
@@ -409,7 +416,8 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 
 	//School and work come first, unless feeling ill keeps them in
 	bool due_at_work = who.plan.daily_place != NOWHERE && !who.plan.rests_on(day)
-		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends);
+		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends)
+		&& (m_governance == nullptr || !m_governance->sent_home(person, places.at((size_t)who.plan.daily_place)));
 	if (due_at_work)
 	{
 		int today = (int)(minute_count / MINUTES_IN_DAY);
@@ -551,6 +559,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	bool night = minute_of_day >= NIGHT_STARTS || minute_of_day < NIGHT_ENDS;
 	double home_score = wants_to_stay_in(who, feels_ill, night);
 
+	int today = (int)(minute_count / MINUTES_IN_DAY);
 	std::vector<double> scores{ home_score };
 	std::vector<int> where{ who.plan.house };
 	std::vector<double> hours{ 0.0 };
@@ -572,6 +581,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 			score *= GARDEN_INSTEAD;
 		}
 		if (score <= 0.01) continue;
+		if (m_governance != nullptr && !m_governance->may_go_to(person, going.type, who.went_out_on_day == today)) continue;
 
 		int found = somewhere_to_go(going.type, x, y, minute_of_day, day, places);
 		if (found == NOWHERE) continue;
@@ -583,11 +593,11 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 
 	//Calling on a friend. This is the one thing in the model that brings two households together, and it is how a
 	//disease gets out of the house it started in and into another one.
-	if (!who.friends.empty() && !night && m_model == behaviour_model::RULES)
+	if (!who.friends.empty() && !night && m_model == behaviour_model::RULES && may_meet(person))
 	{
 		size_t pick = who.friends[(size_t)rng::Random_number(0, (int)who.friends.size())];
 		int their_house = m_people[pick].plan.house;
-		if (their_house != NOWHERE && their_house != who.plan.house)
+		if (their_house != NOWHERE && their_house != who.plan.house && may_meet(pick)) //a visit takes two
 		{
 			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
 			if (feels_ill) score *= 1.0 - who.traits.caution;
@@ -612,6 +622,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		return who.plan.house;
 	}
 	scores[0] = 0; //staying in has had its say
+	who.went_out_on_day = today;
 	size_t pick = (size_t)rng::Discrete_distribution(scores);
 	if (where[pick] == who.plan.house || where[pick] == NOWHERE)
 	{

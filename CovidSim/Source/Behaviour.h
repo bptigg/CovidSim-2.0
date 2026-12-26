@@ -34,6 +34,8 @@ struct person_needs
 	double supplies = 0.3; // the shopping
 };
 
+class Governance;
+
 class Behaviour
 {
 public:
@@ -45,6 +47,14 @@ public:
 
 	// For experiments: makes everyone equally careful about going out while ill.
 	void set_caution_for_everyone(double caution);
+
+	// Whose orders people follow, or nothing for nobody's. It must outlast this.
+	void set_governance(const Governance* governance) { m_governance = governance; }
+
+	// Whether this person is free to meet people from other households on purpose: calling on a friend, going to a
+	// club, or anything else arranged between them. Always, with no government; otherwise as they are told, if they
+	// are the sort to do as they are told.
+	bool may_meet(size_t person) const;
 
 	// Where this person should be now, as a place number, or NOWHERE if they have nowhere to be.
 	int where_to_be(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
@@ -101,6 +111,7 @@ private:
 		int outing_ends = -1;            // the minute count it finishes at
 		int illness_decided_on_day = -1; // they make up their mind once a day about going out while ill
 		bool staying_in = false;
+		int went_out_on_day = -1;        // the last day they set out somewhere of their own accord
 		int meant_to_stay = 0;           // how long they meant the outing to last, in minutes
 		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
 		uint8_t stayed_on = 0;           // how many times they have put off going home
@@ -112,6 +123,7 @@ private:
 		std::vector<uint32_t> meeting_up; // and those they have said they will come to, and not yet set off for
 	};
 
+	const Governance* m_governance = nullptr;
 	std::vector<resident> m_people;
 	std::vector<std::vector<size_t>> m_by_type; // which places are of each kind, for finding somewhere to go
 	behaviour_model m_model = behaviour_model::RULES;

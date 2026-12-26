@@ -1,6 +1,7 @@
 #pragma once
 #include <fstream>
 
+#include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
 
@@ -21,10 +22,18 @@ private:
 	std::ofstream m_hospital;
 	std::ofstream m_dead;
 
+	std::ofstream m_level;
+	std::ofstream m_equipment;
+	std::ofstream m_vaccinated;
+
 	std::shared_ptr<Infection> m_infection;
+	const Governance* m_governance = nullptr;
 private:
 	void open(std::ofstream& file, DATA state, const std::string& name);
 public:
+	//Writes down what the government does as well: the lockdown level, the sets of equipment left, and the vaccinated.
+	void add_governance(const Governance* governance);
+
 	void record(); //adds one line to each file that is switched on
 
 	output(DATA s, DATA l, DATA i, DATA r, DATA hospital, DATA dead, std::shared_ptr<Infection> infection);
