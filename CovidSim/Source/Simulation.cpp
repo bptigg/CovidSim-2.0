@@ -111,6 +111,7 @@ void Simulation::step()
 		Agent& agent = *agents[i];
 		if (agent.get_infection_state() == Agent::infection_state::DEAD)
 		{
+			transport.note_death(agent);
 			places.leave(agent); //the dead are taken away, and go nowhere else
 			continue;
 		}
@@ -118,7 +119,7 @@ void Simulation::step()
 		punctuality.watch(i, m_minute_count, behaviour.expected_at(i), agent, places, *travel);
 		int heading_for = cars.where_next(i, wanted, agent, places);
 		if (heading_for == wanted) heading_for = transport.where_next(i, wanted, agent, places);
-		else transport.forget_journey(i); //going by car, so whatever bus they had in mind can leave without them
+		else transport.goes_by_car(i); //going by car, so whatever bus they had in mind can leave without them
 		if (heading_for == NOWHERE && wanted != NOWHERE)
 		{
 			//Whoever is waiting for a lift waits outside if the place has shut, or if they work there and have finished.
@@ -184,6 +185,7 @@ void Simulation::step()
 
 	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
+	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
 	world->update_world_clock();
 	m_minute_count++;
 }

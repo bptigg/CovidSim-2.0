@@ -325,3 +325,105 @@ TEST("transport: letting more people onto a vehicle does not make it a bigger on
 	CHECK_EQUAL(packed.built_for, bus.built_for);
 	CHECK(train.shared_air < bus.shared_air);
 }
+
+TEST("transport: everyone who catches it on a vehicle or at a stop is written down, with where and whether they worked there")
+{
+	simulation_options options;
+	options.seed = 45;
+	options.town = commuter_line();
+	options.town.disease.infection_chance = 0.01; // as catching as in the crowded bus above
+	Simulation simulation(options);
+	size_t first_stop = options.town.buildings.size(), seen = 0, staff = 0, wrong = 0;
+	for (int minute = 0; minute < 3 * 1440; minute++)
+	{
+		std::vector<bool> could_catch_it;
+		for (auto& agent : simulation.agents) could_catch_it.push_back(agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE);
+		size_t already = simulation.transport.record().infections().size();
+		simulation.step();
+
+		// Work out from the people themselves what ought to have been written down this minute.
+		std::set<std::tuple<uint32_t, int, int, bool>> expected, written;
+		for (auto& agent : simulation.agents)
+		{
+			if (!could_catch_it[agent->number()] || agent->get_infection_state() == Agent::infection_state::SUCEPTIBLE) continue;
+			if (agent->get_inside() == NOWHERE) continue;
+			size_t inside = (size_t)agent->get_inside();
+			const Places::building& place = simulation.places.at(inside);
+			if (!place.station && !place.vehicle) continue;
+			int vehicle = -1;
+			for (size_t i = 0; i < simulation.transport.vehicles().size(); i++) if (simulation.transport.vehicles()[i] == inside) vehicle = (int)i;
+			expected.insert({ agent->number(), place.station ? (int)(inside - first_stop) : -1, vehicle, agent->working_here() });
+		}
+		const auto& all = simulation.transport.record().infections();
+		for (size_t i = already; i < all.size(); i++)
+		{
+			const RideRecord::infection& one = all[i];
+			written.insert({ one.person, one.vehicle < 0 ? one.stop : -1, one.vehicle, one.staff });
+			if (one.minute != (uint32_t)minute || one.stop < 0 || one.stop > 1) wrong++;
+			if (one.vehicle >= 0 && one.line != 0) wrong++; // there is only the one line
+			staff += one.staff;
+		}
+		if (expected != written) wrong++;
+		seen += expected.size();
+	}
+	std::cout << "    " << seen << " caught it on the way, " << staff << " of them staff\n";
+	CHECK(seen > 0);
+	CHECK_EQUAL(wrong, 0u);
+}
+
+TEST("transport: trips are counted as finished, lost or made by car instead")
+{
+	simulation_options options;
+	options.seed = 49;
+	options.town = commuter_line();
+	Simulation simulation(options);
+	Agent& someone = *simulation.agents[0];
+	int work = (int)find_type(simulation, B::GENERIC_WORK), stop = (int)options.town.buildings.size();
+	Transport& transport = simulation.transport;
+	auto on_the_line = [&]() { return transport.record().by_line()[0]; };
+
+	CHECK_EQUAL(transport.where_next(0, work, someone, simulation.places), stop);
+	CHECK_EQUAL(transport.where_next(0, work, someone, simulation.places), stop); // still the same trip
+	CHECK_EQUAL(on_the_line().started, 1u);
+	CHECK_EQUAL(on_the_line().lost, 0u);
+	transport.where_next(0, NOWHERE, someone, simulation.places); // thinks better of it on the way to the stop
+	CHECK_EQUAL(on_the_line().lost, 1u);
+	CHECK_EQUAL(on_the_line().lost_at_stop, 0u);
+
+	transport.where_next(0, work, someone, simulation.places);
+	simulation.places.enter((size_t)stop, someone, false);
+	transport.where_next(0, NOWHERE, someone, simulation.places); // and again, once there
+	CHECK_EQUAL(on_the_line().lost, 2u);
+	CHECK_EQUAL(on_the_line().lost_at_stop, 1u);
+
+	transport.where_next(0, work, someone, simulation.places);
+	transport.goes_by_car(0);
+	CHECK_EQUAL(on_the_line().went_by_car, 1u);
+
+	transport.where_next(0, work, someone, simulation.places);
+	for (int minute = 0; minute < 1440 && someone.get_inside() != NOWHERE; minute++) transport.run_vehicles(simulation.places, *simulation.world);
+	CHECK_EQUAL(on_the_line().finished, 1u);
+	CHECK_EQUAL(on_the_line().started, 4u);
+	CHECK_EQUAL(transport.record().by_stop()[0].started, 4u);
+	CHECK_EQUAL(transport.record().by_stop()[1].started, 0u);
+}
+
+TEST("transport: whoever a full bus leaves at the stop is counted")
+{
+	simulation_options options;
+	options.seed = 50;
+	options.town = commuter_line(150); // a bus holds 100, and a stop 200
+	Simulation simulation(options);
+	int work = (int)find_type(simulation, B::GENERIC_WORK);
+	size_t stop = options.town.buildings.size();
+	for (auto& agent : simulation.agents)
+	{
+		simulation.transport.where_next(agent->number(), work, *agent, simulation.places);
+		CHECK(simulation.places.enter(stop, *agent, false));
+	}
+	while (riders(simulation) == 0) simulation.transport.run_vehicles(simulation.places, *simulation.world);
+	CHECK_EQUAL(riders(simulation), 100u);
+	CHECK_EQUAL(simulation.transport.record().by_line()[0].left_behind, 50u);
+	CHECK_EQUAL(simulation.transport.record().by_stop()[0].left_behind, 50u);
+	CHECK_EQUAL(simulation.transport.record().by_line()[0].lost, 0u); // they can still catch the next
+}

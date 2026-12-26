@@ -248,6 +248,14 @@ for 60 people at a bus stop, five of them ill and an `infection_chance` of 0.000
 Stations at their usual capacity, such as all those in the market town, are what they were. A scenario cannot yet say how
 big a station is.
 
+**What is written down.** Each run of a town with stations saves two files beside the others. `transport infections.csv` has a
+row for everyone who caught it at a stop or aboard something: the minute, the person, the line, the stop (the last one called
+at, for a vehicle), the vehicle, and whether they were staff. `transport trips.csv` counts, for each line and each stop, the
+trips started, finished, made by car after all, and lost, and how often a full vehicle left someone behind. A trip is lost if
+the person changes their mind or dies before the last stop of it; `lost at stop` are those who were already waiting. Being
+left behind is not a lost trip in itself. Vehicles have no staff yet, so all the staff in the record work at stations.
+Keeping the record draws nothing at random: the market town gives the same curves to the last person as before there was one.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that

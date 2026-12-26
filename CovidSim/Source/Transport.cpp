@@ -61,6 +61,8 @@ Transport::Transport(const scenario& town, Places& places)
 	: m_pace{ town.travel.walk_with_purpose, town.travel.pause_every },
 	m_reckons(town.travel.leave_in_time || town.travel.leave_early_for_work)
 {
+	m_record = RideRecord(town.people, town.lines.size(), town.stations.size());
+	m_first_station = town.buildings.size();
 	m_station_number.assign(places.count(), -1);
 	for (size_t i = 0; i < places.count(); i++)
 	{
@@ -77,6 +79,7 @@ Transport::Transport(const scenario& town, Places& places)
 		if (from.stops.size() < 2) continue;
 		line along;
 		along.type = from.type;
+		along.number = (int)(&from - town.lines.data());
 		along.loop = from.loop;
 		along.headway = minutes_between_vehicles(from.type);
 		along.vehicle_capacity = usual_room(from.type);
@@ -283,6 +286,52 @@ void Transport::forget_journey(size_t person)
 	m_journeys[person] = journey();
 }
 
+void Transport::goes_by_car(size_t person)
+{
+	m_record.by_car(person);
+	forget_journey(person);
+}
+
+bool Transport::waiting_at_stop(size_t person, const Agent& agent) const
+{
+	return m_journeys[person].catch_it_at != NOWHERE && agent.get_inside() == m_journeys[person].catch_it_at;
+}
+
+void Transport::note_death(const Agent& agent)
+{
+	m_record.lost(agent.number(), waiting_at_stop(agent.number(), agent));
+}
+
+void Transport::note_infections(const std::vector<Agent*>& caught_it, uint32_t minute_count, const Places& places)
+{
+	for (const Agent* agent : caught_it)
+	{
+		if (agent->get_inside() == NOWHERE) continue;
+		size_t inside = (size_t)agent->get_inside();
+		const Places::building& here = places.at(inside);
+		if (here.car || (!here.station && !here.vehicle)) continue;
+
+		RideRecord::infection one;
+		one.minute = minute_count;
+		one.person = agent->number();
+		one.staff = agent->working_here();
+		if (here.station)
+		{
+			one.stop = stop_number(inside);
+			if (!one.staff && waiting_at_stop(one.person, *agent)) one.line = m_lines[(size_t)m_journeys[one.person].on_line].number;
+		}
+		else
+		{
+			one.vehicle = (int)(std::find(m_vehicle_places.begin(), m_vehicle_places.end(), inside) - m_vehicle_places.begin());
+			const vehicle& aboard = m_vehicles[(size_t)one.vehicle];
+			const line& along = m_lines[aboard.which_line];
+			one.line = along.number;
+			one.stop = stop_number(along.stops[aboard.leg].station);
+		}
+		m_record.caught(one);
+	}
+}
+
 //The stations to get on and off at that make the journey quickest, if any do.
 Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const Places& places) const
 {
@@ -371,7 +420,11 @@ void Transport::plan(size_t person, int wanted, const Agent& agent, const Places
 
 	auto [x, y] = agent.get_location();
 	route best = best_route(x, y, wanted, places);
-	if (best.from < 0) return;
+	if (best.from < 0)
+	{
+		m_record.finished(person); //any trip they were on ends here, and they walk the rest
+		return;
+	}
 	size_t start_station = (size_t)best.from, finish_station = (size_t)best.to;
 
 	//Which line to catch first, and where to change or get off
@@ -387,6 +440,8 @@ void Transport::plan(size_t person, int wanted, const Agent& agent, const Places
 	going.catch_it_at = (int)m_stations[start_station];
 	going.on_line = line_to_catch;
 	going.get_off_at = (int)m_stations[step];
+	m_record.rides(person, wanted, m_lines[(size_t)line_to_catch].number, stop_number(m_stations[start_station]),
+		stop_number(m_stations[finish_station]));
 }
 
 int Transport::where_next(size_t person, int wanted, const Agent& agent, const Places& places)
@@ -395,6 +450,10 @@ int Transport::where_next(size_t person, int wanted, const Agent& agent, const P
 	if (going.aboard)
 	{
 		return NOWHERE; //being carried; they get off when the vehicle reaches their stop
+	}
+	if (m_record.going_to(person) != NOWHERE && m_record.going_to(person) != wanted)
+	{
+		m_record.lost(person, waiting_at_stop(person, agent));
 	}
 	if (wanted == NOWHERE)
 	{
@@ -425,6 +484,7 @@ void Transport::set_down(size_t which_vehicle, size_t station, Places& places, E
 		//the town keeps a list of who is standing on each square, so the move has to go through it
 		world.edit_agent_location(std::make_pair(stop.x, stop.y), *rider);
 		going.aboard = false;
+		m_record.set_down(rider->number(), stop_number(station));
 		going.catch_it_at = NOWHERE;
 		going.plan_again = true; //from here they walk on, or wait for another line
 	}
@@ -445,12 +505,18 @@ void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
 {
 	const vehicle& one = m_vehicles[which_vehicle];
 	std::vector<Agent*> waiting = places.at(station).inside;
+	bool full = false;
 	for (Agent* rider : waiting)
 	{
 		journey& going = m_journeys[rider->number()];
 		if (going.aboard || going.catch_it_at != (int)station || going.on_line != (int)one.which_line) continue;
 		if (m_reckons && !goes_to(one, (size_t)going.get_off_at)) continue;
-		if (!places.enter(one.place, *rider, false)) break; //full, so the rest wait for the next one
+		if (full || !places.enter(one.place, *rider, false))
+		{
+			full = true; //so the rest wait for the next one
+			m_record.left_behind(m_lines[one.which_line].number, stop_number(station));
+			continue;
+		}
 		going.aboard = true;
 	}
 }

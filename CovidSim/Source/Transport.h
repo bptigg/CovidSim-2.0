@@ -12,6 +12,7 @@
 #include "Agent.h"
 #include "Enviroment.h"
 #include "Places.h"
+#include "RideRecord.h"
 #include "Scenario.h"
 #include "Walking.h"
 
@@ -32,6 +33,14 @@ public:
 	int where_next(size_t person, int wanted, const Agent& agent, const Places& places);
 
 	void forget_journey(size_t person);
+	void goes_by_car(size_t person); // so whatever they meant to catch can leave without them
+
+	// Who caught it on the way and where, and what became of people's trips. Watching only.
+	const RideRecord& record() const { return m_record; }
+
+	// Writes down everyone in this list who is at a stop or aboard something, or that somebody has died.
+	void note_infections(const std::vector<Agent*>& caught_it, uint32_t minute_count, const Places& places);
+	void note_death(const Agent& agent);
 
 	// How long it could take to get from one spot to a place this way, counting the longest anyone waits for each
 	// vehicle they catch: whoever means to be on time does not count on one coming at once. Negative if they would walk.
@@ -47,6 +56,7 @@ private:
 	struct line
 	{
 		transport_type type = transport_type::BUS;
+		int number = 0;             // among the scenario's lines
 		bool loop = false;
 		std::vector<stop_on_line> stops;
 		uint32_t headway = 10;      // minutes between vehicles
@@ -90,6 +100,8 @@ private:
 	std::vector<vehicle> m_vehicles;
 	std::vector<size_t> m_vehicle_places;
 	std::vector<journey> m_journeys;
+	RideRecord m_record;
+	size_t m_first_station = 0;                     // its place number; stations are numbered from there
 
 	// The stations, and how long it takes to get between any two of them
 	std::vector<size_t> m_stations;                 // place numbers
@@ -98,6 +110,8 @@ private:
 	std::vector<int> m_next_line;                   // which line to take for the next hop
 	std::vector<int> m_next_station;                // and where that hop ends
 
+	int stop_number(size_t station) const { return (int)(station - m_first_station); }
+	bool waiting_at_stop(size_t person, const Agent& agent) const;
 	uint32_t minutes_from(size_t from, size_t to) const;
 	int line_for_hop(size_t from, size_t to) const;
 	void work_out_routes();

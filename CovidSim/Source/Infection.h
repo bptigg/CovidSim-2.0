@@ -31,6 +31,7 @@ private:
 
 	const Places* m_places = nullptr;
 	std::vector<Agent*> m_sample;
+	std::vector<Agent*> m_just_caught_it;
 
 	std::mutex m_infection_lock;
 
@@ -53,6 +54,9 @@ public:
 
 	//The people the run starts with, who are already infectious.
 	void start_them_off(std::vector<std::shared_ptr<Agent>> infected);
+
+	//Everyone who caught it the last time run_infection was called. They are still where they caught it.
+	const std::vector<Agent*>& just_caught_it() const { return m_just_caught_it; }
 
 	//for output
 	const unsigned int num_sucept();

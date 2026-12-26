@@ -26,6 +26,33 @@ void output::record()
 	if (m_vaccinated.is_open()) { m_vaccinated << m_governance->doses_given() << '\n'; }
 }
 
+void output::write_transport(const RideRecord& rides, const scenario& town)
+{
+	if (town.stations.empty()) return;
+
+	std::ofstream caught(m_filepath + "/transport infections.csv");
+	caught << "minute,person,line,stop,vehicle,staff\n"; //numbered as they are in the scenario; -1 is none
+	for (const RideRecord::infection& one : rides.infections())
+	{
+		caught << one.minute << ',' << one.person << ',' << one.line << ',' << one.stop << ',' << one.vehicle << ',' << one.staff << '\n';
+	}
+
+	std::ofstream trips(m_filepath + "/transport trips.csv");
+	trips << "of,number,started,finished,went by car,lost,lost at stop,left behind\n";
+	auto rows = [&](const char* of, const std::vector<RideRecord::trips>& all)
+	{
+		for (size_t i = 0; i < all.size(); i++)
+		{
+			const RideRecord::trips& one = all[i];
+			trips << of << ',' << i << ',' << one.started << ',' << one.finished << ',' << one.went_by_car << ',' << one.lost << ','
+				<< one.lost_at_stop << ',' << one.left_behind << '\n';
+		}
+	};
+	rows("line", rides.by_line());
+	rows("stop", rides.by_stop());
+	if (!caught || !trips) Log::error("COULD NOT WRITE THE TRANSPORT RECORD", __FILE__, __LINE__);
+}
+
 void output::add_governance(const Governance* governance)
 {
 	m_governance = governance;

@@ -69,6 +69,7 @@ unsigned int Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>>
 	std::lock_guard<std::mutex> lock(m_infection_lock);
 
 	unsigned int newly_infected = 0;
+	m_just_caught_it.clear();
 	for (auto& agent : infected_vec)
 	{
 		//the same agent is listed once for every infected person who passed it on this count
@@ -84,6 +85,7 @@ unsigned int Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>>
 		agent->set_infected_time(0);
 		agent->set_recovered_time(0);
 		latent_agents.push_back(agent);
+		m_just_caught_it.push_back(agent.get());
 		newly_infected++;
 	}
 	return newly_infected;

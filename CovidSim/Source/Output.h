@@ -4,6 +4,7 @@
 #include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
+#include "Transport.h"
 
 class output
 {
@@ -33,6 +34,9 @@ private:
 public:
 	//Writes down what the government does as well: the lockdown level, the sets of equipment left, and the vaccinated.
 	void add_governance(const Governance* governance);
+
+	//Writes down who caught it on public transport, and what became of the trips, for a town that has any. Call it at the end.
+	void write_transport(const RideRecord& rides, const scenario& town);
 
 	void record(); //adds one line to each file that is switched on
 
