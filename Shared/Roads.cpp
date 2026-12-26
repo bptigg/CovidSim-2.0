@@ -138,32 +138,25 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 		}
 	}
 
-	m_first_way.assign(m_junctions.size() + 1, 0);
-	for (const stretch& one : m_stretches) { m_first_way[one.start + 1]++; m_first_way[one.end + 1]++; }
-	for (size_t i = 1; i < m_first_way.size(); i++) m_first_way[i] += m_first_way[i - 1];
-	m_ways.resize(m_first_way.back());
-	std::vector<uint32_t> next(m_first_way.begin(), m_first_way.end() - 1);
-	for (uint32_t i = 0; i < m_stretches.size(); i++)
-	{
-		m_ways[next[m_stretches[i].start]++] = { m_stretches[i].end, i };
-		m_ways[next[m_stretches[i].end]++] = { m_stretches[i].start, i };
-	}
+	std::vector<route_graph::way> ways;
+	for (const stretch& one : m_stretches) ways.push_back({ one.start, one.end, true });
+	m_graph = route_graph(m_junctions.size(), ways);
 
-	m_network.assign(m_junctions.size(), NONE);
+	m_part.assign(m_junctions.size(), NONE);
 	std::vector<uint32_t> to_do;
 	for (uint32_t first = 0; first < m_junctions.size(); first++)
 	{
-		if (m_network[first] != NONE) continue;
-		m_network[first] = first;
+		if (m_part[first] != NONE) continue;
+		m_part[first] = first;
 		to_do.push_back(first);
 		while (!to_do.empty())
 		{
 			uint32_t here = to_do.back();
 			to_do.pop_back();
-			for (const way_out* way = ways_begin(here); way != ways_end(here); way++)
+			for (const route_graph::way_out* way = m_graph.begin(here); way != m_graph.end(here); way++)
 			{
-				if (m_network[way->to] != NONE) continue;
-				m_network[way->to] = first;
+				if (m_part[way->to] != NONE) continue;
+				m_part[way->to] = first;
 				to_do.push_back(way->to);
 			}
 		}
@@ -216,7 +209,7 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 			{
 				if (square_of(m_nearest[at(x, y)]) == road_point{ x, y }) continue; // a road
 				auto taken = m_plots.find(key_of(x, y));
-				if (taken != m_plots.end() && network(taken->second) != network(onto)) clash = true;
+				if (taken != m_plots.end() && part(taken->second) != part(onto)) clash = true;
 				plot.push_back(key_of(x, y));
 			}
 		}
@@ -263,10 +256,10 @@ std::vector<listed_door> list_doors(const scenario& town)
 	return doors;
 }
 
-size_t road_map::networks() const
+size_t road_map::parts() const
 {
 	size_t count = 0;
-	for (uint32_t i = 0; i < m_network.size(); i++) count += m_network[i] == i;
+	for (uint32_t i = 0; i < m_part.size(); i++) count += m_part[i] == i;
 	return count;
 }
 
@@ -291,13 +284,13 @@ std::vector<std::string> cut_off_places(const scenario& town, size_t most_named)
 			continue;
 		}
 		std::map<uint32_t, size_t> served;
-		for (const place& one : places) served[roads.network(roads.door(one.x, one.y))]++;
+		for (const place& one : places) served[roads.part(roads.door(one.x, one.y))]++;
 		auto main = std::max_element(served.begin(), served.end(), [](auto& a, auto& b) { return a.second < b.second; });
 		size_t cut_off = 0;
 		std::string names;
 		for (const place& one : places)
 		{
-			if (roads.network(roads.door(one.x, one.y)) == main->first) continue;
+			if (roads.part(roads.door(one.x, one.y)) == main->first) continue;
 			if (cut_off++ < most_named) names += (names.empty() ? "" : ", ") + one.what + " " + std::to_string(one.x) + " " + std::to_string(one.y);
 		}
 		if (cut_off == 0) continue;
@@ -312,7 +305,7 @@ std::vector<std::string> cut_off_places(const scenario& town, size_t most_named)
 		for (size_t i = 0; i + (line.loop ? 0 : 1) < line.stops.size(); i++)
 		{
 			const scenario_station& from = town.stations[line.stops[i]], & to = town.stations[line.stops[(i + 1) % line.stops.size()]];
-			if (!roads.empty() && roads.network(roads.door(from.x, from.y)) == roads.network(roads.door(to.x, to.y))) continue;
+			if (!roads.empty() && roads.part(roads.door(from.x, from.y)) == roads.part(roads.door(to.x, to.y))) continue;
 			problems.push_back("No way for buses on " + line.name + " by road from " + std::to_string(from.x) + " " + std::to_string(from.y)
 				+ " to " + std::to_string(to.x) + " " + std::to_string(to.y) + ".");
 		}

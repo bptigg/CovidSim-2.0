@@ -8,6 +8,7 @@
 
 #include "Roads.h"
 #include "Routes.h"
+#include "TransitNetwork.h"
 #include "Simulation.h"
 
 // The one calculation of ways and journey times that everything which travels asks. These pin down how each way of
@@ -278,7 +279,7 @@ TEST("routes: on any roads, everyone arrives, by the shortest way there is")
 			by_road++;
 		}
 
-		bool all_joined = road_map(town, road_user::FOOT).networks() == 1;
+		bool all_joined = road_map(town, road_user::FOOT).parts() == 1;
 		for (uint32_t from = 0; from < SIZE * SIZE; from++)
 		{
 			for (auto& there : town.buildings)
@@ -401,6 +402,54 @@ TEST("routes: a vehicle goes the same way whether it is followed minute by minut
 			CHECK(followed.along_the_line(transport_type::BUS, from.x, from.y, to.x, to.y, i / 20.0)
 				== once.along_the_line(transport_type::BUS, from.x, from.y, to.x, to.y, i / 20.0));
 		}
+	}
+}
+
+TEST("routes: with hardly any room to remember, the answers are the same")
+{
+	scenario town = tangled_town();
+	town.lines.resize(1); // so that there are buses, which share the room
+	Routes roomy(town), cramped(town, 1);
+	size_t different = 0;
+	for (uint32_t square = 0; square < 32 * 32; square += 3) for (auto& there : town.buildings)
+	{
+		uint32_t x = square % 32, y = square / 32;
+		different += roomy.how_far(x, y, there.x, there.y) != cramped.how_far(x, y, there.x, there.y);
+		different += roomy.walk_towards(x, y, there.x, there.y) != cramped.walk_towards(x, y, there.x, there.y);
+		different += roomy.drive_minutes(x, y, there.x, there.y) != cramped.drive_minutes(x, y, there.x, there.y);
+		different += roomy.along_the_drive(there.x, there.y, x, y, 0.4) != cramped.along_the_drive(there.x, there.y, x, y, 0.4);
+		different += roomy.ride_minutes(transport_type::BUS, x, y, there.x, there.y) != cramped.ride_minutes(transport_type::BUS, x, y, there.x, there.y);
+	}
+	CHECK_EQUAL(different, 0u);
+}
+
+TEST("routes: the search finds the quickest way, whatever is one way or cannot be reached")
+{
+	route_graph graph(5, { { 0, 1, true }, { 1, 2, true }, { 0, 2, false }, { 3, 0, false } });
+	std::vector<uint32_t> totals, from(5, 99);
+	auto came = [&](uint32_t to, uint32_t here, uint32_t) { from[to] = here; };
+	graph.quickest_from(0, std::vector<uint32_t>{ 2, 3, 9, 1 }, 1000u, totals, came);
+	CHECK(totals == (std::vector<uint32_t>{ 0, 2, 5, 1000, 1000 }));
+	CHECK_EQUAL(from[2], 1u);
+	graph.quickest_from(0, std::vector<uint32_t>{ 2, 9, 9, 1 }, 1000u, totals, came);
+	CHECK_EQUAL(from[2], 0u);
+	graph.quickest_from(2, std::vector<uint32_t>{ 2, 9, 1, 1 }, 1000u, totals, came);
+	CHECK(totals == (std::vector<uint32_t>{ 11, 9, 0, 1000, 1000 }));
+}
+
+TEST("routes: people change lines where that is quickest")
+{
+	// a slow line past every stop, and a quick one from the first to the third
+	std::vector<transit_network::line> lines{ { { { 0, 10 }, { 1, 10 }, { 2, 10 }, { 3, 0 } }, false, 4 }, { { { 0, 5 }, { 2, 0 } }, false, 1 } };
+	for (bool with_waits : { false, true })
+	{
+		transit_network ways(5, lines, 1, with_waits);
+		CHECK_EQUAL(ways.first_line(0, 3), 1);
+		CHECK_EQUAL(ways.first_stop(0, 3), 2);
+		CHECK_EQUAL(ways.minutes(0, 3), with_waits ? 7u + 15 : 6u + 11);
+		CHECK_EQUAL(ways.first_line(0, 1), 0);
+		CHECK_EQUAL(ways.minutes(0, 4), transit_network::NEVER);
+		CHECK_EQUAL(ways.first_line(0, 4), -1);
 	}
 }
 

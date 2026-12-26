@@ -23,23 +23,23 @@
 #include <memory>
 #include <utility>
 
+#include "RoadNetwork.h"
 #include "Scenario.h"
 #include "Walking.h"
-
-class road_ways;
 
 class Routes
 {
 public:
-	using square = std::pair<uint32_t, uint32_t>;
+	using square = grid_square;
+	using heading = walking_heading;
 
 	Routes() = default;
-	explicit Routes(const scenario& town);
+	explicit Routes(const scenario& town, size_t most_remembered = route_memory::USUAL_MOST);
 
 	// On foot. How long a walk really takes, on average if people wander.
 	double walk_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return m_pace.minutes(m_on_foot ? squares_by_road(x1, y1, x2, y2) : walking_pace::squares(x1, y1, x2, y2));
+		return m_pace.minutes(m_on_foot.roads ? squares_by_road(x1, y1, x2, y2) : walking_pace::squares(x1, y1, x2, y2));
 	}
 
 	// The least the next one could be, as at_least is to how_far.
@@ -53,37 +53,13 @@ public:
 		return how_far(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
 	}
 
-	// What someone on foot remembers of the way: which junction or door they are making for along the street they are on.
-	// The answer only changes when they get there, leave the street or think of somewhere else to go, so there is no need
-	// to find the way again at every step. Nothing is lost by forgetting it, or by handing one person another's.
-	class heading
-	{
-	public:
-		// Whether what they remember is still right for someone here who is going there.
-		bool still_leads_to(uint32_t x, uint32_t y, uint32_t end_x, uint32_t end_y) const
-		{
-			return end_x == m_end_x && end_y == m_end_y && within(x, m_from_x, m_to_x) && within(y, m_from_y, m_to_y)
-				&& (x != m_to_x || y != m_to_y)
-				&& !(within(x, m_door_x, end_x) && within(y, m_door_y, end_y)); // or they could turn off here
-		}
-
-	private:
-		friend class Routes;
-		friend class road_ways;
-		uint32_t m_from_x = 0, m_from_y = 0, m_to_x = 0, m_to_y = 0; // the ends of a straight piece of street
-		uint32_t m_end_x = UINT32_MAX, m_end_y = UINT32_MAX;         // where they are going: nowhere yet
-		uint32_t m_door_x = 0, m_door_y = 0;                         // and the square of road it opens onto
-
-		static bool within(uint32_t value, uint32_t a, uint32_t b) { return a < b ? value >= a && value <= b : value >= b && value <= a; }
-	};
-
 	// The square to make for next on the way there: with no roads, the end of the walk. It depends only on where someone
 	// is and where they are going, so whoever strays finds their way back. What they remember never changes it.
 	square walk_towards(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, heading& remembered) const
 	{
-		if (!m_on_foot) return { x2, y2 };
-		if (remembered.still_leads_to(x1, y1, x2, y2)) return { remembered.m_to_x, remembered.m_to_y };
-		return next_square(x1, y1, x2, y2, remembered);
+		if (!m_on_foot.roads) return { x2, y2 };
+		if (remembered.still_leads_to(x1, y1, x2, y2)) return remembered.makes_for();
+		return m_on_foot.roads->next_step(x1, y1, x2, y2, remembered, *m_on_foot.known);
 	}
 	square walk_towards(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
@@ -106,21 +82,21 @@ public:
 	// How far away somewhere is, in squares, to someone choosing where to go.
 	double how_far(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return m_on_foot ? squares_by_road(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
+		return m_on_foot.roads ? squares_by_road(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
 	}
 
 	// The least that could be, which is quick to work out: looking through many places for the nearest, there is no need to
 	// find the way to one that could not be nearer than the best so far. With no roads it is exactly the same.
 	double at_least(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return m_on_foot ? walking_pace::squares(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
+		return m_on_foot.roads ? walking_pace::squares(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
 	}
 
 	// The same as how_far to someone asked out by friends. It is worked out another way that can differ in the last digit, which is
 	// enough to give another run from the same seed, so the two stay apart until something else changes the results.
 	double how_far_to_meet(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return m_on_foot ? squares_by_road(x1, y1, x2, y2) : std::hypot((double)x2 - x1, (double)y2 - y1);
+		return m_on_foot.roads ? squares_by_road(x1, y1, x2, y2) : std::hypot((double)x2 - x1, (double)y2 - y1);
 	}
 
 private:
@@ -130,10 +106,19 @@ private:
 	double m_car_squares_a_minute = 5;
 	bool m_real_speeds = false;
 	uint32_t m_metres_per_square = 80;
-	std::shared_ptr<const road_ways> m_on_foot, m_by_car, m_by_bus; // null where there are no roads for them
 
-	double squares_by_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
-	square next_square(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, heading& remembered) const;
+	// The roads for one kind of user, or null where there are none for them, and what has been worked out about them.
+	struct roads_for_someone
+	{
+		std::shared_ptr<const road_network> roads;
+		std::shared_ptr<remembered_ways> known;
+	};
+	roads_for_someone m_on_foot, m_by_car, m_by_bus;
+
+	double squares_by_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return m_on_foot.roads->walk(x1, y1, x2, y2, *m_on_foot.known);
+	}
 
 	static double straight_line(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
 	{

@@ -182,6 +182,8 @@ Every way of getting about asks one place for the way and how long it takes (`Ro
 and trains, and people choosing where to go. In a town with
 no roads, people walk up and across the squares, vehicles go in a straight line, and people judge whether somewhere is
 near by the straight line too. In a town with roads all of them go by, and judge by, the way along the roads (see Roads).
+Underneath are the roads as each kind of user sees them (`RoadNetwork.h`) and the lines between stops
+(`TransitNetwork.h`), which share one search for the quickest way (`Shared/RouteGraph.h`).
 
 Everybody who works out when to set off uses one estimate of the journey (`Travel.cpp`): at the wheel if they have a car to
 hand and it is far enough, by bus or train if that is quicker, and otherwise on foot. It counts the longest wait for each

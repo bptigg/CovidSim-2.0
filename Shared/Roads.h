@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "RouteGraph.h"
 #include "Scenario.h"
 
 // Puts a point into both roads wherever two of them cross, touch or run along the same squares, or one meets itself.
@@ -80,8 +81,6 @@ public:
 		uint32_t from_start = 0;  // squares from the start of the stretch
 	};
 
-	struct way_out { uint32_t to; uint32_t along; }; // from a junction: to which other, along which stretch
-
 	road_map(const scenario& town, road_user who);
 
 	bool empty() const { return m_spots.empty(); }
@@ -94,14 +93,14 @@ public:
 
 	uint32_t nearest(uint32_t x, uint32_t y) const { return m_nearest[(size_t)y * m_width + x]; }
 
-	// The spot someone at this square makes for to get onto this network of roads: the nearest, or the chosen door of
-	// whoever's plot it is. If the nearest is on another network, so is the answer.
-	uint32_t way_onto(uint32_t network_wanted, uint32_t x, uint32_t y) const
+	// The spot someone at this square makes for to get onto this part of the roads: the nearest, or the chosen door of
+	// whoever's plot it is. If the nearest is in another part, so is the answer.
+	uint32_t way_onto(uint32_t part_wanted, uint32_t x, uint32_t y) const
 	{
 		if (!m_plots.empty())
 		{
 			auto found = m_plots.find(((uint64_t)x << 32) | y);
-			if (found != m_plots.end() && network(found->second) == network_wanted) return found->second;
+			if (found != m_plots.end() && part(found->second) == part_wanted) return found->second;
 		}
 		return nearest(x, y);
 	}
@@ -117,26 +116,24 @@ public:
 		return nearest(x, y);
 	}
 
-	// Roads that can be reached from one another have the same number.
-	uint32_t network(uint32_t spot) const
+	// Which part of the roads it is in. Roads that can be reached from one another are in the same one.
+	uint32_t part(uint32_t spot) const
 	{
 		const auto& here = m_spots[spot];
-		return m_network[here.junction != NONE ? here.junction : m_stretches[here.along].start];
+		return m_part[here.junction != NONE ? here.junction : m_stretches[here.along].start];
 	}
 
-	size_t networks() const; // how many there are that do not join
+	size_t parts() const; // how many there are that do not join
 
-	const way_out* ways_begin(uint32_t junction) const { return m_ways.data() + m_first_way[junction]; }
-	const way_out* ways_end(uint32_t junction) const { return m_ways.data() + m_first_way[junction + 1]; }
+	const route_graph& graph() const { return m_graph; } // of the junctions, with the stretches as the ways between them
 
 private:
 	uint32_t m_width = 0;
 	std::vector<spot> m_spots;
 	std::vector<uint32_t> m_junctions;  // to their spots
 	std::vector<stretch> m_stretches;
-	std::vector<way_out> m_ways;
-	std::vector<uint32_t> m_first_way;
-	std::vector<uint32_t> m_network;    // of each junction
+	route_graph m_graph;
+	std::vector<uint32_t> m_part;       // of each junction
 	std::vector<uint32_t> m_nearest;    // spot, for each square of the town
 	std::unordered_map<uint64_t, uint32_t> m_chosen; // building to spot, for doors that were chosen
 	std::unordered_map<uint64_t, uint32_t> m_plots;  // and the same for the ground between the two

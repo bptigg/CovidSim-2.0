@@ -15,6 +15,7 @@
 #include "RideRecord.h"
 #include "Scenario.h"
 #include "Routes.h"
+#include "TransitNetwork.h"
 
 class Transport
 {
@@ -103,17 +104,13 @@ private:
 	RideRecord m_record;
 	size_t m_first_station = 0;                     // its place number; stations are numbered from there
 
-	// The stations, and how long it takes to get between any two of them
+	// The stations that people use, and the ways between them
 	std::vector<size_t> m_stations;                 // place numbers
 	std::vector<int> m_station_number;              // place number to position in m_stations, or -1
-	std::vector<uint32_t> m_minutes_between;        // from each station to each other, laid out row by row
-	std::vector<int> m_next_line;                   // which line to take for the next hop
-	std::vector<int> m_next_station;                // and where that hop ends
+	transit_network m_ways;                         // empty if nobody can go anywhere this way
 
 	int stop_number(size_t station) const { return (int)(station - m_first_station); }
 	bool waiting_at_stop(size_t person, const Agent& agent) const;
-	uint32_t minutes_from(size_t from, size_t to) const;
-	int line_for_hop(size_t from, size_t to) const;
 	void work_out_routes();
 	void find_longest_waits();
 	static size_t next_stop(const line& along, const vehicle& one);       // the one it left, if it is about to turn round
