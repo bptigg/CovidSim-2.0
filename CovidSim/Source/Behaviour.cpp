@@ -187,24 +187,29 @@ double Behaviour::worth_the_trip(double distance)
 	return 1.0 / (1.0 + distance / 15.0); // somewhere twice as far is roughly half as appealing
 }
 
-double Behaviour::how_it_suits(building_type type, uint32_t age, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
-	double weather)
+//The sums here and in wants_to_stay_in are done in this order on purpose: any other can differ in the last digit, and
+//then the same seed gives another run.
+double Behaviour::how_it_suits(double wanted, building_type type, uint32_t age, int minute_of_day,
+	CONSTANTS::DAY_OF_THE_WEEK day, double weather)
 {
 	when_and_who fits = suits(type);
 	bool age_limit = false;
 	for (const outing& going : OUTINGS) age_limit = age_limit || (going.type == type && going.age_limit);
-	return time_fit(minute_of_day, fits.hours) * day_fit(day, fits.days) * age_fit(age, fits.ages, age_limit)
+	return wanted * time_fit(minute_of_day, fits.hours) * day_fit(day, fits.days) * age_fit(age, fits.ages, age_limit)
 		* weather_fit(type, weather);
 }
 
-double Behaviour::wants_to_stay_in(const resident& who, bool feels_ill)
+double Behaviour::wants_to_stay_in(const resident& who, bool feels_ill, bool night)
 {
-	return 0.4 + who.traits.routine * 0.6 + who.needs.tiredness * 2.0 + (feels_ill ? who.traits.caution * 4.0 : 0.0);
+	double wants = 0.4 + who.traits.routine * 0.6 + who.needs.tiredness * 2.0 + (night ? 6.0 : 0.0);
+	if (feels_ill) wants += who.traits.caution * 4.0;
+	return wants;
 }
 
 Behaviour::Behaviour(const scenario& town, const Places& places, const population_plan& population)
 {
 	m_model = town.behaviour;
+	m_asks_friends = town.meet_ups;
 	m_by_type.resize((size_t)building_type::COUNT);
 	for (size_t i = 0; i < places.count(); i++)
 	{
@@ -544,7 +549,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 
 	//Staying in is always an option, and a strong one at night or when tired
 	bool night = minute_of_day >= NIGHT_STARTS || minute_of_day < NIGHT_ENDS;
-	double home_score = wants_to_stay_in(who, feels_ill) + (night ? 6.0 : 0.0);
+	double home_score = wants_to_stay_in(who, feels_ill, night);
 
 	std::vector<double> scores{ home_score };
 	std::vector<int> where{ who.plan.house };
@@ -559,7 +564,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		if (going.for_shopping) wanted += who.needs.supplies;
 		if (wanted <= 0) continue;
 
-		double score = wanted * how_it_suits(going.type, who.plan.age, minute_of_day, day, weather);
+		double score = how_it_suits(wanted, going.type, who.plan.age, minute_of_day, day, weather);
 		if (feels_ill) score *= 1.0 - who.traits.caution;
 		//a garden of their own will do instead of the park
 		if (open_to_the_sky(going.type) && who.plan.house != NOWHERE && places.at((size_t)who.plan.house).garden)

@@ -119,6 +119,7 @@ private:
 	std::vector<meeting> m_meetings;
 	std::map<uint32_t, meeting> m_meet_ups;
 	uint32_t m_next_meet_up = 0;
+	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
 	void arrange_meetings(const Places& places);
 	int meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		const Places& places) const;
@@ -128,10 +129,10 @@ private:
 	int choose(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		double weather, const Places& places, bool feels_ill);
 	//How well a kind of place suits someone of this age at this time, and how much a distance puts people off.
-	static double how_it_suits(building_type type, uint32_t age, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
-		double weather);
+	static double how_it_suits(double wanted, building_type type, uint32_t age, int minute_of_day,
+		CONSTANTS::DAY_OF_THE_WEEK day, double weather);
 	static double worth_the_trip(double distance);
-	static double wants_to_stay_in(const resident& who, bool feels_ill);
+	static double wants_to_stay_in(const resident& who, bool feels_ill, bool night = false);
 	static void set_off(resident& who, int where, double hours, uint32_t minute_count, int getting_there,
 		const Places& places);
 

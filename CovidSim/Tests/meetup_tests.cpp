@@ -1,4 +1,7 @@
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -42,6 +45,7 @@ namespace
 		}
 		scenario town = editor.town();
 		town.people = people;
+		town.meet_ups = 1;
 		town.disease.infection_chance = 0; // nobody falls ill unless a test makes them
 		return town;
 	}
@@ -334,4 +338,46 @@ TEST("meet-ups: nobody arranges anything under the old timetable")
 	town.behaviour = behaviour_model::TIMETABLE;
 	Simulation simulation(options_for(town, 88));
 	CHECK_EQUAL(watch(simulation, 3).size(), 0u);
+}
+
+TEST("meet-ups: a town that does not ask for them has none, and its file does not mention them")
+{
+	scenario town = sociable_town();
+	CHECK_EQUAL(scenario().meet_ups, 0.0);
+	town.meet_ups = 0;
+	Simulation simulation(options_for(town, 3));
+	size_t arranged = 0;
+	for (int minute = 0; minute < 7 * 1440; minute++)
+	{
+		simulation.step();
+		arranged += simulation.behaviour.meet_ups().size();
+	}
+	CHECK_EQUAL(arranged, 0u);
+
+	std::string path = (std::filesystem::temp_directory_path() / "covidsim_meet_ups.cvsn").string();
+	auto saved = [&path](const scenario& what)
+	{
+		CHECK_EQUAL(save_scenario(what, path), "");
+		std::ifstream in(path, std::ios::binary);
+		return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	};
+	CHECK(saved(town).find("MEET") == std::string::npos);
+	town.meet_ups = 0.5;
+	CHECK(saved(town).find("MEET") != std::string::npos);
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, path), "");
+	CHECK_EQUAL(loaded.meet_ups, 0.5);
+	std::filesystem::remove(path);
+}
+
+TEST("meet-ups: they are switched on by name, as a chance")
+{
+	scenario_editor editor;
+	editor.start(sociable_town());
+	std::ostringstream out;
+	CHECK_EQUAL(run_command(editor, "set meet_ups 0.25", out), "");
+	CHECK_EQUAL(editor.town().meet_ups, 0.25);
+	scenario town = editor.town();
+	town.meet_ups = 1.5;
+	CHECK(!check_scenario(town).empty());
 }

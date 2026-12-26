@@ -1,6 +1,5 @@
 #include "Scenario.h"
 
-#include <array>
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -353,7 +352,17 @@ namespace
 		if (in.left() >= sizeof(double)) town.disease.outside_the_home = in.real();
 	}
 
-	const std::array<section, 12> SECTIONS = { {
+	// A town where friends never ask each other along has no such section, so its file is the same as it was before they could.
+	void write_meet_ups(writer& out, const scenario& town)
+	{
+		if (town.meet_ups != scenario().meet_ups) out.real(town.meet_ups);
+	}
+	void read_meet_ups(reader& in, scenario& town)
+	{
+		town.meet_ups = in.real();
+	}
+
+	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
 		{ "DATA", write_data, read_data },
@@ -366,7 +375,8 @@ namespace
 		{ "HLTH", write_health, read_health },
 		{ "GRDN", write_gardens, read_gardens },
 		{ "GRID", write_grid, read_grid },
-	} };
+		{ "MEET", write_meet_ups, read_meet_ups },
+	};
 
 	// The settings that can be read and changed by name.
 	struct setting
@@ -457,6 +467,7 @@ namespace
 			SETTING("disease.isolation_spread", disease.isolation_spread),
 			SETTING("disease.outside_the_home", disease.outside_the_home),
 			SETTING("disease.admitted_after", disease.admitted_after),
+			SETTING("meet_ups", meet_ups),
 			{ "behaviour",
 				[](const scenario& town) { return std::string(town.behaviour == behaviour_model::TIMETABLE ? "timetable" : "rules"); },
 				[](scenario& town, const std::string& text)
@@ -568,6 +579,7 @@ std::string check_scenario(const scenario& town)
 	if (!between(disease.hospital_spread, 0, 1)) return "How much an inpatient spreads needs to be between 0 and 1.";
 	if (!between(disease.isolation_spread, 0, 1)) return "How much someone keeping apart spreads needs to be between 0 and 1.";
 	if (!between(disease.outside_the_home, 0, 1000)) return "The scaling outside the home needs to be between 0 and 1,000.";
+	if (!between(town.meet_ups, 0, 1)) return "The chance of asking friends along needs to be between 0 and 1.";
 	if (!between(disease.admitted_after, 0, 1)) return "When someone is taken in needs to be between 0 and 1.";
 	if (!between(disease.indoor_multiplier, 0, 1000)) return "The indoor multiplier needs to be between 0 and 1,000.";
 	if (!between(disease.outdoor_multiplier, 0, 1000)) return "The outdoor multiplier needs to be between 0 and 1,000.";
@@ -629,6 +641,7 @@ std::string save_scenario(const scenario& town, const std::string& filepath)
 	{
 		writer contents;
 		section.write(contents, town);
+		if (contents.bytes.empty()) continue; // nothing to say, and whoever reads the file will use the usual values
 		body.section(section.tag, contents);
 	}
 	writer file;

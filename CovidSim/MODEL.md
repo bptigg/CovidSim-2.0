@@ -89,10 +89,37 @@ they mix. Clubs meet weekly at a place that suits them, and how dangerous each i
 loudly people behave there rather than from any figure of its own: a choir in a hall is the most dangerous gathering
 in the town, a running club in the park is close to harmless.
 
-**Friends ask friends along** (work in progress, stage 8). Someone going somewhere sociable may ask a few people they
-know, for within the hour or a better time in the next few days. Each answers for themselves, so illness, tiredness,
-work and distance all count. Those who accept set off early enough to walk there, may still think better of it, and go
-home when they have had enough.
+**Friends ask friends along**, in a scenario that says so: `set meet_ups 1`. The figure is the chance that the most
+sociable person, about to go somewhere sociable, asks a few people they know, for within the hour or a better time in
+the next few days. It is 0 unless it is set, and then every run is what it was before there were any meet-ups. Each
+person asked answers for themselves, so illness, tiredness, work and distance all count. Those who accept set off early
+enough to walk there, may still think better of it, and go home when they have had enough. How many are asked, how much
+more an invitation is worth than an idle fancy (six times), and how often people let each other down (up to one time in
+five) are guesses, listed at the top of `Meetups.cpp`.
+
+What it does to the example market town of 600 people, with `meet_ups` at 1, against the same town without:
+
+| | without | with |
+| --- | --- | --- |
+| waking hours at home a day | 7.84 | 7.75 |
+| hours out a week, not at work, school or in hospital | 8.0 | 8.5 |
+| meet-ups each person goes to a week | none | about 0.7, mostly in pairs |
+| people each early case infects, `outside_the_home` at 28 | 3.88 (give or take 0.18) | 3.87 (give or take 0.17) |
+| share caught at home | 24% | 26% |
+| at work, shops and school | 53% | 52% |
+| in pubs, cafes and restaurants | 2% | 3% |
+| in hospital | 17% | 16% |
+| on public transport | 1% | 1% |
+| out of doors | 0.2% | 0.3% |
+
+The first two rows and the shares are from ten runs of 60 days started by five cases, and the infections per case from
+24 runs of 16 days started by fifty. So meet-ups make little difference to the disease in a town this size, and three
+things were already outside the ranges above before they came: too much is caught at school, too little in pubs, cafes
+and restaurants, and slightly too much in hospital. R0 is also nearer four than three, so `outside_the_home` needs
+fitting again, best done once with everything else that changes how people mix, and not for meet-ups alone.
+
+Meet-ups die out as a town grows. With the market town laid side by side to hold 21,600 people, each person goes to
+about 0.05 a week. Friends are drawn from the whole town, so in a big one they live too far away to walk to the same pub.
 
 ## How long people stay
 

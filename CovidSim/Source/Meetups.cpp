@@ -19,7 +19,6 @@ namespace
 {
 	const uint32_t MINUTES_IN_DAY = 1440;
 
-	const double THINKS_TO_ASK = 1.0;          // times how sociable they are: the chance of asking anyone at all
 	const int FEWEST_ASKED = 2;                // friends, if they have as many; not all of them will come
 	const int MOST_ASKED = 8;                  // and only the most sociable ask so many
 	const double ASKED_BY_A_FRIEND = 6.0;      // how much more an invitation draws people out than an idle fancy does
@@ -137,7 +136,7 @@ bool Behaviour::find_a_time(const resident& who, meeting& plan, uint32_t minute_
 		if (!free_then(who, starts, plan.lasts, minute_count, day)) continue;
 		bool today = starts / MINUTES_IN_DAY == minute_count / MINUTES_IN_DAY;
 		times.push_back(starts);
-		how_good.push_back(how_it_suits(type, who.plan.age, minute, that_day, today ? weather : WHO_KNOWS_THE_WEATHER));
+		how_good.push_back(how_it_suits(1, type, who.plan.age, minute, that_day, today ? weather : WHO_KNOWS_THE_WEATHER));
 	}
 	if (times.empty()) return false;
 	uint32_t starts = times[(size_t)rng::Discrete_distribution(how_good)];
@@ -151,17 +150,19 @@ bool Behaviour::find_a_time(const resident& who, meeting& plan, uint32_t minute_
 bool Behaviour::ask_friends_along(size_t person, int where, double hours, uint32_t minute_count, int minute_of_day,
 	CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places, bool feels_ill)
 {
+	//Everything else here follows from somebody asking, so a town without meet-ups stops at this and draws nothing.
+	if (m_asks_friends <= 0) return false;
 	resident& who = m_people[person];
 	building_type type = places.at((size_t)where).type;
 	if (!friends_meet_at(type) || !who.meeting_up.empty()) return false; //one thing on the go at a time
-	if (!rng::Chance(THINKS_TO_ASK * who.traits.sociability) || !willing_to_meet(person, feels_ill)) return false;
+	if (!rng::Chance(m_asks_friends * who.traits.sociability) || !willing_to_meet(person, feels_ill)) return false;
 
 	//They ask only those who could be let in, whatever the friends themselves might think. They may well ask someone who
 	//is in hospital, or worse, who will not answer.
 	std::vector<uint32_t> to_ask;
 	for (uint32_t them : who.friends)
 	{
-		if (how_it_suits(type, m_people[them].plan.age, minute_of_day, day, weather) > 0) to_ask.push_back(them);
+		if (how_it_suits(1, type, m_people[them].plan.age, minute_of_day, day, weather) > 0) to_ask.push_back(them);
 	}
 	if (to_ask.empty()) return false;
 	rng::shuffle(to_ask);
@@ -215,7 +216,7 @@ void Behaviour::answer_friends(size_t person, uint32_t minute_count, CONSTANTS::
 		}
 		bool today = starts / MINUTES_IN_DAY == minute_count / MINUTES_IN_DAY;
 		double wanted = (GLAD_TO_BE_ASKED + who.needs.company) * who.traits.sociability * ASKED_BY_A_FRIEND * worth_the_trip(from_home)
-			* how_it_suits(place.type, who.plan.age, plan.starts, day_of(starts, minute_count, day),
+			* how_it_suits(1, place.type, who.plan.age, plan.starts, day_of(starts, minute_count, day),
 				today ? weather : WHO_KNOWS_THE_WEATHER);
 		if (!rng::Chance(wanted / (wanted + wants_to_stay_in(who, feels_ill)))) continue;
 		plan.who.push_back((uint32_t)person);
