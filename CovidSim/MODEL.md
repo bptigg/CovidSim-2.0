@@ -150,3 +150,26 @@ The effects of these rules have not yet been measured and written up (stage 8 is
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
 minute of every run and none would move the answer as much as the uncertainty already in the figures above.
+
+## Planned (TBC)
+
+None of this is built yet, and details may change.
+
+**Outdoor spread fix (TBC).** With the default sizes a passer-by is looked for in nine squares but the chance is worked
+out for one, which looks to overstate outdoor spread by up to about nine times. To be proved by a test first.
+
+**Leaving in time (TBC).** People allow for the whole journey, waits included, decline what they cannot reach, and head
+steadily for where they are going. Public transport should then be quicker than walking.
+
+**Flexible schedules (TBC).** People block out their own day around sleep, work, school and promises, and move hobbies
+and rest about. Something coming up makes things just before it less tempting. Pubs cloud judgement the longer they stay.
+
+**Judgement and body stress (TBC).** Drink and illness affect judgement, in lateness and in life choices generally.
+Stress, from bad sources and from good ones such as exercise, affects the chance of infection and recovery. How severe
+symptoms are comes later.
+
+**A much larger town (TBC),** with the disease figures fitted again once everything above is in.
+
+**Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
+social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the
+model. A trained network would have access to the same hooks. Which flags to offer is settled once the model is built.
