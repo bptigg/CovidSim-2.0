@@ -1,5 +1,7 @@
 # Council 9: fares and zone charges in route finding (26 December 2026)
 
+> Route finding here is replaced by Council 10 (2026-12-26-fares-in-the-search.md). Charge records, knowledge and choice rules stand.
+
 Seven members, all Sonnet. All seven agreed. Replaces the Council 8 line "route finding knows nothing about money":
 it still adds no money to road costs, but it can avoid charged zones. Sizes are estimates. Nothing is built.
 
