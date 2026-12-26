@@ -185,8 +185,11 @@ Stress, from bad sources and from good ones such as exercise, affects the chance
 symptoms are comes later.
 
 **Drink, stress and fitness in more detail (TBC).** Alcohol adds to body stress as well as clouding judgement, and
-illness clouds it too. Fitness builds over weeks and helps with infection and recovery. Some symptom grades may follow,
-but are not to be built yet.
+illness clouds it too. Fitness builds over weeks and helps with infection and recovery. Symptom severity is described below.
+
+**Symptom severity (TBC).** Each case is given a severity from 0 to 1, drawn once when the person falls ill, with body
+stress shifting the odds. Five levels are read from it: none, mild, moderate, serious and severe. Severe means needing a
+bed, and hospital and death totals by age stay as they are now. It is built after body stress and before the refit.
 
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
 
@@ -207,6 +210,11 @@ read as `public_anger`. Money and patience could also feed body stress.
 | Fairness | rules hit their group hardest | rules apply evenly |
 
 Furlough could be a setting of its own, 0 to 100% of wages covered: more costs the budget more but keeps more at home.
+
+Approval does not move in straight steps. The lower it already is, the more a setback takes off and the less good news
+puts back. As a starting point, a loss is multiplied by 1.5 minus approval and a gain by 0.5 plus approval, so at 20%
+approval a 10 point setback costs 13 and 10 points of good news give 7. At 80% it is the other way round. A slow drift
+back towards each person's usual level stops everyone ending up at one extreme.
 
 **Pushback and riots (TBC).** Low approval that lasts climbs a ladder, district by district: grumbling, quiet
 rule-breaking, protests, then riots, usually set off by a spark such as a new rule or a U-turn. Protests are crowds that
