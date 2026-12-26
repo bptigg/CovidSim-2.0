@@ -113,9 +113,9 @@ What it does to the example market town of 600 people, with `meet_ups` at 1, aga
 | out of doors | 0.2% | 0.3% |
 
 The first two rows and the shares are from ten runs of 60 days started by five cases, and the infections per case from
-24 runs of 16 days started by fifty. So meet-ups make little difference to the disease in a town this size, and three
-things were already outside the ranges above before they came: too much is caught at school, too little in pubs, cafes
-and restaurants, and slightly too much in hospital. R0 is also nearer four than three, so `outside_the_home` needs
+24 runs of 16 days started by fifty. So meet-ups make little difference to the disease in a town this size, and what was
+outside the ranges above before they came still is: too much is caught at school, too little in pubs, cafes and
+restaurants and on public transport, and slightly too much in hospital. R0 is also nearer four than three, so `outside_the_home` needs
 fitting again, best done once with everything else that changes how people mix, and not for meet-ups alone.
 
 Meet-ups die out as a town grows. With the market town laid side by side to hold 21,600 people, each person goes to
