@@ -6,16 +6,27 @@
 //
 // It knows nothing of who is travelling or what they could catch: Travel puts whole journeys together out of these.
 //
-// There are no roads yet, so everything goes over open ground. The ways of getting about do not measure that alike.
-// People walk up and across, vehicles go in a straight line, and people judge by the straight line too when they are
-// only wondering whether somewhere is near. Results depend on each, so each is kept as it was.
+// In a town with no roads, everything goes over open ground. The ways of getting about do not measure that alike. People
+// walk up and across, vehicles go in a straight line, and people judge by the straight line too when they are only
+// wondering whether somewhere is near. Results depend on each, so each is kept as it was.
+//
+// Where there are roads, everyone goes by the quickest way along those that they may use, from the road nearest to where
+// they are to the door of where they are going. All of them measure that alike. Trains, light rail and rapid transit have
+// tracks of their own and still go straight. Where no road leads the whole way, people cross open ground rather than be
+// stranded; cut_off_places in Roads.h says where that is.
+//
+// The roads have to stay as they are while this is in use, because the ways along them are remembered. Not for use by two
+// threads at once.
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include "Scenario.h"
 #include "Walking.h"
+
+class road_ways;
 
 class Routes
 {
@@ -26,46 +37,47 @@ public:
 	explicit Routes(const scenario& town);
 
 	// On foot. How long a walk really takes, on average if people wander.
-	double walk_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const { return m_pace.minutes(x1, y1, x2, y2); }
+	double walk_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const 
+	{
+		return m_pace.minutes(m_on_foot ? squares_by_road(x1, y1, x2, y2) : walking_pace::squares(x1, y1, x2, y2));
+	}
 
 	// How long it looks, to someone deciding whether to walk or find a lift or a bus. Less than it really takes.
 	double walk_at_a_glance(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return straight_line(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
+		return how_far(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
 	}
 
-	// The square to make for next on the way there: with no roads, the end of the walk.
-	square walk_towards(uint32_t /*x1*/, uint32_t /*y1*/, uint32_t x2, uint32_t y2) const { return { x2, y2 }; }
+	// The square to make for next on the way there: with no roads, the end of the walk. It depends only on where someone
+	// is and where they are going, so whoever strays finds their way back.
+	square walk_towards(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return m_on_foot ? next_square(x1, y1, x2, y2) : square{ x2, y2 };
+	}
 
 	// Whether people step straight there or wander, and when they pause.
 	const walking_pace& pace() const { return m_pace; }
 
 	// By car, without the time it takes to park or to get in and out, and where a car is when it has gone this share of
 	// the way, from 0 to 1.
-	uint32_t drive_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
-	{
-		return (uint32_t)std::ceil(straight_line(x1, y1, x2, y2) / m_car_squares_a_minute);
-	}
-	square along_the_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const
-	{
-		return part_way(x1, y1, x2, y2, share);
-	}
+	uint32_t drive_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
+	square along_the_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const;
 
 	// From one stop to the next, without the time spent standing at either, and where the vehicle is on the way.
 	uint32_t ride_minutes(transport_type type, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
-	square along_the_line(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const
-	{
-		return part_way(x1, y1, x2, y2, share);
-	}
+	square along_the_line(transport_type type, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const;
 
 	// How far away somewhere is, in squares, to someone choosing where to go.
-	double how_far(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const { return straight_line(x1, y1, x2, y2); }
+	double how_far(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return m_on_foot ? squares_by_road(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
+	}
 
 	// The same to someone asked out by friends. It is worked out another way that can differ in the last digit, which is
 	// enough to give another run from the same seed, so the two stay apart until something else changes the results.
 	double how_far_to_meet(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return std::hypot((double)x2 - x1, (double)y2 - y1);
+		return m_on_foot ? squares_by_road(x1, y1, x2, y2) : std::hypot((double)x2 - x1, (double)y2 - y1);
 	}
 
 private:
@@ -75,6 +87,10 @@ private:
 	double m_car_squares_a_minute = 5;
 	bool m_real_speeds = false;
 	uint32_t m_metres_per_square = 80;
+	std::shared_ptr<const road_ways> m_on_foot, m_by_car, m_by_bus; // null where there are no roads for them
+
+	double squares_by_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
+	square next_square(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
 
 	static double straight_line(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
 	{

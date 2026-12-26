@@ -1,7 +1,9 @@
 #include "Roads.h"
 
+#include "Editor.h"
+
 #include <algorithm>
-#include <limits>
+#include <map>
 
 namespace
 {
@@ -199,19 +201,82 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 	}
 
 	// A chosen door may not be on the nearest road. The ground between it and the building goes with it, or whoever came
-	// out would turn back for the nearest road after a step.
+	// out would turn back for the nearest road after a step. Plots may overlap, and then the later has the ground, but not
+	// if its door is on roads that do not join the other's: people could be sent to and fro between the two for ever.
 	for (const scenario_door& door : town.doors)
 	{
 		uint32_t onto = m_nearest[at(door.onto.x, door.onto.y)];
 		if (!(square_of(onto) == door.onto)) continue; // on a road these users cannot take
 		m_chosen[key_of(door.building.x, door.building.y)] = onto;
+		std::vector<uint64_t> plot;
+		bool clash = false;
 		for (uint32_t y = std::min(door.building.y, door.onto.y); y <= std::max(door.building.y, door.onto.y); y++)
 		{
 			for (uint32_t x = std::min(door.building.x, door.onto.x); x <= std::max(door.building.x, door.onto.x); x++)
 			{
-				uint32_t& nearest = m_nearest[at(x, y)];
-				if (!(square_of(nearest) == road_point{ x, y })) nearest = onto;
+				if (square_of(m_nearest[at(x, y)]) == road_point{ x, y }) continue; // a road
+				auto taken = m_plots.find(key_of(x, y));
+				if (taken != m_plots.end() && network(taken->second) != network(onto)) clash = true;
+				plot.push_back(key_of(x, y));
 			}
 		}
+		if (!clash) for (uint64_t square : plot) m_plots[square] = onto;
 	}
+}
+
+size_t road_map::networks() const
+{
+	size_t count = 0;
+	for (uint32_t i = 0; i < m_network.size(); i++) count += m_network[i] == i;
+	return count;
+}
+
+std::vector<std::string> cut_off_places(const scenario& town, size_t most_named)
+{
+	std::vector<std::string> problems;
+	if (town.roads.empty()) return problems;
+
+	struct place { std::string what; uint32_t x, y; };
+	std::vector<place> places;
+	for (auto& building : town.buildings) places.push_back({ type_name(building.type), building.x, building.y });
+	for (auto& station : town.stations) places.push_back({ "station", station.x, station.y });
+
+	for (road_user who : { road_user::FOOT, road_user::CAR })
+	{
+		if (places.empty() || (who == road_user::CAR && town.cars.owned == 0)) continue;
+		std::string way = who == road_user::FOOT ? "No way on foot by road" : "No way by car by road";
+		road_map roads(town, who);
+		if (roads.empty())
+		{
+			problems.push_back(way + " anywhere in the town.");
+			continue;
+		}
+		std::map<uint32_t, size_t> served;
+		for (const place& one : places) served[roads.network(roads.door(one.x, one.y))]++;
+		auto main = std::max_element(served.begin(), served.end(), [](auto& a, auto& b) { return a.second < b.second; });
+		size_t cut_off = 0;
+		std::string names;
+		for (const place& one : places)
+		{
+			if (roads.network(roads.door(one.x, one.y)) == main->first) continue;
+			if (cut_off++ < most_named) names += (names.empty() ? "" : ", ") + one.what + " " + std::to_string(one.x) + " " + std::to_string(one.y);
+		}
+		if (cut_off == 0) continue;
+		if (cut_off > most_named) names += " and " + std::to_string(cut_off - most_named) + " more";
+		problems.push_back(way + " to the rest of the town from " + std::to_string(cut_off) + (cut_off == 1 ? " place: " : " places: ") + names + ".");
+	}
+
+	road_map roads(town, road_user::BUS);
+	for (auto& line : town.lines)
+	{
+		if (line.type != transport_type::BUS || line.stops.size() < 2) continue;
+		for (size_t i = 0; i + (line.loop ? 0 : 1) < line.stops.size(); i++)
+		{
+			const scenario_station& from = town.stations[line.stops[i]], & to = town.stations[line.stops[(i + 1) % line.stops.size()]];
+			if (!roads.empty() && roads.network(roads.door(from.x, from.y)) == roads.network(roads.door(to.x, to.y))) continue;
+			problems.push_back("No way for buses on " + line.name + " by road from " + std::to_string(from.x) + " " + std::to_string(from.y)
+				+ " to " + std::to_string(to.x) + " " + std::to_string(to.y) + ".");
+		}
+	}
+	return problems;
 }

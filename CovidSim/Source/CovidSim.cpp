@@ -4,6 +4,7 @@
 
 #include "Log.h"
 #include "Output.h"
+#include "Roads.h"
 #include "Simulation.h"
 
 #ifdef _WIN32
@@ -75,6 +76,8 @@ int main(int argc, char* argv[])
 	}
 	std::cout << options.town.name << ": " << options.town.people << " people, " << options.town.days << " days, " << options.town.disease.name << std::endl;
 	std::cout << "Seed: " << options.seed << std::endl;
+
+	for (const std::string& problem : cut_off_places(options.town, 10)) std::cout << problem << " They cross open ground instead." << std::endl;
 
 	Simulation simulation(options);
 	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,

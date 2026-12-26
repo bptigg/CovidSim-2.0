@@ -4,6 +4,7 @@
 // cut off. How long it takes to go along them is worked out in CovidSim/Source/Routes.cpp.
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -15,6 +16,11 @@ void join_roads(scenario& town);
 
 // A road through this square that this user may go along, or null.
 const scenario_road* road_at(const scenario& town, road_point where, road_user who);
+
+// Which places cannot be reached by road from most of the others, on foot and (if anyone has one) by car, and which bus
+// lines have stops that no road joins. A sentence about each, naming no more places than asked; none if all is well.
+// People still get to such places, but over open ground.
+std::vector<std::string> cut_off_places(const scenario& town, size_t most_named = SIZE_MAX);
 
 // Calls visit(x, y) for every square a road goes through, in order. Those where it turns or joins another come once.
 template<typename Visit> void for_each_square(const scenario_road& road, Visit visit)
@@ -67,8 +73,19 @@ public:
 	const spot& junction(uint32_t which) const { return m_spots[m_junctions[which]]; }
 	road_point square_of(uint32_t which) const { return { m_spots[which].x, m_spots[which].y }; }
 
-	// The spot someone at this square makes for to get onto the roads: the nearest, or the door of whoever's plot it is.
 	uint32_t nearest(uint32_t x, uint32_t y) const { return m_nearest[(size_t)y * m_width + x]; }
+
+	// The spot someone at this square makes for to get onto this network of roads: the nearest, or the chosen door of
+	// whoever's plot it is. If the nearest is on another network, so is the answer.
+	uint32_t way_onto(uint32_t network_wanted, uint32_t x, uint32_t y) const
+	{
+		if (!m_plots.empty())
+		{
+			auto found = m_plots.find(((uint64_t)x << 32) | y);
+			if (found != m_plots.end() && network(found->second) == network_wanted) return found->second;
+		}
+		return nearest(x, y);
+	}
 
 	// The spot that a building or station on this square opens onto.
 	uint32_t door(uint32_t x, uint32_t y) const
@@ -88,6 +105,8 @@ public:
 		return m_network[here.junction != NONE ? here.junction : m_stretches[here.along].start];
 	}
 
+	size_t networks() const; // how many there are that do not join
+
 	const way_out* ways_begin(uint32_t junction) const { return m_ways.data() + m_first_way[junction]; }
 	const way_out* ways_end(uint32_t junction) const { return m_ways.data() + m_first_way[junction + 1]; }
 
@@ -100,5 +119,6 @@ private:
 	std::vector<uint32_t> m_first_way;
 	std::vector<uint32_t> m_network;    // of each junction
 	std::vector<uint32_t> m_nearest;    // spot, for each square of the town
-	std::unordered_map<uint64_t, uint32_t> m_chosen;
+	std::unordered_map<uint64_t, uint32_t> m_chosen; // building to spot, for doors that were chosen
+	std::unordered_map<uint64_t, uint32_t> m_plots;  // and the same for the ground between the two
 };

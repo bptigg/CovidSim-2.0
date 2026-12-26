@@ -485,11 +485,11 @@ void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
 }
 
 //How far along the way from one stop to the next, as the square it is on.
-std::pair<uint32_t, uint32_t> Transport::between_stops(size_t from_station, size_t to_station, double how_far, const Places& places) const
+std::pair<uint32_t, uint32_t> Transport::between_stops(const line& along, size_t from_station, size_t to_station, double how_far, const Places& places) const
 {
 	const Places::building& from = places.at(from_station);
 	const Places::building& to = places.at(to_station);
-	return m_routes->along_the_line(from.x, from.y, to.x, to.y, how_far);
+	return m_routes->along_the_line(along.type, from.x, from.y, to.x, to.y, how_far);
 }
 
 std::pair<uint32_t, uint32_t> Transport::where_it_is(const vehicle& one, const Places& places) const
@@ -497,7 +497,7 @@ std::pair<uint32_t, uint32_t> Transport::where_it_is(const vehicle& one, const P
 	const line& along = m_lines[one.which_line];
 	uint32_t leg_minutes = minutes_of_leg(along, one);
 	double how_far = one.waiting_at_stop || leg_minutes == 0 ? 0.0 : std::min(1.0, (double)one.minutes_along / leg_minutes);
-	return between_stops(along.stops[one.leg].station, along.stops[next_stop(along, one)].station, how_far, places);
+	return between_stops(along, along.stops[one.leg].station, along.stops[next_stop(along, one)].station, how_far, places);
 }
 
 size_t Transport::next_stop(const line& along, const vehicle& one)
@@ -568,7 +568,7 @@ void Transport::run_vehicles(Places& places, Enviroment& world)
 		}
 		if (next == here) continue;
 
-		auto [x, y] = between_stops(along.stops[here].station, along.stops[next].station,
+		auto [x, y] = between_stops(along, along.stops[here].station, along.stops[next].station,
 			leg_minutes == 0 ? 1.0 : std::min(1.0, (double)one.minutes_along / leg_minutes), places);
 		places.move(one.place, x, y);
 	}

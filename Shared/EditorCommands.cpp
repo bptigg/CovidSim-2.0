@@ -323,6 +323,7 @@ namespace
 			{ "door", "door <x> <y> <road x> <road y>" },
 			{ "remove-door", "remove-door <x> <y>" },
 			{ "doors", "doors" },
+			{ "cut-off", "cut-off" },
 			{ "set", "set <setting> <value>" },
 			{ "disease", "disease covid|flu" },
 			{ "map", "map [x1 y1 x2 y2]" },
@@ -555,6 +556,12 @@ namespace
 		if (command == "lines") list_lines(town, out);
 		if (command == "roads") list_roads(town, out);
 		if (command == "doors") list_doors(town, out);
+		if (command == "cut-off")
+		{
+			auto problems = cut_off_places(town);
+			for (auto& problem : problems) out << problem << "\n";
+			if (problems.empty()) out << (town.roads.empty() ? "There are no roads, so people cross open ground.\n" : "Nowhere is cut off.\n");
+		}
 		if (command == "show") summary(town, out);
 		if (command == "help") out << command_help();
 		if (command == "undo") return editor.undo();

@@ -16,7 +16,12 @@ struct walking_pace
 	// longest it can be. Without, it is only the average.
 	double minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		double steps = squares(x1, y1, x2, y2);
+		return minutes(squares(x1, y1, x2, y2));
+	}
+
+	// The same for a walk of so many squares, whichever way it goes.
+	double minutes(double steps) const
+	{
 		if (!with_purpose) return steps * 1.2; // each step astray has to be made up
 		return pause_every < 2 ? steps : steps + std::ceil(steps / (pause_every - 1));
 	}
