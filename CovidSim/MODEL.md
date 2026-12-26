@@ -188,6 +188,26 @@ read as `public_anger`. Money and patience could also feed body stress.
 
 Furlough could be a setting of its own, 0 to 100% of wages covered: more costs the budget more but keeps more at home.
 
+**Pushback and riots (TBC).** Low approval that lasts climbs a ladder, district by district: grumbling, quiet
+rule-breaking, protests, then riots, usually set off by a spark such as a new rule or a U-turn. Protests are crowds that
+can spread the disease. Riots shut damaged places, hurt people, take hospital beds and lower trust further. The rules can
+read the level of unrest.
+
+**Difficulty (TBC).** Presets that set the virus and the public separately, so an easy virus can meet an angry town.
+
+| Level | Virus | Public |
+|---|---|---|
+| Easy | slow, mild | trusting |
+| Normal | today's figures | mixed |
+| Hard | faster, deadlier | sceptical |
+| Nightmare | new variants appear | short fuse |
+
+**Demographics (TBC).** The population varies in social, political, ethnic, religious and economic background, and this
+plays into both the public response and infection. It should act through things the model can follow: household size and
+generations, crowding, work and whether it can be done from home, money, health, places of worship and gatherings, access
+to care and vaccines, and trust in government. Any remaining difference between groups is a setting with a cited source,
+off by default. No group is given a tendency to riot or to break rules just for being that group.
+
 ### Example rules (TBC: the language does not exist yet and every name is made up)
 
 Later rules beat earlier ones. No free-form loops. Chance uses the run's seed, so a run can be replayed.
