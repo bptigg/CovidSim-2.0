@@ -256,6 +256,11 @@ the person changes their mind or dies before the last stop of it; `lost at stop`
 left behind is not a lost trip in itself. Vehicles have no staff yet, so all the staff in the record work at stations.
 Keeping the record draws nothing at random: the market town gives the same curves to the last person as before there was one.
 
+**With and without, seed by seed.** `Tests/paired.h` runs a town with and without something from the same seeds and prints the
+average difference, with one standard error. Over 20 seeds of a week, 100 commuters and an `infection_chance` of 0.001,
+stations allowed to hold ten times as many people change nothing in any run. With the bus line 54.4 people have still not
+caught it, and without it 69.4: 15.1 fewer, give or take 6.8, with 24.6 infections aboard or at the stops.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that

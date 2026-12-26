@@ -6,6 +6,7 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "paired.h"
 #include "Simulation.h"
 #include "Transport.h"
 
@@ -426,4 +427,38 @@ TEST("transport: whoever a full bus leaves at the stop is counted")
 	CHECK_EQUAL(simulation.transport.record().by_line()[0].left_behind, 50u);
 	CHECK_EQUAL(simulation.transport.record().by_stop()[0].left_behind, 50u);
 	CHECK_EQUAL(simulation.transport.record().by_line()[0].lost, 0u); // they can still catch the next
+}
+
+namespace
+{
+	const int SEEDS = 20, DAYS = 7;
+
+	scenario catching_commuters()
+	{
+		scenario town = commuter_line();
+		town.disease.infection_chance = 0.001;
+		return town;
+	}
+}
+
+TEST("transport, in pairs: stations that may hold more people, but never need to, change nothing at all")
+{
+	scenario usual = catching_commuters(), roomier = usual;
+	for (scenario_station& station : roomier.stations) station.capacity = 2000; // 200 before, which is everyone twice over
+	size_t different = 0;
+	for (auto& [off, on] : run_pairs("roomier stations", usual, roomier, SEEDS, DAYS)) different += !(off == on);
+	CHECK_EQUAL(different, 0u);
+}
+
+TEST("transport, in pairs: without its buses the town has no trips, and nobody catches it on one")
+{
+	scenario with = catching_commuters(), without = with;
+	without.lines.clear();
+	size_t wrong = 0;
+	for (auto& [off, on] : run_pairs("buses", without, with, SEEDS, DAYS))
+	{
+		wrong += off.trips.started != 0 || on.trips.started == 0;
+		wrong += on.trips.finished + on.trips.lost > on.trips.started;
+	}
+	CHECK_EQUAL(wrong, 0u);
 }
