@@ -42,7 +42,7 @@ rather than running past certainty.
 ## Cars and lifts
 
 A town has no cars unless its scenario gives it some, with `set cars.owned 0.78` or so, and a town without them runs
-exactly as it did before there were any. A household with a car keeps it outside the house. One person has it at a time,
+exactly as it did before there were any. A household with a car keeps it on its drive or near by (see "Parking"). One person has it at a time,
 and whoever takes it keeps it until it is home again. Cars are only for journeys too far to walk comfortably. Someone
 with a long way to go and no car asks for a lift: from whoever of their household is setting off that minute, then from
 a friend who is, and then from someone at home with nothing on, who makes a journey of it. Asking takes a minute, so in
@@ -402,7 +402,8 @@ or not they have seen the closure. That is not realistic, and it stands until pe
 The program prints how often each of these happened at the end of a run with changes in it. Before people and cars went as
 near as they could by road, 160 runs of four versions of the market town, with up to six closures each at random, left nobody stuck
 and no bus out of service once every road had reopened. Since then, four runs of ten days of a small town with 24 closures in each lost no car, left nobody stuck
-and had every car home again at the end, after about a thousand journeys parked short. With none planned, 182 runs of 91 versions of seven towns, with and without roads and cars, came out the same to the last digit as before.
+and had every car home again at the end, after about a thousand journeys parked short. With none planned and no limits on parking, 702 runs of 351 versions of 27 towns, with and
+without roads and cars, came out the same to the last digit as before.
 In the town of 10,000, two long roads closed for a day made no difference to the running time that could be told from chance. What closures do to the disease has not been measured.
 
 ## How long people stay
