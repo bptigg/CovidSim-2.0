@@ -107,12 +107,36 @@ else it is a car park for anyone, in place of any kerb there.
 
 No place ever has more cars in it than it has spaces. The one exception is a car whose driver dies or is taken ill at the wheel, or
 that closed roads leave nowhere to go: if there is no space where it stops, it stands there without, is counted, and is
-back in its own space at four in the morning, or the first morning that open roads lead there.
+back in its own space at four in the morning. If closed roads keep it from there, it is moved to the nearest free space that it can get to, and
+if there is none, stands there until the next night.
+
+**With roads closed,** drivers make for the nearest space that an open road leads to, and nobody sets out for one on a closed road.
+A car that is already on the last stretch of its way when that closes may finish it and park there. Cars that are shut in keep their
+spaces.
 
 At the end of a run the program prints the spaces of each kind, the most that were taken at once and how many drivers were turned away, the
 minutes spent looking for spaces and walking from them, the journeys where the car went home, and the minutes people spent
-sharing a car, a bus or a train. Tests follow every car for ten days in two crowded towns, checking each minute that no place is over its
-limit and no car is lost.
+sharing a car, a bus or a train. Tests follow every car for ten days in five crowded towns, three of them with roads closing and
+reopening for the first week, checking each minute that no place is over its limit and no car is lost.
+
+**What it does to the disease**, measured on 26 December 2026 with nothing fitted again. The market town with cars, meet-ups and everything
+under "Getting there on time" on, five people ill at the start, 14 days, and the same 20 seeds each time. "Tight" is half the houses with a drive, one space beside each building,
+0.1 for each member of staff and 0.04 for each visitor:
+
+| | no limits | the usual limits | tight |
+| --- | --- | --- | --- |
+| caught it, of 600 | 505 | 494 (11 fewer, give or take 14) | 501 (4 fewer, give or take 23) |
+| journeys by car | 15,163 | 15,254 | 15,021 |
+| drivers turned away | 0 | 134 | 3,392 |
+| journeys where the car went home | 0 | 0 | 122 |
+| minutes people spent sharing a car | 37,920 | 38,137 | 36,063 |
+| minutes people spent on buses and trains | 34,899 | 35,419 | 35,538 |
+
+Neither difference can be told from chance, so nothing here says that parking changes how the disease spreads. In the market town the usual limits
+hardly bite. With a drive at every house, a first car never runs short at home.
+
+**Speed.** Three days of a town of 10,000 with 0.78 of households owning a car took 1.8% longer with the usual limits than with none, and 0.7% longer in one very
+short of spaces, over three seeds each. The aim was under 5%.
 
 ## Outdoors
 

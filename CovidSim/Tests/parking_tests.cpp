@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <map>
+#include <random>
 #include <set>
 #include <sstream>
 
@@ -483,6 +484,181 @@ TEST("parking: a week in a crowded town leaves no place over its limit, no car u
 			<< watching.turned_away() << " turned away, " << troubles.gone_home << " taken home, " << troubles.dropped << " dropped, " << troubles.no_space << " with no space\n";
 		CHECK(watching.simulation.cars.journeys() > 300);
 		CHECK(watching.turned_away() > 20);
+		CHECK_EQUAL(stuck, 0u);
+		CHECK_EQUAL(watching.too_many, 0u);
+		CHECK_EQUAL(watching.wrong, 0u);
+		CHECK_EQUAL(watching.driving_nowhere, 0u);
+	}
+}
+
+TEST("parking: with the street to work closed, cars go to the nearest space an open road leads to, and none goes to a closed one")
+{
+	simulation_options options;
+	options.seed = 2;
+	options.town = commuters();
+	options.town.buildings[8].y = 16; // up the street from where the road joins it
+	options.town.parking.at_work = 0.25;
+	options.town.car_parks = { { { 58, 9 }, 5 }, { { 50, 9 }, 20 } };
+	join_roads(options.town);
+	options.town.changes = { { change_type::ROAD_CLOSES, 60, "Works" }, { change_type::ROAD_REOPENS, 1440 + 60, "Works" }, { change_type::ROAD_CLOSES, 1440 + 720, "Works" },
+		{ change_type::ROAD_REOPENS, 2 * 1440 + 720, "Works" } };
+	watched town(options);
+	town.run_to(1, 12 * 60);
+	size_t out = 8 - town.cars_at_home();
+	CHECK(out > 5);
+	CHECK_EQUAL(town.simulation.cars.parking().parked_at(58, 9), 5u);
+	CHECK_EQUAL(town.simulation.cars.parking().parked_at(50, 9), out - 5);
+	CHECK_EQUAL(town.simulation.cars.parked_short(), out);
+	CHECK(town.at(8) >= 14);
+	town.run_to(1, 23 * 60);
+	CHECK_EQUAL(town.cars_at_home(), 8u);
+	// open again, and then it closes with the cars at work, which keep their spaces while their drivers walk
+	town.run_to(2, 11 * 60);
+	uint32_t at_work = town.simulation.cars.parking().parked_at(71, 16);
+	CHECK_EQUAL(at_work, 4u);
+	size_t home = town.cars_at_home();
+	town.run_to(3, 5 * 60);
+	CHECK_EQUAL(town.simulation.cars.parking().parked_at(71, 16), 4u);
+	CHECK_EQUAL(town.cars_at_home(), home);
+	CHECK_EQUAL(town.at(8), 0u);
+	town.run_to(4, 23 * 60);
+	CHECK_EQUAL(town.cars_at_home(), 8u);
+	CHECK_EQUAL(town.too_many + town.wrong + town.driving_nowhere, 0u);
+}
+
+TEST("parking: a car with no space is moved in the night, to its own if it can be got there and to the nearest free one if not")
+{
+	size_t without = 0;
+	for (int minute = 2; minute < 16; minute += 3) // of the drive, when the driver dies
+	{
+		simulation_options options;
+		options.seed = 2;
+		options.town = commuters();
+		watched town(options);
+		while (town.simulation.cars.journeys() == 0 && town.minutes < 1440) town.run_to(1, town.minutes + 1);
+		town.run_to(1, town.minutes + minute);
+		size_t which = 0;
+		while (which < 7 && !town.simulation.cars.all()[which].moving) which++;
+		const Cars::car& car = town.simulation.cars.all()[which];
+		if (!car.moving) continue;
+		town.simulation.agents[(size_t)car.taken_by]->set_infection_state(Agent::infection_state::DEAD);
+		town.run_to(1, 23 * 60);
+		without += car.no_space;
+		CHECK(car.space != car.own_space);
+		town.run_to(2, 5 * 60);
+		CHECK(!car.no_space && car.space == car.own_space && car.taken_by == NOWHERE);
+		CHECK_EQUAL(town.too_many + town.wrong + town.driving_nowhere, 0u);
+	}
+	CHECK(without > 0);
+
+	// the only space at work is taken, the road home has closed, and what is free is further from work than home is
+	simulation_options options;
+	options.seed = 2;
+	options.town = commuters();
+	options.town.roads[1].points = { { 1, 10 }, { 70, 10 } };
+	join_roads(options.town);
+	options.town.parking.at_work = options.town.parking.kerb = 0;
+	options.town.car_parks = { { { 68, 9 }, 1 }, { { 1, 11 }, 10 } };
+	watched open(options);
+	while (open.simulation.cars.troubles().searching == 0 && open.simulation.cars.troubles().gone_home == 0 && open.minutes < 1440) open.run_to(1, open.minutes + 1); // until one is turned away
+	options.town.changes = { { change_type::ROAD_CLOSES, (uint32_t)open.minutes - 3, "Homes" }, { change_type::ROAD_REOPENS, 2 * 1440 + 60, "Homes" } };
+	watched town(options);
+	town.run_to(1, 12 * 60);
+	std::vector<size_t> had_none;
+	for (size_t i = 0; i < 8; i++) if (town.simulation.cars.all()[i].no_space) had_none.push_back(i);
+	CHECK(had_none.size() > 0);
+	for (size_t i : had_none) town.simulation.agents[(size_t)town.simulation.cars.all()[i].taken_by]->set_infection_state(Agent::infection_state::DEAD); // or they would fetch it
+	town.run_to(2, 4 * 60 - 1);
+	for (size_t i : had_none) CHECK(town.simulation.cars.all()[i].no_space);
+	town.run_to(2, 5 * 60);
+	for (size_t i : had_none) CHECK(!town.simulation.cars.all()[i].no_space && town.simulation.cars.all()[i].space != town.simulation.cars.all()[i].own_space);
+	CHECK(town.simulation.cars.parking().parked_at(1, 11) >= had_none.size());
+	town.run_to(4, 23 * 60);
+	for (size_t i : had_none) CHECK_EQUAL(town.simulation.cars.all()[i].space, town.simulation.cars.all()[i].own_space); // once the road is open
+	CHECK_EQUAL(town.too_many + town.wrong + town.driving_nowhere, 0u);
+}
+
+TEST("parking: in a crowded town with roads closing and opening for a week, every rule still holds")
+{
+	std::mt19937 random(9);
+	for (unsigned int seed = 1; seed <= 3; seed++)
+	{
+		simulation_options options;
+		options.seed = seed;
+		scenario& town = options.town;
+		town.grid_size = 40;
+		town.people = 250;
+		town.cars.owned = 1;
+		town.cars.furthest_walk = 5;
+		town.travel.walk_with_purpose = seed % 2;
+		town.travel.leave_early_for_work = town.travel.leave_in_time = town.travel.real_speeds = true;
+		town.meet_ups = 0.5;
+		town.parking.drives = 0.5;
+		town.parking.kerb = 1;
+		town.parking.at_work = 0.1;
+		town.parking.at_venues = 0.05;
+		town.car_parks = { { { 10, 30 }, 6 } };
+		for (uint32_t i = 0; i < 36; i++) for (uint32_t row : { 5, 15, 25 }) town.buildings.push_back(building_at(2 + i, row, building_type::HOUSE, 3));
+		town.buildings.push_back(building_at(20, 36, building_type::GENERIC_WORK, 200, 100));
+		town.buildings.push_back(building_at(5, 36, building_type::PUB, 80, 6));
+		town.buildings.push_back(building_at(35, 36, building_type::SUPERMARKET, 80, 8));
+		for (uint32_t line : { 1, 6, 16, 26, 37 })
+		{
+			town.roads.push_back(road("A" + std::to_string(line), { { 1, line }, { 38, line } }));
+			town.roads.push_back(road("U" + std::to_string(line), { { line, 1 }, { line, 38 } }));
+		}
+		join_roads(town);
+		for (int i = 0; i < 40; i++)
+		{
+			uint32_t closes = 300 + random() % (6 * 1440);
+			std::string name = town.roads[random() % town.roads.size()].name;
+			town.changes.push_back({ change_type::ROAD_CLOSES, closes, name });
+			town.changes.push_back({ change_type::ROAD_REOPENS, closes + 100 + (uint32_t)(random() % 1500), name });
+		}
+		for (auto& one : town.roads) town.changes.push_back({ change_type::ROAD_REOPENS, 8 * 1440, one.name });
+		CHECK_EQUAL(check_scenario(town), "");
+		watched watching(options);
+		size_t onto_closed = 0, stuck = 0, still_without = 0;
+		std::map<size_t, int> stood;
+		auto on_a_line = [](uint32_t value) { return value == 1 || value == 6 || value == 16 || value == 26 || value == 37 ? 1 : 0; };
+		std::vector<int> still(town.people, 0);
+		std::vector<std::pair<unsigned int, unsigned int>> at(town.people);
+		for (int minute = 1; minute <= 10 * 1440; minute++)
+		{
+			watching.run_to(1, minute);
+			const Simulation& simulation = watching.simulation;
+			for (size_t i = 0; i < simulation.cars.all().size(); i++)
+			{
+				const Cars::car& car = simulation.cars.all()[i];
+				const Places::building& here = simulation.places.at(car.place);
+				bool just_parked = !car.moving && stood[i]++ == 0;
+				if (car.moving) stood[i] = 0;
+				// whoever was already on the last stretch of the way when it closed is let in, and nobody else
+				if (just_parked && minute > 1 && !car.no_space && on_a_line(here.y) + on_a_line(here.x) > 0)
+				{
+					int open = 0, closed = 0;
+					auto look = [&](uint32_t x, uint32_t y) { (simulation.routes.along_a_closed_road(here.x, here.y, x, y) ? closed : open)++; };
+					if (on_a_line(here.y)) { look(here.x - 1, here.y); look(here.x + 1, here.y); }
+					if (on_a_line(here.x)) { look(here.x, here.y - 1); look(here.x, here.y + 1); }
+					onto_closed += open == 0;
+				}
+				if (minute == 10 * 1440) still_without += car.no_space;
+			}
+			for (size_t i = 0; i < still.size(); i++)
+			{
+				const Agent& agent = *simulation.agents[i];
+				bool idle = agent.get_inside() == NOWHERE && agent.get_location() == at[i] && agent.get_infection_state() != Agent::infection_state::DEAD;
+				still[i] = idle ? still[i] + 1 : 0;
+				at[i] = agent.get_location();
+				stuck += still[i] == 120;
+			}
+		}
+		const Cars& cars = watching.simulation.cars;
+		std::cout << "    seed " << seed << ": " << cars.all().size() << " cars, " << cars.journeys() << " journeys, " << cars.parked_short() << " parked short, " << watching.turned_away() << " turned away, "
+			<< cars.troubles().gone_home << " taken home, " << cars.troubles().no_space << " with no space, " << onto_closed << " onto a road as it closed\n";
+		CHECK(cars.parked_short() > 20);
+		CHECK(onto_closed * 100 <= cars.journeys());
+		CHECK_EQUAL(still_without, 0u);
 		CHECK_EQUAL(stuck, 0u);
 		CHECK_EQUAL(watching.too_many, 0u);
 		CHECK_EQUAL(watching.wrong, 0u);

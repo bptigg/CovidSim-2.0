@@ -1072,7 +1072,21 @@ void Cars::clear_the_streets(Places& places, const std::vector<std::shared_ptr<A
 		if (alive(keeper) && is_at(keeper, places.at(one.place))) continue; //at work on the night shift, say
 		if (one.left && fit_to_drive(keeper) && !one.no_space) continue;
 		const Places::building& stands = places.at(one.place);
-		if (drive(stands.x, stands.y, one.own_x, one.own_y) == Routes::NO_WAY) continue;
+		if (drive(stands.x, stands.y, one.own_x, one.own_y) == Routes::NO_WAY)
+		{
+			if (!one.no_space) continue;
+			int which = m_parking.nearest_free(stands.x, stands.y, std::numeric_limits<double>::infinity(), [&](uint32_t which)
+			{
+				return drive(stands.x, stands.y, m_parking.groups()[which].x, m_parking.groups()[which].y) != Routes::NO_WAY;
+			});
+			if (which == NOWHERE) continue; //until tomorrow night
+			m_parking.release(stands.x, stands.y, NOWHERE, false);
+			places.move(one.place, m_parking.groups()[(size_t)which].x, m_parking.groups()[(size_t)which].y);
+			one.no_space = false;
+			one.left = true;
+			park(one, which, places);
+			continue;
+		}
 		m_parking.release(stands.x, stands.y, one.space, false);
 		one.no_space = one.left = one.closed_off = false;
 		places.move(one.place, one.own_x, one.own_y);
