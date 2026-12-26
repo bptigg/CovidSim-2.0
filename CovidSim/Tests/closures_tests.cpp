@@ -642,6 +642,7 @@ namespace
 		town.travel.walk_with_purpose = town.travel.leave_early_for_work = town.travel.leave_in_time = true;
 		town.cars.owned = town.cars.drivers = 1;
 		town.cars.second_car = 0;
+		town.parking.limits = false; // parking_tests.cpp has those
 		town.buildings = { building_at(2, 6, building_type::HOUSE, 10), building_at(70, 6, building_type::GENERIC_WORK, 20) };
 		town.buildings.back().staff = 20;
 		join_roads(town);
@@ -669,7 +670,10 @@ namespace
 				auto now = car(i);
 				if (!simulation.cars.all()[i].moving) standing[now]++;
 				if (were.size() <= i) were.push_back(now);
-				jumps += std::abs((int)were[i].first - (int)now.first) + std::abs((int)were[i].second - (int)now.second) > 6;
+				could_be_moved.resize(simulation.cars.all().size());
+				bool cleared_away = could_be_moved[i] && minute_was == 4 * 60;
+				could_be_moved[i] = simulation.cars.all()[i].no_space; // and then it is moved in the night
+				if (!cleared_away) jumps += std::abs((int)were[i].first - (int)now.first) + std::abs((int)were[i].second - (int)now.second) > 6;
 				were[i] = now;
 			}
 			for (uint32_t x = 0; x < 72; x++) for (uint32_t y = 0; y < 72; y++)
@@ -678,7 +682,9 @@ namespace
 				wrong_spaces += simulation.cars.parking().parked_at(x, y) != (here == standing.end() ? 0 : here->second);
 			}
 		}
-		void step() { simulation.step(); look(); }
+		void step() { minute_was = simulation.minute_of_day(); simulation.step(); look(); }
+		std::vector<bool> could_be_moved;
+		int minute_was = 0;
 		void run_to(int day, int minute) { while (minutes < (day - 1) * 1440 + minute) { step(); minutes++; } }
 		int minutes = 0;
 	};

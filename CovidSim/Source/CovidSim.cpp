@@ -106,9 +106,28 @@ int main(int argc, char* argv[])
 		const Transport::disruption& buses = simulation.transport.disrupted();
 		std::cout << "Because of closed roads: " << simulation.movement().walks_over_open_ground() << " walks partly over open ground, " << simulation.cars.not_driven()
 			<< " journeys not driven, " << simulation.cars.sent_round() << " cars sent another way, " << simulation.cars.parked_short() << " journeys parked short, "
-			 << simulation.cars.walks_back() << " walks back to a car, "
 			<< buses.lines_diverted << " bus lines diverted, " << buses.stops_missed << " stops missed out, " << buses.lines_suspended << " lines suspended, "
 			<< buses.put_down_early << " people put down early" << std::endl;
+	}
+
+	const Cars& cars = simulation.cars;
+	const Parking& parking = cars.parking();
+	if (cars.walks_back() > 0) std::cout << "Cars left away from the door: " << cars.walks_back() << " walks back to one" << std::endl;
+	if (parking.limited() && options.town.cars.owned > 0)
+	{
+		const Cars::parking_troubles& troubles = cars.troubles();
+		const char* const KINDS[] = { "On drives", "At the kerb", "For staff", "For visitors" };
+		for (size_t kind = 0; kind < (size_t)parking_kind::COUNT; kind++)
+		{
+			const Parking::tally& all = parking.all_of((parking_kind)kind);
+			if (all.spaces > 0) std::cout << KINDS[kind] << ": " << all.spaces << " parking spaces, " << all.most_taken << " taken at the busiest, " << all.turned_away << " drivers turned away" << std::endl;
+		}
+		std::cout << "Parking: " << troubles.searching << " minutes looking for a space, " << troubles.walking << " walking from one, "
+			<< troubles.gone_home << " journeys where the car went home (" << troubles.dropped << " given up after that), " << troubles.no_space << " cars left where they may not be" << std::endl;
+		std::cout << "Minutes spent sharing: a car " << troubles.sharing_a_car << ", a bus or train " << simulation.transport.minutes_aboard() << std::endl;
+		size_t wanted = troubles.no_car + cars.all().size();
+		if (troubles.no_car > 0) std::cout << troubles.no_car << " of " << wanted << " cars had nowhere to be kept, so their households do without"
+			<< (troubles.no_car * 20 > wanted ? ". That is a lot: give more houses a drive, or the streets more spaces." : ".") << std::endl;
 	}
 
 	std::cout << "Infected: " << simulation.infection->num_infected() << std::endl;

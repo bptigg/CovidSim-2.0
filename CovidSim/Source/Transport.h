@@ -25,6 +25,7 @@ public:
 
 	// The place numbers of every vehicle, in no particular order.
 	const std::vector<size_t>& vehicles() const { return m_vehicle_places; }
+	size_t minutes_aboard() const { return m_minutes_aboard; } // that people have spent on them, all added up
 
 	// Call it when a road closes or reopens, with the routes as they were, before the vehicles run. Buses go round by other
 	// roads. Stops they cannot reach are missed out, and a line with fewer than two left stops running. A bus on the move
@@ -130,6 +131,7 @@ private:
 	std::vector<line> m_lines;
 	std::vector<vehicle> m_vehicles;
 	std::vector<size_t> m_vehicle_places;
+	size_t m_minutes_aboard = 0;
 	std::vector<journey> m_journeys;
 	RideRecord m_record;
 	size_t m_first_station = 0;                     // its place number; stations are numbered from there

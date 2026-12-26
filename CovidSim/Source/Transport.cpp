@@ -471,6 +471,7 @@ void Transport::run_vehicles(Places& places, Enviroment& world)
 	for (size_t i = 0; i < m_vehicles.size(); i++)
 	{
 		vehicle& one = m_vehicles[i];
+		m_minutes_aboard += places.at(one.place).inside.size();
 		if (one.where != vehicle::straying::NOT)
 		{
 			stray(i, places, world);

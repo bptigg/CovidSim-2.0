@@ -351,6 +351,41 @@ namespace
 		town.cars.out_of_their_way = in.number<uint32_t>();
 	}
 
+	// Left out when every setting has its usual value.
+	void write_parking(writer& out, const scenario& town)
+	{
+		if (town.parking == parking_settings()) return;
+		out.number((uint8_t)town.parking.limits);
+		out.real(town.parking.drives);
+		out.number(town.parking.drive_spaces);
+		out.real(town.parking.kerb);
+		out.real(town.parking.kerb_on_roads);
+		out.number(town.parking.kerb_without_roads);
+		out.real(town.parking.at_work);
+		out.real(town.parking.at_school);
+		out.real(town.parking.at_hospital);
+		out.real(town.parking.at_venues);
+		out.number(town.parking.home_walk);
+		out.number(town.parking.furthest_walk);
+		out.number(town.parking.tries);
+	}
+	void read_parking(reader& in, scenario& town)
+	{
+		town.parking.limits = in.number<uint8_t>() != 0;
+		town.parking.drives = in.real();
+		town.parking.drive_spaces = in.number<uint32_t>();
+		town.parking.kerb = in.real();
+		town.parking.kerb_on_roads = in.real();
+		town.parking.kerb_without_roads = in.number<uint32_t>();
+		town.parking.at_work = in.real();
+		town.parking.at_school = in.real();
+		town.parking.at_hospital = in.real();
+		town.parking.at_venues = in.real();
+		town.parking.home_walk = in.number<uint32_t>();
+		town.parking.furthest_walk = in.number<uint32_t>();
+		town.parking.tries = in.number<uint32_t>();
+	}
+
 	void write_behaviour(writer& out, const scenario& town)
 	{
 		out.number((uint8_t)town.behaviour);
@@ -561,6 +596,7 @@ namespace
 		{ "AGES", write_ages, read_ages },
 		{ "AIR ", write_air, read_air },
 		{ "CARS", write_cars, read_cars },
+		{ "PARK", write_parking, read_parking },
 		{ "BHVR", write_behaviour, read_behaviour },
 		{ "HLTH", write_health, read_health },
 		{ "GRDN", write_gardens, read_gardens },
@@ -685,6 +721,19 @@ namespace
 			SETTING("cars.family_lifts", cars.family_lifts),
 			SETTING("cars.friend_lifts", cars.friend_lifts),
 			SETTING("cars.out_of_their_way", cars.out_of_their_way),
+			SETTING("parking.limits", parking.limits),
+			SETTING("parking.drives", parking.drives),
+			SETTING("parking.drive_spaces", parking.drive_spaces),
+			SETTING("parking.kerb", parking.kerb),
+			SETTING("parking.kerb_on_roads", parking.kerb_on_roads),
+			SETTING("parking.kerb_without_roads", parking.kerb_without_roads),
+			SETTING("parking.at_work", parking.at_work),
+			SETTING("parking.at_school", parking.at_school),
+			SETTING("parking.at_hospital", parking.at_hospital),
+			SETTING("parking.at_venues", parking.at_venues),
+			SETTING("parking.home_walk", parking.home_walk),
+			SETTING("parking.furthest_walk", parking.furthest_walk),
+			SETTING("parking.tries", parking.tries),
 			SETTING("meet_ups", meet_ups),
 			SETTING("travel.leave_in_time", travel.leave_in_time),
 			SETTING("travel.leave_early_for_work", travel.leave_early_for_work),
@@ -862,6 +911,14 @@ std::string check_scenario(const scenario& town)
 	if (!between(town.cars.seats, 1, 9)) return "A car needs between 1 and 9 seats.";
 	if (!between(town.cars.speed, 1, 200)) return "Cars need to go at between 1 and 200 kilometres an hour.";
 	if (!between(town.cars.furthest_walk, 0, MINUTES_IN_DAY)) return "The furthest walk needs to be a day or less.";
+	if (!between(town.parking.drives, 0, 1)) return "The share of houses with a drive needs to be between 0 and 1.";
+	for (double spaces : { (double)town.parking.drive_spaces, town.parking.kerb, town.parking.kerb_on_roads, (double)town.parking.kerb_without_roads,
+		town.parking.at_work, town.parking.at_school, town.parking.at_hospital, town.parking.at_venues })
+	{
+		if (!between(spaces, 0, 1000)) return "Each number of parking spaces needs to be between 0 and 1,000.";
+	}
+	if (!between(town.parking.home_walk, 0, 60) || !between(town.parking.furthest_walk, 0, 60)) return "The walk from a parking space needs to be an hour or less.";
+	if (!between(town.parking.tries, 1, 100)) return "People need to try between 1 and 100 places to park.";
 	if (!between(town.cars.out_of_their_way, 0, MINUTES_IN_DAY)) return "The time spent on a lift needs to be a day or less.";
 
 	for (auto* text : { &town.name, &disease.name, &town.population_pyramid, &town.population_race_dist, &town.adult_medical_data, &town.child_medical_data })

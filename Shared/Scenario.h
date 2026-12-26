@@ -227,6 +227,27 @@ struct car_settings
 	bool operator==(const car_settings&) const = default;
 };
 
+// Where cars may stand. Cars can park anywhere if there are no limits, as they always could before there were any. Every
+// number here is a placeholder that nobody has checked against anything. See "Parking" in CovidSim/MODEL.md.
+struct parking_settings
+{
+	bool limits = true;
+	double drives = 1;              // the share of houses with a drive
+	uint32_t drive_spaces = 1;      // on each
+	double kerb = 10;               // cars along each 80 metres of street
+	double kerb_on_roads = 0;       // and of road, as against street
+	uint32_t kerb_without_roads = 4; // beside each building in a town where no roads are laid
+	double at_work = 0.5;           // for each member of staff on a shift
+	double at_school = 0.3;         // for each member of staff
+	double at_hospital = 0.3;       // for each member of staff
+	double at_venues = 0.2;         // for each visitor there is room for: shops, pubs, parks and so on
+	uint32_t home_walk = 5;         // minutes; the furthest that a household keeps its car
+	uint32_t furthest_walk = 10;    // minutes; how far from where they are going people look for a space at first
+	uint32_t tries = 3;             // full places, before they give that up
+
+	bool operator==(const parking_settings&) const = default;
+};
+
 // How people get to places on time. Each part has a switch of its own, so that what it does can be told apart, and with
 // all of them off people travel as they did before there were any. See "Getting there on time" in CovidSim/MODEL.md.
 struct travel_settings
@@ -253,6 +274,7 @@ struct scenario
 	disease_profile disease;
 	age_bands ages;
 	car_settings cars;
+	parking_settings parking;
 	behaviour_model behaviour = behaviour_model::RULES;
 	double meet_ups = 0; // the chance that the most sociable person, about to go out, asks friends along; 0 for never
 	travel_settings travel;

@@ -68,6 +68,46 @@ Every figure here is an assumption, those for owning and driving included, and n
 Travel Survey. `cars.drivers` is the share of grown-ups who can drive in households that have a car, and at least one of
 them always can.
 
+### Parking
+
+There is a limit on where cars can stand, in every town that has cars, unless its scenario says `set parking.limits off`. With no limits and no
+roads closed, a town runs exactly as it did before there were any. **Every number here is a placeholder with no source**,
+and each is a setting:
+
+| Spaces | How many | Who for | Setting |
+| --- | --- | --- | --- |
+| on a drive | 1, at every house | the household | `parking.drives` (the share of houses that have one), `parking.drive_spaces` |
+| at the kerb of a street | 10 for every 80 metres | anyone | `parking.kerb` |
+| along a road, as against a street | 0 | anyone | `parking.kerb_on_roads` |
+| beside each building, in a town with no roads | 4 | anyone | `parking.kerb_without_roads` |
+| at work | 0.5 for each member of staff on a shift | its staff | `parking.at_work` |
+| at a school | 0.3 for each member of staff | its staff | `parking.at_school` |
+| at a hospital | 0.3 for each member of staff | its staff | `parking.at_hospital` |
+| at a shop, pub, park and so on | 0.2 for each visitor there is room for | whoever is going there | `parking.at_venues` |
+
+Parts of a space are rounded up. A square that both a road and a street go through counts as road.
+
+**At home.** Every car, second cars too, has a space of its own for the whole run: on the drive, or else at a kerb within 5
+minutes' walk (`parking.home_walk`), where nobody else can stand even while it is away. If there is neither, the household does
+without that car, and the program says at the end how many did. A car in its own space is at home, and anyone in the household who drives
+can take it. If that is down the street they walk to it first, and so does somebody giving a lift, with whoever they are taking if they are
+at home as well.
+
+**Anywhere else.** A driver makes for the nearest space that they may use, in a straight line, within 10 minutes' walk (`parking.furthest_walk`),
+and only finds out whether it is full when they get there. Whoever else was going there gets out, and the driver tries
+the next. After three full ones (`parking.tries`), or with none left to try, they take the car home, go some other way,
+and do not try to drive there again until four the next morning. Letting people in and out needs no space. The time that a journey
+is reckoned to take has the walks to and from the car in it, but not the chance of finding places full.
+
+No place ever has more cars in it than it has spaces. The one exception is a car whose driver dies or is taken ill at the wheel, or
+that closed roads leave nowhere to go: if there is no space where it stops, it stands there without, is counted, and is
+back in its own space at four in the morning, or the first morning that open roads lead there.
+
+At the end of a run the program prints the spaces of each kind, the most that were taken at once and how many drivers were turned away, the
+minutes spent looking for spaces and walking from them, the journeys where the car went home, and the minutes people spent
+sharing a car, a bus or a train. Tests follow every car for ten days in two crowded towns, checking each minute that no place is over its
+limit and no car is lost.
+
 ## Outdoors
 
 Out in the town the air is unbounded: there is no room to fill, so only the second term exists. The one thing that
@@ -320,7 +360,8 @@ or not they have seen the closure. That is not realistic, and it stands until pe
   the walks at both ends in it. Only a car whose driver has died or is too ill to fetch it is home by four in the morning, as
   before, and then only once an open road leads there. Nobody makes a special trip to fetch a car they have no use for yet, and
   a lift is never given to somebody waiting where the car cannot reach.
-  Limits on parking spaces are still to be built: any number of cars can stand at one junction, or outside one building.
+  That is without limits on parking. With them, which is usual, the car makes for the nearest space that an open road leads to instead of a
+  junction (see "Parking"). If there is none within reach it goes home, or if it cannot get home either it stops where it is.
 - **By bus.** Buses go round by other roads, never across country because of a closure. Stops on a closed road, or cut off by
   one, are missed out; where a line is cut in pieces it keeps the piece with the most stops. With fewer than two stops left
   it stops running. Riders who can no longer reach their stop get off at the next one, or where the bus has to stop, and
