@@ -539,13 +539,20 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(const std::s
 	return std::make_pair(x, y);
 }
 
+std::pair<unsigned int, unsigned int> Movement::makes_for(const Agent& target_agent)
+{
+	auto [x, y] = target_agent.get_location();
+	auto [end_x, end_y] = target_agent.get_target_location();
+	if (target_agent.number() >= m_headings.size()) m_headings.resize((size_t)target_agent.number() + 1);
+	return m_routes.walk_towards(x, y, end_x, end_y, m_headings[target_agent.number()]);
+}
+
 //One square nearer, across or up, or nowhere if this is their minute to pause. Which of the two is drawn by how far there
 //is to go each way, so that people keep roughly to a straight line without all treading the same one.
 std::pair<unsigned int, unsigned int> Movement::agent_purposeful_walk(const std::shared_ptr<Agent>& target_agent)
 {
 	auto [x, y] = target_agent->get_location();
-	auto [end_x, end_y] = target_agent->get_target_location();
-	auto [to_x, to_y] = m_routes.walk_towards(x, y, end_x, end_y);
+	auto [to_x, to_y] = makes_for(*target_agent);
 	if (m_routes.pace().pausing(m_minute, target_agent->number())) return { x, y };
 	unsigned int across = x < to_x ? to_x - x : x - to_x, up = y < to_y ? to_y - y : y - to_y;
 	if (across + up == 0) return { x, y };
@@ -563,8 +570,7 @@ Matrix<double> Movement::generate_move_matrix(const std::shared_ptr<Agent>& targ
 
 	Matrix<double> move_matrix(1, 4, 0);
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
-	std::pair<unsigned int, unsigned int> end = target_agent->get_target_location();
-	std::pair<unsigned int, unsigned int> target = m_routes.walk_towards(location.first, location.second, end.first, end.second);
+	std::pair<unsigned int, unsigned int> target = makes_for(*target_agent);
 
 	double to_x = (double)target.first - (double)location.first;
 	double to_y = (double)target.second - (double)location.second;

@@ -282,8 +282,10 @@ a busy road, and roads cannot be closed during a run. A town with no roads runs 
 
 Measured on 26 December 2026, with a street every four squares each way:
 
-- **Speed.** A town of 10,000 people took 17% longer to run than without roads, over five pairs of runs of four or five
-  days (11% to 30%). The aim was under 10%.
+- **Speed.** A town of 10,000 people takes about 10% longer to run than without roads, over six pairs of three-day runs
+  (8% to 13%), and about 8% longer once the first day, when the ways are first worked out, is over. The aim was under
+  10%, so it is met on average but not every time. Before the last of the work on speed it was 18%
+  (17% to 20%).
 - **Punctuality.** In the market town, 2.6% of journeys were late against 2.2% without roads.
 - **Disease.** Over 12 pairs of 30-day runs of the market town, each begun by one case, 37 people had caught it on average
   against 16, a difference of 20 give or take 16. That is too uncertain to say that roads change it. Nothing has been

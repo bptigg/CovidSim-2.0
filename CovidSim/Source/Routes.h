@@ -53,11 +53,42 @@ public:
 		return how_far(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
 	}
 
+	// What someone on foot remembers of the way: which junction or door they are making for along the street they are on.
+	// The answer only changes when they get there, leave the street or think of somewhere else to go, so there is no need
+	// to find the way again at every step. Nothing is lost by forgetting it, or by handing one person another's.
+	class heading
+	{
+	public:
+		// Whether what they remember is still right for someone here who is going there.
+		bool still_leads_to(uint32_t x, uint32_t y, uint32_t end_x, uint32_t end_y) const
+		{
+			return end_x == m_end_x && end_y == m_end_y && within(x, m_from_x, m_to_x) && within(y, m_from_y, m_to_y)
+				&& (x != m_to_x || y != m_to_y)
+				&& !(within(x, m_door_x, end_x) && within(y, m_door_y, end_y)); // or they could turn off here
+		}
+
+	private:
+		friend class Routes;
+		friend class road_ways;
+		uint32_t m_from_x = 0, m_from_y = 0, m_to_x = 0, m_to_y = 0; // the ends of a straight piece of street
+		uint32_t m_end_x = UINT32_MAX, m_end_y = UINT32_MAX;         // where they are going: nowhere yet
+		uint32_t m_door_x = 0, m_door_y = 0;                         // and the square of road it opens onto
+
+		static bool within(uint32_t value, uint32_t a, uint32_t b) { return a < b ? value >= a && value <= b : value >= b && value <= a; }
+	};
+
 	// The square to make for next on the way there: with no roads, the end of the walk. It depends only on where someone
-	// is and where they are going, so whoever strays finds their way back.
+	// is and where they are going, so whoever strays finds their way back. What they remember never changes it.
+	square walk_towards(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, heading& remembered) const
+	{
+		if (!m_on_foot) return { x2, y2 };
+		if (remembered.still_leads_to(x1, y1, x2, y2)) return { remembered.m_to_x, remembered.m_to_y };
+		return next_square(x1, y1, x2, y2, remembered);
+	}
 	square walk_towards(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		return m_on_foot ? next_square(x1, y1, x2, y2) : square{ x2, y2 };
+		heading nothing;
+		return walk_towards(x1, y1, x2, y2, nothing);
 	}
 
 	// Whether people step straight there or wander, and when they pause.
@@ -102,7 +133,7 @@ private:
 	std::shared_ptr<const road_ways> m_on_foot, m_by_car, m_by_bus; // null where there are no roads for them
 
 	double squares_by_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
-	square next_square(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
+	square next_square(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, heading& remembered) const;
 
 	static double straight_line(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
 	{

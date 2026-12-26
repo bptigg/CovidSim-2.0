@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <queue>
 #include <random>
@@ -290,6 +291,117 @@ TEST("routes: on any roads, everyone arrives, by the shortest way there is")
 	}
 	CHECK(by_road > 500);
 	CHECK(chosen_doors > 30);
+}
+
+// The rest remember what was worked out before, which saves a great deal of time and must never change an answer.
+
+namespace
+{
+	// Streets all over a small town, a dead end, a loop that touches itself, and a road that joins none of them. Some doors
+	// are on roads that are not the nearest, with other roads in between.
+	scenario tangled_town()
+	{
+		scenario town = open_town({ road("A", { { 2, 2 }, { 26, 2 }, { 26, 20 }, { 2, 20 }, { 2, 2 } }, 40), road("B", { { 8, 2 }, { 8, 20 } }, 20),
+			road("C", { { 2, 11 }, { 26, 11 } }), road("D", { { 14, 11 }, { 14, 16 }, { 20, 16 }, { 20, 11 } }), road("E", { { 26, 6 }, { 30, 6 } }),
+			road("Cut", { { 11, 2 }, { 11, 11 } }, 0, false, false), road("Apart", { { 2, 28 }, { 20, 28 } }) });
+		town.grid_size = 32;
+		for (auto [x, y] : { road_point{ 0, 0 }, { 5, 6 }, { 9, 5 }, { 17, 13 }, { 14, 14 }, { 23, 18 }, { 30, 7 }, { 10, 27 }, { 12, 24 }, { 28, 14 } })
+		{
+			town.buildings.push_back(building_at(x, y));
+		}
+		town.doors = { { { 5, 6 }, { 11, 9 } }, { { 9, 5 }, { 2, 8 } }, { { 23, 18 }, { 14, 13 } } };
+		return town;
+	}
+}
+
+TEST("routes: someone who remembers where they are heading takes the same way as someone who asks at every step")
+{
+	std::mt19937 random(5);
+	Routes routes(tangled_town());
+	std::vector<scenario_building> places = tangled_town().buildings;
+	size_t remembered = 0, steps = 0, different = 0;
+	Routes::heading mind; // one for everybody, so that it is often about another journey altogether
+	for (int journey = 0; journey < 3000; journey++)
+	{
+		uint32_t x = random() % 32, y = random() % 32;
+		size_t where = random() % places.size();
+		for (int minute = 0; minute < 150; minute++)
+		{
+			if (minute % 40 == 39) where = random() % places.size(); // they think of somewhere else to be
+			const scenario_building& there = places[where];
+			if (x == there.x && y == there.y) break;
+			steps++;
+			remembered += mind.still_leads_to(x, y, there.x, there.y);
+			auto next = routes.walk_towards(x, y, there.x, there.y, mind);
+			different += next != routes.walk_towards(x, y, there.x, there.y);
+			if (journey % 2 && random() % 6 == 0) // half of them wander off now and then
+			{
+				uint32_t which = random() % 4;
+				if (which == 0 && x > 0) x--;
+				else if (which == 1 && x < 31) x++;
+				else if (which == 2 && y > 0) y--;
+				else if (which == 3 && y < 31) y++;
+			}
+			else if (next.first != x && (next.second == y || random() % 2)) x < next.first ? x++ : x--;
+			else if (next.second != y) y < next.second ? y++ : y--;
+		}
+	}
+	CHECK_EQUAL(different, 0u);
+	CHECK(remembered > steps / 3); // or there would be no point in it
+}
+
+TEST("routes: asking about the same journeys again and again gives the same answers as asking once")
+{
+	scenario town = tangled_town();
+	Routes asked_often(town);
+	std::mt19937 random(7);
+	size_t different = 0, part_way = 0;
+	auto check = [&](uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, const Routes& fresh)
+	{
+		different += asked_often.how_far(x1, y1, x2, y2) != fresh.how_far(x1, y1, x2, y2);
+		different += asked_often.walk_minutes(x1, y1, x2, y2) != fresh.walk_minutes(x1, y1, x2, y2);
+		different += asked_often.drive_minutes(x1, y1, x2, y2) != fresh.drive_minutes(x1, y1, x2, y2);
+		double share = (random() % 11) / 10.0;
+		auto where = asked_often.along_the_drive(x1, y1, x2, y2, share);
+		different += where != fresh.along_the_drive(x1, y1, x2, y2, share);
+		part_way += share > 0 && share < 1;
+	};
+	// Every square to every building and back, which is thousands of journeys, and then a mixture of them again
+	std::vector<std::array<uint32_t, 4>> all;
+	for (uint32_t square = 0; square < 32 * 32; square++) for (auto& there : town.buildings)
+	{
+		all.push_back({ square % 32, square / 32, there.x, there.y });
+		all.push_back({ there.x, there.y, square % 32, square / 32 });
+	}
+	for (int round = 0; round < 3; round++)
+	{
+		std::shuffle(all.begin(), all.end(), random);
+		size_t i = 0;
+		while (i < all.size())
+		{
+			Routes fresh(town);
+			for (size_t end = std::min(all.size(), i + 2000); i < end; i++) check(all[i][0], all[i][1], all[i][2], all[i][3], fresh);
+		}
+	}
+	CHECK_EQUAL(different, 0u);
+	CHECK(part_way > 1000);
+}
+
+TEST("routes: a vehicle goes the same way whether it is followed minute by minute or looked for once")
+{
+	scenario town = tangled_town();
+	town.lines.resize(1); // so that there are buses
+	Routes followed(town);
+	for (auto& from : town.buildings) for (auto& to : town.buildings)
+	{
+		for (int i = 0; i <= 20; i++)
+		{
+			Routes once(town);
+			CHECK(followed.along_the_drive(from.x, from.y, to.x, to.y, i / 20.0) == once.along_the_drive(from.x, from.y, to.x, to.y, i / 20.0));
+			CHECK(followed.along_the_line(transport_type::BUS, from.x, from.y, to.x, to.y, i / 20.0)
+				== once.along_the_line(transport_type::BUS, from.x, from.y, to.x, to.y, i / 20.0));
+		}
+	}
 }
 
 TEST("routes: places that are cut off are reported")

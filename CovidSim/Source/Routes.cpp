@@ -44,6 +44,9 @@ namespace
 //
 // The first time anyone goes to or from a junction, the time from it to every other is worked out and kept, so that every
 // later journey is a few sums. A place part of the way along a street is reached from one end of it or the other.
+//
+// The latest drives are kept too, because a vehicle is looked for every minute that it is on the move. Each has one place
+// where it can be kept, and takes that of whatever was there.
 class road_ways
 {
 public:
@@ -69,6 +72,7 @@ public:
 			m_ends.push_back({ { ends[0], ends[1] }, { (float)to_end(spot, ends[0]), (float)to_end(spot, ends[1]) }, spot.x, spot.y, m_roads.network(i) });
 		}
 		m_most_kept = std::max<size_t>(2, MOST_NUMBERS_KEPT / std::max<size_t>(1, m_roads.junctions()));
+		m_drives.resize(size_t(1) << DRIVES_KEPT);
 	}
 
 	bool empty() const { return m_roads.empty(); }
@@ -80,7 +84,7 @@ public:
 		return apart(x1, y1, near) + cost_between(near, door) + apart(x2, y2, door);
 	}
 
-	square next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	square next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, Routes::heading& remembered) const
 	{
 		uint32_t door = m_roads.door(x2, y2), network = m_ends[door].network, near = m_roads.way_onto(network, x1, y1);
 		if (straight_there(x1, y1, x2, y2, near, door)) return { x2, y2 };
@@ -104,6 +108,15 @@ public:
 		uint32_t next = along.first;
 		if (next != road_map::NONE && next == here.junction) next = next == along.last ? road_map::NONE : onwards(next, along.last).to;
 		const road_map::spot& to = next == road_map::NONE ? m_roads.at(door) : m_roads.junction(next);
+		//Each step from here to there makes this way shorter by one, and no other can get shorter by more, so it stays the best
+		remembered.m_from_x = x1;
+		remembered.m_from_y = y1;
+		remembered.m_to_x = to.x;
+		remembered.m_to_y = to.y;
+		remembered.m_end_x = x2;
+		remembered.m_end_y = y2;
+		remembered.m_door_x = m_ends[door].x;
+		remembered.m_door_y = m_ends[door].y;
 		return { to.x, to.y };
 	}
 
@@ -118,40 +131,29 @@ public:
 	// Where a vehicle is after this share of the time that takes. False if it does not go by road.
 	bool part_way(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share, square& where) const
 	{
-		uint32_t near = m_roads.door(x1, y1), door = m_roads.door(x2, y2);
-		if (no_use(x1, y1, x2, y2, near, door)) return false;
-		way along = between(near, door);
-		double left = std::clamp(share, 0.0, 1.0) * (off_road(x1, y1, near) + along.cost + off_road(x2, y2, door));
-		square from{ x1, y1 };
-		auto reaches = [&](square to, double takes) //the end of this leg; if not, that is where they are
+		uint64_t journey = number_of(x1, y1, x2, y2);
+		known_drive& known = m_drives[place_for(journey, DRIVES_KEPT)];
+		if (known.journey != journey)
 		{
-			if (left < takes)
-			{
-				double along_it = left / takes;
-				where = { (uint32_t)std::lround(from.first + ((double)to.first - from.first) * along_it),
-					(uint32_t)std::lround(from.second + ((double)to.second - from.second) * along_it) };
-				return false;
-			}
-			left -= takes;
-			from = to;
-			return true;
-		};
-		auto square_at = [](const road_map::spot& spot) { return square{ spot.x, spot.y }; };
-
-		if (!reaches(square_at(m_roads.at(near)), off_road(x1, y1, near))) return true;
-		if (along.first != road_map::NONE)
-		{
-			if (!reaches(square_at(m_roads.junction(along.first)), to_end(m_roads.at(near), along.first))) return true;
-			for (uint32_t here = along.first; here != along.last;)
-			{
-				road_map::way_out next = onwards(here, along.last);
-				if (!reaches(square_at(m_roads.junction(next.to)), cost_of(next.along))) return true;
-				here = next.to;
-			}
-			if (!reaches(square_at(m_roads.at(door)), to_end(m_roads.at(door), along.last))) return true;
+			known.journey = journey;
+			find_drive(x1, y1, x2, y2, known);
 		}
-		else if (!reaches(square_at(m_roads.at(door)), along.cost)) return true;
-		if (reaches({ x2, y2 }, off_road(x2, y2, door))) where = { x2, y2 };
+		if (known.legs.empty()) return false;
+		double left = std::clamp(share, 0.0, 1.0) * known.minutes;
+		square from{ x1, y1 };
+		for (const leg& next : known.legs)
+		{
+			if (left < next.minutes)
+			{
+				double along_it = left / next.minutes;
+				where = { (uint32_t)std::lround(from.first + ((double)next.to.first - from.first) * along_it),
+					(uint32_t)std::lround(from.second + ((double)next.to.second - from.second) * along_it) };
+				return true;
+			}
+			left -= next.minutes;
+			from = next.to;
+		}
+		where = { x2, y2 };
 		return true;
 	}
 
@@ -175,6 +177,44 @@ private:
 	size_t m_most_kept = 0;
 	mutable size_t m_kept = 0;
 	mutable std::vector<std::vector<float>> m_from; // from each junction, the cost to every other; empty until wanted
+
+	// The latest drives, and how many of them to keep, as a power of two: far more than are ever on the move at once.
+	static constexpr int DRIVES_KEPT = 10;
+	static constexpr uint64_t NO_JOURNEY = UINT64_MAX;
+	struct leg { square to; double minutes; };                                                        // in a straight line
+	struct known_drive { uint64_t journey = NO_JOURNEY; double minutes = 0; std::vector<leg> legs; }; // none if it does not go by road
+	mutable std::vector<known_drive> m_drives;
+
+	// A town is never more than 10,000 squares wide, so each of these fits in 16 bits.
+	static uint64_t number_of(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
+	{
+		return (uint64_t)x1 << 48 | (uint64_t)y1 << 32 | (uint64_t)x2 << 16 | y2;
+	}
+	static size_t place_for(uint64_t journey, int bits) { return (size_t)((journey * 0x9E3779B97F4A7C15u) >> (64 - bits)); } // scattered evenly
+
+	void find_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, known_drive& found) const
+	{
+		found.legs.clear();
+		uint32_t near = m_roads.door(x1, y1), door = m_roads.door(x2, y2);
+		if (no_use(x1, y1, x2, y2, near, door)) return;
+		way along = between(near, door);
+		found.minutes = off_road(x1, y1, near) + along.cost + off_road(x2, y2, door);
+		auto then = [&](const road_map::spot& to, double minutes) { found.legs.push_back({ { to.x, to.y }, minutes }); };
+		then(m_roads.at(near), off_road(x1, y1, near));
+		if (along.first != road_map::NONE)
+		{
+			then(m_roads.junction(along.first), to_end(m_roads.at(near), along.first));
+			for (uint32_t here = along.first; here != along.last;)
+			{
+				road_map::way_out next = onwards(here, along.last);
+				then(m_roads.junction(next.to), cost_of(next.along));
+				here = next.to;
+			}
+			then(m_roads.at(door), to_end(m_roads.at(door), along.last));
+		}
+		else then(m_roads.at(door), along.cost);
+		found.legs.push_back({ { x2, y2 }, off_road(x2, y2, door) });
+	}
 
 	static double apart(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) { return walking_pace::squares(x1, y1, x2, y2); }
 	double apart(uint32_t x, uint32_t y, uint32_t spot) const { return apart(x, y, m_ends[spot].x, m_ends[spot].y); }
@@ -326,7 +366,10 @@ Routes::Routes(const scenario& town)
 }
 
 double Routes::squares_by_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const { return m_on_foot->walk(x1, y1, x2, y2); }
-Routes::square Routes::next_square(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const { return m_on_foot->next_step(x1, y1, x2, y2); }
+Routes::square Routes::next_square(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, heading& remembered) const
+{
+	return m_on_foot->next_step(x1, y1, x2, y2, remembered);
+}
 
 uint32_t Routes::drive_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 {

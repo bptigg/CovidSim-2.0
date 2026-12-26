@@ -44,6 +44,7 @@ private:
 	std::shared_ptr<Enviroment> m_world;
 	const Routes& m_routes;
 	uint32_t m_minute = 0;
+	std::vector<Routes::heading> m_headings; //of each person, by number
 
 	std::shared_ptr<Matrix<int>> m_transport_matrix;
 	std::shared_ptr<Matrix<int>> m_world_matrix;
@@ -87,6 +88,7 @@ private:
 	std::pair<unsigned int, unsigned int> agent_random_walk(const std::shared_ptr<Agent>& target_agent);
 	std::pair<unsigned int, unsigned int> agent_weighted_walk(const std::shared_ptr<Agent>& target_agent);
 
+	std::pair<unsigned int, unsigned int> makes_for(const Agent& target_agent); //the square to walk towards this minute
 	std::pair<unsigned int, unsigned int> agent_purposeful_walk(const std::shared_ptr<Agent>& target_agent);
 
 	Matrix<double> generate_move_matrix(const std::shared_ptr<Agent>& target_agent);
