@@ -15,6 +15,7 @@
 
 #include "Governance.h"
 #include "Random.h"
+#include "Travel.h"
 
 namespace
 {
@@ -63,16 +64,6 @@ namespace
 	CONSTANTS::DAY_OF_THE_WEEK day_of(uint32_t minute, uint32_t minute_count, CONSTANTS::DAY_OF_THE_WEEK today)
 	{
 		return (CONSTANTS::DAY_OF_THE_WEEK)(((uint32_t)today + minute / MINUTES_IN_DAY - minute_count / MINUTES_IN_DAY) % 7);
-	}
-
-	//How long it takes to walk there: a square across or a square up each minute, and one step in ten goes astray and
-	//has to be made up. Whoever catches a bus gets there early and waits. Someone already aboard one counts from where
-	//they got on, which is as well as they could judge it.
-	uint32_t minutes_to(const Places::building& place, const Agent& agent)
-	{
-		auto [x, y] = agent.get_location();
-		double squares = std::abs((double)place.x - x) + std::abs((double)place.y - y);
-		return (uint32_t)std::lround(squares * 1.2);
 	}
 }
 
@@ -212,7 +203,7 @@ void Behaviour::answer_friends(size_t person, uint32_t minute_count, CONSTANTS::
 		meeting& plan = found->second;
 		const Places::building& place = places.at((size_t)plan.where);
 		uint32_t starts = start_of(plan);
-		if (minute_count + minutes_to(place, agent) > starts + TOO_LATE) continue; //they would never get there
+		if (minute_count + minutes_to(person, plan.where, agent) > starts + TOO_LATE) continue; //they would never get there
 		if (!free_then(person, starts, plan.lasts, minute_count, day, places)) continue;
 
 		double from_home = 0;
@@ -247,7 +238,7 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 		}
 		meeting& plan = found->second;
 		const Places::building& place = places.at((size_t)plan.where);
-		uint32_t starts = start_of(plan), getting_there = minutes_to(place, agent);
+		uint32_t starts = start_of(plan), getting_there = minutes_to(person, plan.where, agent);
 		//An order that rules it out rules it out at once, however far off it is, so that nobody stays in for it.
 		bool forbidden = place.ordered_shut || !may_meet(person);
 		//too early yet, or the doors are not open, in which case they give it a few minutes

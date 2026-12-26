@@ -6,6 +6,7 @@
 
 #include "Governance.h"
 #include "Random.h"
+#include "Travel.h"
 
 namespace
 {
@@ -382,6 +383,11 @@ void Behaviour::give_up(size_t person)
 	m_people[person].going_to = NOWHERE;
 	m_people[person].outing_ends = -1;
 	m_people[person].meeting = appointment();
+}
+
+uint32_t Behaviour::minutes_to(size_t person, int where, const Agent& agent) const
+{
+	return (uint32_t)std::lround(m_travel->minutes_to(person, where, agent));
 }
 
 void Behaviour::expect(resident& who, appointment::what kind, int where, int due, double reckoned)

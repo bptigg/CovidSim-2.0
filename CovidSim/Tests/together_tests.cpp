@@ -253,6 +253,50 @@ TEST("together: a ban on mixing stops lifts between households, whoever in the c
 	CHECK(banned.family > 50);
 }
 
+TEST("together: a ban on mixing does not stop a friend driving someone to hospital")
+{
+	// Nobody at home can or will take them, so it is a friend or the long walk.
+	scenario_editor editor;
+	editor.start(spread_out_town(500));
+	std::ostringstream out;
+	CHECK_EQUAL(run_command(editor, "place hospital 36 8 staff=20 capacity=400", out), "");
+	scenario town = editor.town();
+	change_scenario(town, "ages", "0,0,100,0,0");
+	town.cars.owned = town.cars.drivers = 1;
+	town.cars.family_lifts = 0;
+	town.government.compliance = 1;
+	Simulation simulation(under(town, { measure::NO_MIXING }, 708));
+	auto on_the_way = [](const Agent& agent) { return agent.needs_care() && agent.ready_for_care(); };
+	size_t taken_there = 0, for_anything_else = 0;
+	for (int minute = 0; minute < 3 * 1440; minute++)
+	{
+		if (minute == 1440 + 600)
+		{
+			for (size_t i = 0; i < 150; i++)
+			{
+				simulation.agents[i]->set_infection_state(Agent::infection_state::INFECTED);
+				simulation.agents[i]->set_recovery_time(1000000);
+				simulation.agents[i]->set_needs_care(true);
+				simulation.agents[i]->set_ready_for_care(true);
+			}
+		}
+		simulation.step();
+		for (const Cars::car& car : simulation.cars.all())
+		{
+			// whoever is aboard shares it with their own household, or is being taken to hospital by a friend
+			for (Agent* one : simulation.places.at(car.place).inside)
+			{
+				bool a_friend_drives = car.taken_by != NOWHERE && home_of(simulation, one->number()) != home_of(simulation, (size_t)car.taken_by);
+				if (a_friend_drives) (on_the_way(*one) ? taken_there : for_anything_else)++;
+			}
+		}
+	}
+	std::cout << "    " << simulation.cars.friend_lifts() << " people were driven to hospital by a friend\n";
+	CHECK(simulation.cars.friend_lifts() > 1); // about a dozen
+	CHECK(taken_there > 0);
+	CHECK_EQUAL(for_anything_else, 0u);
+}
+
 TEST("together: nobody waits for their lift inside a place the government has shut")
 {
 	// Shut in the early evening, when it is full of people who will all need fetching.

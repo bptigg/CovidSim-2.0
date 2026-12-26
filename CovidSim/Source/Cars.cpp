@@ -116,6 +116,22 @@ double Cars::minutes_by_car(size_t person, int where, const Agent& agent, const 
 	if (m_cars.empty()) return -1;
 	auto [x, y] = agent.get_location();
 	const Places::building& there = places.at((size_t)where);
+	int inside = agent.get_inside();
+	if (inside != NOWHERE && places.at((size_t)inside).car)
+	{
+		//Already driving somewhere else: they finish that journey, passengers and all, and go on from there.
+		for (size_t which : m_people[person].house == NOWHERE ? std::vector<size_t>() : m_kept_at[(size_t)m_people[person].house])
+		{
+			const car& one = m_cars[which];
+			if ((int)one.place != inside || one.taken_by != (int)person) continue;
+			double minutes = one.leg_minutes - std::min(one.leg_minutes, one.minutes_along);
+			for (size_t i = 1; i < one.route.size(); i++)
+			{
+				minutes += drive(one.route[i - 1].x, one.route[i - 1].y, one.route[i].x, one.route[i].y);
+			}
+			return minutes + 1 + drive(one.route.back().x, one.route.back().y, there.x, there.y);
+		}
+	}
 	int which = car_to_hand(person, agent, places);
 	if (which == NOWHERE) return -1;
 	if (!would_ask_for_a_lift(x, y, there) && m_cars[(size_t)which].taken_by != (int)person) return -1;
@@ -242,10 +258,11 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 	};
 	//Whether this person would have the other in their car. Everything to do with who may share one belongs here.
 	//Someone keeping apart from the people they live with is not going to sit in a car with them, or with anyone else,
-	//though that does not keep anyone from being driven to hospital. A ban does, unless it is by their own household.
+	//though that does not keep anyone from being driven to hospital. Nor does a ban, which has always made way for that;
+	//but it is the driver's own errand, so any friends of theirs who are aboard already still have to be free to mix.
 	auto would_share = [&](size_t driver)
 	{
-		if (agents[driver]->keeping_apart() || !may_sit_with(driver)) return false;
+		if (agents[driver]->keeping_apart() || !(may_sit_with(driver) || on_the_way_to_hospital(rider))) return false;
 		return !rider.keeping_apart() || on_the_way_to_hospital(rider);
 	};
 

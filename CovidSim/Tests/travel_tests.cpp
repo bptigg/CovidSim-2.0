@@ -144,3 +144,38 @@ TEST("on time: a journey by bus is reckoned with the wait")
 	std::cout << "    " << by_bus << " minutes by bus\n";
 	CHECK(by_bus > 108 / 1.5 + 10); // the ride alone, at a square and a half a minute, and walking to it
 }
+
+TEST("on time: people going to meet friends reckon on the way they will really travel")
+{
+	// Homes at two ends of a wide town with everywhere to go in the middle: too far to walk to, for anyone with a car.
+	scenario town = town_from({ "set grid_size 80", "fill house 0 0 9 9", "fill house 60 60 69 69", "place supermarket 40 40 staff=20 capacity=200 hours=08:00-20:00",
+		"place pub 44 40 staff=8 capacity=150 hours=11:00-23:00", "place cafe 42 40 staff=8 capacity=150 hours=11:00-23:00", "place park 36 36" }, 500);
+	town.meet_ups = 1;
+	town.cars.owned = 1;
+	Simulation simulation(options_for(town, 804));
+	size_t drivers = 0, as_if_on_foot = 0;
+	for (int minute = 0; minute < 14 * 1440; minute++)
+	{
+		std::vector<bool> already(simulation.agents.size());
+		for (size_t i = 0; i < already.size(); i++) already[i] = simulation.behaviour.expected_at(i).kind == What::MEET_UP;
+		simulation.step();
+		for (size_t i = 0; i < already.size(); i++)
+		{
+			const appointment& to = simulation.behaviour.expected_at(i);
+			if (already[i] || to.kind != What::MEET_UP) continue;
+			// nobody has moved off yet: whoever is going by car is still picking up the keys
+			auto [x, y] = simulation.agents[i]->get_location();
+			const Places::building& there = simulation.places.at((size_t)to.where);
+			bool at_the_wheel = std::any_of(simulation.cars.all().begin(), simulation.cars.all().end(), [&](const Cars::car& car)
+			{
+				return car.taken_by == (int)i && simulation.places.at(car.place).x == x && simulation.places.at(car.place).y == y;
+			});
+			if (!at_the_wheel || walking_pace::squares(x, y, there.x, there.y) < 30) continue;
+			drivers++;
+			as_if_on_foot += to.reckoned > 35 ? 1 : 0; // two drives, for someone already out in the car, and the longest is 14
+		}
+	}
+	std::cout << "    " << drivers << " people drove to meet friends, " << as_if_on_foot << " of them having allowed time to walk\n";
+	CHECK(drivers > 30);
+	CHECK_EQUAL(as_if_on_foot, 0u);
+}

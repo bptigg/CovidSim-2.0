@@ -160,6 +160,7 @@ private:
 	void arrange_meetings(const Places& places);
 	int meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		const Places& places, int& due) const;
+	uint32_t minutes_to(size_t person, int where, const Agent& agent) const; // how long they reckon it takes, all told
 	void expect(resident& who, appointment::what kind, int where, int due, double reckoned = -1);
 	int shift_began(const resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 	void make_friends(const population_plan& population);

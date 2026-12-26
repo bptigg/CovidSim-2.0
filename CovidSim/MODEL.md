@@ -57,7 +57,7 @@ the street, so someone driving alone can neither catch the disease nor pass it o
 two opposite things: they take people off buses and pavements, and they shut a few of them up together.
 
 Two households share a car only if nobody in it is keeping to a ban on mixing, whether they are at the wheel, already
-aboard or asking. The ban holds for friends even on the way to hospital; a person's own household still takes them.
+aboard or asking. The one exception is a friend driving someone to hospital, which no ban stops.
 
 Whoever is waiting for a lift stays where they are, unless the place has shut, by the clock or by order, or they work
 there and have finished, in which case they wait outside. A driver who dies or falls badly ill stops where they are and everyone gets out. A car left
@@ -144,7 +144,7 @@ in the town, a running club in the park is close to harmless.
 sociable person, about to go somewhere sociable, asks a few people they know, for within the hour or a better time in
 the next few days. It is 0 unless it is set, and then every run is what it was before there were any meet-ups. Each
 person asked answers for themselves, so illness, tiredness, work and distance all count. Those who accept set off early
-enough to walk there, may still think better of it, and go home when they have had enough. How many are asked, how much
+enough to get there the way they will really travel (see [Getting there on time](#getting-there-on-time)), may still think better of it, and go home when they have had enough. How many are asked, how much
 more an invitation is worth than an idle fancy (six times), and how often people let each other down (up to one time in
 five) are guesses, listed at the top of `Meetups.cpp`.
 
