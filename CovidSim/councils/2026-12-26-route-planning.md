@@ -25,6 +25,14 @@ Seven members, three rounds, all agreed.
 - Switch only for a clearly better option. Replan at departure, when left behind, or at a closure.
 - Fear of crowds follows reported cases.
 
+## Memory object (owner, 26 Dec)
+"Agents only act on what they know so we should update agents with like a memory object."
+- Each person has one memory object, and it is the only thing their choices read about the changing world.
+- General, not only for routes: roads and lines now; venues, news, people known to be ill and government rules later.
+- Each entry: what, where, value, when learned, source. A fixed number of entries, so memory and run time stay bounded
+  at tens of thousands of people; the oldest and least trusted go first.
+- Head's proposal for details, to be checked when built.
+
 ## Later and view
 - Buses and trains first. Road traffic jams last (a per-stretch multiplier, default 1, is left ready).
 - Every part is off by default and off means identical output. Paired-seed tests.
