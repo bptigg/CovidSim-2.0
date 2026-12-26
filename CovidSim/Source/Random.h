@@ -4,7 +4,8 @@
 #include <vector>
 #include <random>
 
-//Every draw in the model comes from one generator, so a run can be repeated by giving it the same seed.
+//Every draw in the model comes from one generator, so a run can be repeated by giving it the same seed. The one
+//exception is what a government draws for itself, which has a stream of its own, seeded from the same number.
 namespace rng
 {
 	void set_seed(unsigned int seed);

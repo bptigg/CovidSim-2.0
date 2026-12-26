@@ -788,6 +788,75 @@ TEST("governance: masks come off again when the order is lifted or people leave"
 	CHECK_EQUAL(wearing_something(simulation), 0u);
 }
 
+TEST("governance: at every minute everyone is wearing what they should be where they are")
+{
+	// Only those who go in or out of somewhere are looked at each minute, so this looks at everyone. The orders come in
+	// on the second day and are lifted on the fourth.
+	class ForAWhile : public Government
+	{
+	public:
+		orders decide(const situation& today) override
+		{
+			orders now;
+			now.in_force[(size_t)measure::MASKS] = now.in_force[(size_t)measure::HOSPITAL_PPE] = today.day == 1 || today.day == 2;
+			now.vaccinate = today.day == 2;
+			return now;
+		}
+	};
+	scenario_editor editor;
+	editor.start(busy_place(300));
+	std::ostringstream out_of_it;
+	for (std::string command : { "station 16 12 bus", "station 28 7 bus", "line Loop bus", "stop Loop 16 12", "stop Loop 28 7" })
+	{
+		CHECK_EQUAL(run_command(editor, command, out_of_it), "");
+	}
+	scenario town = editor.town();
+	town.government.ppe_stock = 1000;
+	town.government.vaccine_ready = 0;
+	town.government.vaccine_takes = 0;
+	town.government.vaccine_a_day = 0.3;
+	simulation_options options = under(town, {}, 931);
+	options.government = [](const government_settings&) { return std::make_unique<ForAWhile>(); };
+	Simulation simulation(options);
+	auto same = [](double one, double other) { return std::abs(one - other) < 1e-6; };
+	size_t wrong = 0, masked = 0, equipped = 0, vaccinated = 0;
+	for (int minute = 0; minute < 4 * 1440; minute++)
+	{
+		simulation.step();
+		bool ordered = minute / 1440 == 1 || minute / 1440 == 2;
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			const Agent& agent = *simulation.agents[i];
+			double out = 1, in = 1;
+			if (ordered && agent.get_inside() != NOWHERE)
+			{
+				const Places::building& place = simulation.places.at((size_t)agent.get_inside());
+				if (place.type == B::HOSPITAL && agent.working_here())
+				{
+					out = in = 1 - town.government.ppe_protects;
+					equipped++;
+				}
+				else if (masks_worn_in(place) && simulation.governance->complies(i) && simulation.population.people[i].age >= 11 && !agent.in_hospital())
+				{
+					out = 1 - town.government.mask_protects_others;
+					in = 1 - town.government.mask_protects_wearer;
+					masked++;
+				}
+			}
+			if (simulation.governance->vaccinated(i))
+			{
+				in *= 1 - town.government.vaccine_against_catching;
+				vaccinated++;
+			}
+			wrong += !same(agent.lets_out(), out) || !same(agent.lets_in(), in);
+		}
+	}
+	CHECK_EQUAL(wrong, 0u);
+	CHECK(masked > 0);
+	CHECK(equipped > 0);
+	CHECK(vaccinated > 0);
+}
+
 TEST("governance: masks cut what a crowded shop passes round")
 {
 	auto caught = [](const std::vector<measure>& measures, unsigned int seed)
