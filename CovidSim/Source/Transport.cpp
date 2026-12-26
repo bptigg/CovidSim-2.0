@@ -6,33 +6,7 @@
 
 namespace
 {
-	//How fast each kind of transport travels, in squares a minute, and how often one comes. Assumptions.
-	double squares_a_minute(transport_type type)
-	{
-		switch (type)
-		{
-		case transport_type::LIGHT_RAIL: return 2.5;
-		case transport_type::RAPID_TRANSIT: return 3.5;
-		case transport_type::TRAIN: return 5.0;
-		default: return 1.5; //a bus, stopping and starting through the streets
-		}
-	}
-
-	//The same as they really go, in kilometres an hour between one stop and the next, for a town with real_speeds on. The
-	//time spent standing at stops is not in these: it is DWELL, and the figures above count it twice. With it, over the usual
-	//distance between stops, a bus comes to about 14 kilometres an hour, light rail 24, rapid transit 22 to 34 and a
-	//train nearly 60. Written from memory of published timetables, and to be checked against them. A car does 25.
-	double kilometres_an_hour(transport_type type)
-	{
-		switch (type)
-		{
-		case transport_type::LIGHT_RAIL: return 35;
-		case transport_type::RAPID_TRANSIT: return 45;
-		case transport_type::TRAIN: return 80;
-		default: return 20;
-		}
-	}
-
+	//How often one comes. An assumption; how fast they go is in Routes.cpp.
 	uint32_t minutes_between_vehicles(transport_type type)
 	{
 		switch (type)
@@ -46,19 +20,12 @@ namespace
 
 	const uint32_t NEVER = 1000000;          //as good as no route at all
 	const uint32_t DWELL = 1;                //minutes a vehicle waits at each stop
-	const double FURTHEST_WALK_TO_A_STOP = 25; //squares; further than this and people would rather walk the whole way
-	const double WALKING_SQUARES_A_MINUTE = 1.0;
+	const double FURTHEST_WALK_TO_A_STOP = 25; //minutes, at a glance; further than this and people would rather walk the whole way
 	const size_t MOST_STATIONS_TO_ROUTE = 300; //beyond this, working out every route would cost more than it saves
-
-	double distance_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
-	{
-		double across = (double)x1 - x2, up = (double)y1 - y2;
-		return std::sqrt(across * across + up * up);
-	}
 }
 
-Transport::Transport(const scenario& town, Places& places)
-	: m_pace{ town.travel.walk_with_purpose, town.travel.pause_every },
+Transport::Transport(const scenario& town, Places& places, const Routes& routes)
+	: m_routes(&routes),
 	m_reckons(town.travel.leave_in_time || town.travel.leave_early_for_work)
 {
 	m_record = RideRecord(town.people, town.lines.size(), town.stations.size());
@@ -97,11 +64,7 @@ Transport::Transport(const scenario& town, Places& places)
 			if (next == 0 && !along.loop) break; //the last stop of a line that turns round has nothing after it
 			const Places::building& here = places.at(along.stops[i].station);
 			const Places::building& there = places.at(along.stops[next].station);
-			double squares = distance_between(here.x, here.y, there.x, there.y);
-			double driving = town.travel.real_speeds
-				? std::round(squares * std::max(1u, town.metres_per_square) * 60 / 1000 / kilometres_an_hour(along.type))
-				: std::ceil(squares / squares_a_minute(along.type));
-			along.stops[i].minutes_to_next = std::max(1u, (uint32_t)driving);
+			along.stops[i].minutes_to_next = routes.ride_minutes(along.type, here.x, here.y, there.x, there.y);
 		}
 		m_lines.push_back(along);
 	}
@@ -341,7 +304,7 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 	const Places::building& destination = places.at((size_t)wanted);
 	auto walk_between = [this](uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
 	{
-		return m_reckons ? m_pace.minutes(x1, y1, x2, y2) : distance_between(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
+		return m_reckons ? m_routes->walk_minutes(x1, y1, x2, y2) : m_routes->walk_at_a_glance(x1, y1, x2, y2);
 	};
 	double on_foot = walk_between(x, y, destination.x, destination.y);
 
@@ -351,7 +314,7 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 	for (size_t i = 0; i < m_stations.size(); i++)
 	{
 		const Places::building& stop = places.at(m_stations[i]);
-		double walk = distance_between(x, y, stop.x, stop.y);
+		double walk = m_routes->walk_at_a_glance(x, y, stop.x, stop.y);
 		if (walk < walk_to_start)
 		{
 			walk_to_start = walk;
@@ -370,7 +333,7 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 		uint32_t ride = minutes_from((size_t)start_station, i);
 		if (ride >= NEVER) continue;
 		const Places::building& stop = places.at(m_stations[i]);
-		double walk_off = distance_between(stop.x, stop.y, destination.x, destination.y);
+		double walk_off = m_routes->walk_at_a_glance(stop.x, stop.y, destination.x, destination.y);
 		if (walk_off > FURTHEST_WALK_TO_A_STOP) continue;
 		double total = walk_on + ride + walk_between(stop.x, stop.y, destination.x, destination.y);
 		if (total < best_total)
@@ -393,7 +356,7 @@ double Transport::minutes_by(uint32_t x, uint32_t y, int where, const Places& pl
 	const Places::building& on = places.at(m_stations[(size_t)going.from]);
 	const Places::building& off = places.at(m_stations[(size_t)going.to]);
 	const Places::building& there = places.at((size_t)where);
-	double minutes = m_pace.minutes(x, y, on.x, on.y) + m_pace.minutes(off.x, off.y, there.x, there.y);
+	double minutes = m_routes->walk_minutes(x, y, on.x, on.y) + m_routes->walk_minutes(off.x, off.y, there.x, there.y);
 	minutes += minutes_from((size_t)going.from, (size_t)going.to);
 	int aboard = -1;
 	for (size_t step = (size_t)going.from; step != (size_t)going.to;)
@@ -521,13 +484,12 @@ void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
 	}
 }
 
-//How far along the straight line from one stop to the next, as the square it is on.
-std::pair<uint32_t, uint32_t> Transport::between_stops(size_t from_station, size_t to_station, double how_far, const Places& places)
+//How far along the way from one stop to the next, as the square it is on.
+std::pair<uint32_t, uint32_t> Transport::between_stops(size_t from_station, size_t to_station, double how_far, const Places& places) const
 {
 	const Places::building& from = places.at(from_station);
 	const Places::building& to = places.at(to_station);
-	return { (uint32_t)std::lround(from.x + (double)((int)to.x - (int)from.x) * how_far),
-		(uint32_t)std::lround(from.y + (double)((int)to.y - (int)from.y) * how_far) };
+	return m_routes->along_the_line(from.x, from.y, to.x, to.y, how_far);
 }
 
 std::pair<uint32_t, uint32_t> Transport::where_it_is(const vehicle& one, const Places& places) const

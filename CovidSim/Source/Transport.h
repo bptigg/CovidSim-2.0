@@ -14,13 +14,13 @@
 #include "Places.h"
 #include "RideRecord.h"
 #include "Scenario.h"
-#include "Walking.h"
+#include "Routes.h"
 
 class Transport
 {
 public:
 	Transport() = default;
-	Transport(const scenario& town, Places& places);
+	Transport(const scenario& town, Places& places, const Routes& routes); // which must outlast it
 
 	// The place numbers of every vehicle, in no particular order.
 	const std::vector<size_t>& vehicles() const { return m_vehicle_places; }
@@ -94,7 +94,7 @@ private:
 		double walk_there = 0, walk_on = 0; // squares
 	};
 
-	walking_pace m_pace;
+	const Routes* m_routes = nullptr;
 	bool m_reckons = false; // whether people count the wait and the real walk, and look which way a bus is going
 	std::vector<line> m_lines;
 	std::vector<vehicle> m_vehicles;
@@ -119,7 +119,7 @@ private:
 	static size_t next_stop(const line& along, const vehicle& one);       // the one it left, if it is about to turn round
 	static uint32_t minutes_of_leg(const line& along, const vehicle& one);
 	static uint32_t round_trip(const line& along);                        // there and back, with every stop
-	static std::pair<uint32_t, uint32_t> between_stops(size_t from_station, size_t to_station, double how_far, const Places& places);
+	std::pair<uint32_t, uint32_t> between_stops(size_t from_station, size_t to_station, double how_far, const Places& places) const;
 	std::pair<uint32_t, uint32_t> where_it_is(const vehicle& one, const Places& places) const;
 	bool drive_on(vehicle& one) const; // for a minute; true if it spent it letting people off and on
 	route best_route(uint32_t x, uint32_t y, int wanted, const Places& places) const;

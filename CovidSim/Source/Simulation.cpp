@@ -63,7 +63,7 @@ Simulation::Simulation(const simulation_options& options)
 	}
 
 	behaviour = Behaviour(options.town, places, population);
-	transport = Transport(options.town, places);
+	transport = Transport(options.town, places, routes);
 	cars = Cars(options.town, places, population, routes);
 	travel = std::make_unique<Travel>(places, transport, cars, routes);
 	behaviour.set_travel(travel.get());
