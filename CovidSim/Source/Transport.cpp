@@ -54,6 +54,7 @@ namespace
 }
 
 Transport::Transport(const scenario& town, Places& places)
+	: m_pace{ town.travel.walk_with_purpose, town.travel.pause_every }
 {
 	m_station_number.assign(places.count(), -1);
 	for (size_t i = 0; i < places.count(); i++)

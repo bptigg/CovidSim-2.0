@@ -59,8 +59,9 @@ public:
 
 	void step();
 
-	//Moves one person one square towards their target. For tests; the simulation does this itself in step.
-	void walk(size_t person);
+	//Moves one person one square towards their target, unless they pause this minute. For tests; the simulation does this
+	//itself in step.
+	void walk(size_t person, uint32_t minute = 0);
 
 	int minute_of_day() const;
 	CONSTANTS::DAY_OF_THE_WEEK day() const;

@@ -65,6 +65,13 @@ namespace
 		return town;
 	}
 
+	// Everything there is for getting there on time.
+	scenario all_on(scenario town)
+	{
+		town.travel = { true, true, true, 10, true };
+		return town;
+	}
+
 	void run_for(Simulation& simulation, int days)
 	{
 		for (int minute = 0; minute < days * 1440; minute++) simulation.step();
@@ -178,4 +185,99 @@ TEST("on time: people going to meet friends reckon on the way they will really t
 	std::cout << "    " << drivers << " people drove to meet friends, " << as_if_on_foot << " of them having allowed time to walk\n";
 	CHECK(drivers > 30);
 	CHECK_EQUAL(as_if_on_foot, 0u);
+}
+
+TEST("on time: each part has its own switch, all off to begin with, and is saved with the town")
+{
+	scenario town = walk_to_work();
+	CHECK(town.travel == travel_settings());
+	std::string path = harness::temp_file("covidsim_travel.cvsn");
+	auto saved = [&path](const scenario& what)
+	{
+		CHECK_EQUAL(save_scenario(what, path), "");
+		std::ifstream in(path, std::ios::binary);
+		return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	};
+	CHECK(saved(town).find("TRVL") == std::string::npos); // so an old town's file is what it was
+
+	const char* const SWITCHES[] = { "travel.leave_in_time", "travel.leave_early_for_work", "travel.walk_with_purpose", "travel.real_speeds" };
+	for (std::string name : SWITCHES)
+	{
+		scenario changed = town;
+		CHECK_EQUAL(change_scenario(changed, name, "on"), "");
+		CHECK(saved(changed).find("TRVL") != std::string::npos);
+		scenario loaded;
+		CHECK_EQUAL(load_scenario(loaded, path), "");
+		CHECK(loaded == changed);
+		CHECK(!(loaded == town));
+		CHECK(describe_scenario(loaded).find(name) != std::string::npos);
+		CHECK_EQUAL(change_scenario(changed, name, "off"), "");
+		CHECK(changed == town);
+		CHECK(!change_scenario(changed, name, "perhaps").empty());
+	}
+	CHECK_EQUAL(change_scenario(town, "travel.pause_every", "6"), "");
+	saved(town);
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, path), "");
+	CHECK_EQUAL(loaded.travel.pause_every, 6u);
+	town.travel.pause_every = 1; // they would never move
+	CHECK(!check_scenario(town).empty());
+	std::filesystem::remove(path);
+}
+
+TEST("walking: with purpose, every step goes towards the place, with a pause of one minute in ten")
+{
+	scenario town = town_from({ "set grid_size 40" }, 20);
+	town.travel.walk_with_purpose = true;
+	Simulation simulation(options_for(town, 805));
+	auto& walker = simulation.agents[0];
+	const walking_pace brisk{ true, 10 };
+	for (auto [to_x, to_y] : { std::pair{ 35u, 30u }, std::pair{ 35u, 2u }, std::pair{ 2u, 30u }, std::pair{ 2u, 2u }, std::pair{ 16u, 0u } })
+	{
+		simulation.world->edit_agent_location({ 16, 16 }, *walker);
+		walker->set_task_state(Agent::task_state::TRANSIT);
+		walker->set_target_location({ to_x, to_y });
+		int squares = (int)walking_pace::squares(16, 16, to_x, to_y), left = squares, minutes = 0, pauses = 0, wrong = 0, since = 0, long_gaps = 0;
+		while (left > 0 && minutes < 200)
+		{
+			simulation.walk(0, (uint32_t)minutes++);
+			auto [x, y] = walker->get_location();
+			int now = (int)walking_pace::squares(x, y, to_x, to_y);
+			if (now == left) { pauses++; long_gaps += since > 9 ? 1 : 0; since = 0; }
+			else if (now == left - 1) since++;
+			else wrong++;
+			left = now;
+		}
+		CHECK_EQUAL(left, 0);
+		CHECK_EQUAL(wrong, 0);
+		CHECK_EQUAL(long_gaps, 0);
+		CHECK_EQUAL(minutes, squares + pauses);
+		CHECK(pauses >= (squares - 1) / 9 && pauses <= squares / 9 + 1);
+		CHECK(minutes <= brisk.minutes(16, 16, to_x, to_y)); // never longer than they would have reckoned
+		CHECK(minutes + 2 >= brisk.minutes(16, 16, to_x, to_y));
+	}
+}
+
+TEST("walking: people do not all pause in the same minute, and need not pause at all")
+{
+	scenario town = town_from({ "set grid_size 60" }, 200);
+	for (uint32_t every : { 10u, 0u })
+	{
+		town.travel.walk_with_purpose = true;
+		town.travel.pause_every = every;
+		Simulation simulation(options_for(town, 806));
+		size_t standing = 0;
+		for (size_t i = 0; i < 200; i++)
+		{
+			simulation.world->edit_agent_location({ 5, 5 }, *simulation.agents[i]);
+			simulation.agents[i]->set_task_state(Agent::task_state::TRANSIT);
+			simulation.agents[i]->set_target_location({ 55, 55 });
+		}
+		for (size_t i = 0; i < 200; i++)
+		{
+			simulation.walk(i);
+			standing += simulation.agents[i]->get_location() == std::pair{ 5u, 5u } ? 1 : 0;
+		}
+		CHECK_EQUAL(standing, every == 0 ? 0u : 20u);
+	}
 }

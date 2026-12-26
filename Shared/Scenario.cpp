@@ -390,6 +390,25 @@ namespace
 		town.meet_ups = in.real();
 	}
 
+	// A town where people travel as they always did has no such section.
+	void write_travel(writer& out, const scenario& town)
+	{
+		if (town.travel == travel_settings()) return;
+		out.number((uint8_t)town.travel.leave_in_time);
+		out.number((uint8_t)town.travel.leave_early_for_work);
+		out.number((uint8_t)town.travel.walk_with_purpose);
+		out.number(town.travel.pause_every);
+		out.number((uint8_t)town.travel.real_speeds);
+	}
+	void read_travel(reader& in, scenario& town)
+	{
+		town.travel.leave_in_time = in.number<uint8_t>() != 0;
+		town.travel.leave_early_for_work = in.number<uint8_t>() != 0;
+		town.travel.walk_with_purpose = in.number<uint8_t>() != 0;
+		town.travel.pause_every = in.number<uint32_t>();
+		town.travel.real_speeds = in.number<uint8_t>() != 0;
+	}
+
 	// What the government is and how it behaves. A town that says nothing about its government has no such section, so
 	// that its file is the same as it was before there were any.
 	void write_government(writer& out, const scenario& town)
@@ -467,6 +486,7 @@ namespace
 		{ "GRDN", write_gardens, read_gardens },
 		{ "GRID", write_grid, read_grid },
 		{ "MEET", write_meet_ups, read_meet_ups },
+		{ "TRVL", write_travel, read_travel },
 		{ "GOVT", write_government, read_government },
 	};
 
@@ -488,6 +508,7 @@ namespace
 	}
 	std::string show(const std::string& value) { return value; }
 	std::string show(double value);
+	std::string show(bool value) { return value ? "on" : "off"; }
 	std::string show(uint32_t value) { return std::to_string(value); }
 	std::string show(double value)
 	{
@@ -496,6 +517,12 @@ namespace
 		return trim_zeros(std::string(buffer, result.ptr));
 	}
 	bool assign(std::string& value, const std::string& text) { value = text; return true; }
+	bool assign(bool& value, const std::string& text)
+	{
+		if (text != "on" && text != "off") return false;
+		value = text == "on";
+		return true;
+	}
 	bool assign(uint32_t& value, const std::string& text) { return parse(text, value); }
 	bool assign(double& value, const std::string& text) { return parse(text, value); }
 
@@ -576,6 +603,11 @@ namespace
 			SETTING("cars.friend_lifts", cars.friend_lifts),
 			SETTING("cars.out_of_their_way", cars.out_of_their_way),
 			SETTING("meet_ups", meet_ups),
+			SETTING("travel.leave_in_time", travel.leave_in_time),
+			SETTING("travel.leave_early_for_work", travel.leave_early_for_work),
+			SETTING("travel.walk_with_purpose", travel.walk_with_purpose),
+			SETTING("travel.pause_every", travel.pause_every),
+			SETTING("travel.real_speeds", travel.real_speeds),
 			{ "behaviour",
 				[](const scenario& town) { return std::string(town.behaviour == behaviour_model::TIMETABLE ? "timetable" : "rules"); },
 				[](scenario& town, const std::string& text)
@@ -728,6 +760,8 @@ std::string check_scenario(const scenario& town)
 	if (!between(disease.isolation_spread, 0, 1)) return "How much someone keeping apart spreads needs to be between 0 and 1.";
 	if (!between(disease.outside_the_home, 0, 1000)) return "The scaling outside the home needs to be between 0 and 1,000.";
 	if (!between(town.meet_ups, 0, 1)) return "The chance of asking friends along needs to be between 0 and 1.";
+	if (town.travel.pause_every == 1) return "People who pause one minute in every one never get anywhere. Pausing needs to be every 2 minutes or more, or 0 for never.";
+	if (!between(town.travel.pause_every, 0, MINUTES_IN_DAY)) return "The time between pauses needs to be a day or less.";
 	if (!between(disease.admitted_after, 0, 1)) return "When someone is taken in needs to be between 0 and 1.";
 	if (!between(disease.indoor_multiplier, 0, 1000)) return "The indoor multiplier needs to be between 0 and 1,000.";
 	if (!between(disease.outdoor_multiplier, 0, 1000)) return "The outdoor multiplier needs to be between 0 and 1,000.";

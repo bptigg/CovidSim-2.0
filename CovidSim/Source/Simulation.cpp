@@ -63,11 +63,12 @@ Simulation::Simulation(const simulation_options& options)
 	behaviour = Behaviour(options.town, places, population);
 	transport = Transport(options.town, places);
 	cars = Cars(options.town, places, population);
-	travel = std::make_unique<Travel>(places, transport, cars, walking_pace());
+	walking_pace pace{ options.town.travel.walk_with_purpose, options.town.travel.pause_every };
+	travel = std::make_unique<Travel>(places, transport, cars, pace);
 	behaviour.set_travel(travel.get());
 	punctuality = Punctuality(population);
 
-	m_movement = std::make_unique<Movement>(size, world);
+	m_movement = std::make_unique<Movement>(size, world, pace);
 	infection = std::make_shared<Infection>(world, 1);
 	infection->set_disease(options.town.disease);
 	infection->set_places(&places);
@@ -99,6 +100,7 @@ void Simulation::step()
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
 	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);
 
+	m_movement->set_minute(m_minute_count);
 	transport.run_vehicles(places, *world);
 	cars.run_cars(places, *world, behaviour, agents, minute);
 	behaviour.clear_away_meet_ups(m_minute_count);
@@ -184,8 +186,9 @@ void Simulation::step()
 	m_minute_count++;
 }
 
-void Simulation::walk(size_t person)
+void Simulation::walk(size_t person, uint32_t minute)
 {
+	m_movement->set_minute(minute);
 	m_movement->update_agent(agents[person]);
 }
 

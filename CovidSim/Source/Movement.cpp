@@ -14,7 +14,7 @@ int Movement::update_agent(const std::shared_ptr<Agent>& target_agent, bool a_st
 	case Agent::task_state::TRANSIT:
 		if (a_star == false)
 		{
-			new_location = agent_weighted_walk(target_agent);
+			new_location = m_pace.with_purpose ? agent_purposeful_walk(target_agent) : agent_weighted_walk(target_agent);
 			std::pair<unsigned int, unsigned int> location;
 			if (start == true)
 			{
@@ -341,8 +341,8 @@ std::pair<unsigned int, unsigned int> Movement::a_star_iterate(const std::shared
 	return { 0,0 };
 }
 
-Movement::Movement(unsigned int grid, std::shared_ptr<Enviroment> world)
-	:m_grid_size(grid), m_world(world)
+Movement::Movement(unsigned int grid, std::shared_ptr<Enviroment> world, walking_pace pace)
+	:m_grid_size(grid), m_world(world), m_pace(pace)
 {
 }
 
@@ -537,6 +537,21 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(const std::s
 	}
 
 	return std::make_pair(x, y);
+}
+
+//One square nearer, across or up, or nowhere if this is their minute to pause. Which of the two is drawn by how far there
+//is to go each way, so that people keep roughly to a straight line without all treading the same one.
+std::pair<unsigned int, unsigned int> Movement::agent_purposeful_walk(const std::shared_ptr<Agent>& target_agent)
+{
+	auto [x, y] = target_agent->get_location();
+	auto [to_x, to_y] = target_agent->get_target_location();
+	if (m_pace.pausing(m_minute, target_agent->number())) return { x, y };
+	unsigned int across = x < to_x ? to_x - x : x - to_x, up = y < to_y ? to_y - y : y - to_y;
+	if (across + up == 0) return { x, y };
+	bool go_across = up == 0 || (across > 0 && rng::Chance((double)across / (across + up)));
+	if (go_across) x < to_x ? x++ : x--;
+	else y < to_y ? y++ : y--;
+	return { x, y };
 }
 
 //How likely the agent is to step each way: mostly towards where it is going, with a little wandering so that a crowd

@@ -176,6 +176,19 @@ struct car_settings
 	bool operator==(const car_settings&) const = default;
 };
 
+// How people get to places on time. Each part has a switch of its own, so that what it does can be told apart, and with
+// all of them off people travel as they did before there were any. See "Getting there on time" in CovidSim/MODEL.md.
+struct travel_settings
+{
+	bool leave_in_time = false;        // for clubs and meet-ups: people reckon the whole journey, and leave a little to spare
+	bool leave_early_for_work = false; // and the same for work and school
+	bool walk_with_purpose = false;    // every step goes towards where they are going, with a pause now and then
+	uint32_t pause_every = 10;         // minutes: one in so many is spent standing, at a kerb or to catch their breath; 0 for none
+	bool real_speeds = false;          // buses and trains go as fast as real ones, evenly spaced, and as often as they are meant to
+
+	bool operator==(const travel_settings&) const = default;
+};
+
 struct scenario
 {
 	std::string name = "Default town";
@@ -191,6 +204,7 @@ struct scenario
 	car_settings cars;
 	behaviour_model behaviour = behaviour_model::RULES;
 	double meet_ups = 0; // the chance that the most sociable person, about to go out, asks friends along; 0 for never
+	travel_settings travel;
 	government_settings government; // none, unless a scenario asks for one
 
 	// Names of the data files chosen in the editor

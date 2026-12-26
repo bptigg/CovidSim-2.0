@@ -11,6 +11,7 @@
 #include "Random.h"
 
 #include "Enviroment.h"
+#include "Walking.h"
 
 
 struct node
@@ -41,6 +42,8 @@ class Movement
 private:
 	unsigned int m_grid_size; 
 	std::shared_ptr<Enviroment> m_world;
+	walking_pace m_pace;
+	uint32_t m_minute = 0;
 
 	std::shared_ptr<Matrix<int>> m_transport_matrix;
 	std::shared_ptr<Matrix<int>> m_world_matrix;
@@ -50,7 +53,8 @@ private:
 	std::unordered_map<std::string, std::string> m_active_paths;
 
 public:
-	Movement(unsigned int grid, std::shared_ptr<Enviroment> world);
+	Movement(unsigned int grid, std::shared_ptr<Enviroment> world, walking_pace pace = {});
+	void set_minute(uint32_t minute) { m_minute = minute; } //which decides who is pausing
 	int update_agent(const std::shared_ptr<Agent>& target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);
 	int update_agent(std::string target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);
 
@@ -82,6 +86,8 @@ private:
 #pragma endregion 
 	std::pair<unsigned int, unsigned int> agent_random_walk(const std::shared_ptr<Agent>& target_agent);
 	std::pair<unsigned int, unsigned int> agent_weighted_walk(const std::shared_ptr<Agent>& target_agent);
+
+	std::pair<unsigned int, unsigned int> agent_purposeful_walk(const std::shared_ptr<Agent>& target_agent);
 
 	Matrix<double> generate_move_matrix(const std::shared_ptr<Agent>& target_agent);
 
