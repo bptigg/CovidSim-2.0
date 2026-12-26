@@ -10,6 +10,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -527,6 +528,29 @@ namespace
 		}
 	}
 
+	void write_changes(writer& out, const scenario& town)
+	{
+		if (town.changes.empty()) return;
+		out.number((uint32_t)town.changes.size());
+		for (auto& change : town.changes)
+		{
+			out.number((uint8_t)change.type);
+			out.number(change.minute);
+			out.text(change.road);
+		}
+	}
+	void read_changes(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_change change;
+			change.type = in.type<change_type>();
+			change.minute = in.number<uint32_t>();
+			change.road = in.text();
+			town.changes.push_back(change);
+		}
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -546,6 +570,7 @@ namespace
 		{ "GOVT", write_government, read_government },
 		{ "ROAD", write_roads, read_roads },
 		{ "DOOR", write_doors, read_doors },
+		{ "CHNG", write_changes, read_changes },
 	};
 
 	// The settings that can be read and changed by name.
@@ -904,6 +929,13 @@ std::string check_scenario(const scenario& town)
 		if (!used.count(key)) return "There is a door with no building or station.";
 		if (!with_doors.insert(key).second) return "A building has two doors.";
 		if (road_at(town, door.onto, road_user::FOOT) == nullptr) return "A door needs to open onto a road that people can walk along.";
+	}
+	std::set<std::pair<std::string, uint32_t>> changed;
+	for (auto& change : town.changes)
+	{
+		if (change.type >= change_type::COUNT) return "A change to the town is of an unknown kind.";
+		if (!names.count(change.road)) return "There is no road called " + change.road + " to close or reopen.";
+		if (!changed.insert({ change.road, change.minute }).second) return "The road " + change.road + " closes or reopens twice in the same minute.";
 	}
 	return "";
 }

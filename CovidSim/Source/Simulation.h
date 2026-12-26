@@ -51,10 +51,15 @@ private:
 	std::vector<person_plan> m_located;
 	uint32_t m_minute_count = 0; //minutes since the run started
 	bool m_leave_early_for_work = false;
+	std::vector<std::string> m_road_names;  //those of the scenario, in its order
+	std::vector<bool> m_closed_roads;
+	std::vector<scenario_change> m_changes; //still to come, the next of them last
 	double m_weather = 0.5;      //from nothing at all to the finest day, worked out once a minute
 
 	std::unique_ptr<friendship> m_friendships;
 	std::unique_ptr<Movement> m_movement;
+
+	void change_the_town();
 public:
 	Simulation(const simulation_options& options);
 	Simulation(const Simulation&) = delete; //its parts know where each other are, so it stays where it was made
@@ -65,6 +70,8 @@ public:
 	//Moves one person one square towards their target, unless they pause this minute. For tests; the simulation does this
 	//itself in step.
 	void walk(size_t person, uint32_t minute = 0);
+
+	const Movement& movement() const { return *m_movement; }
 
 	int minute_of_day() const;
 	CONSTANTS::DAY_OF_THE_WEEK day() const;

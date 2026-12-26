@@ -96,7 +96,13 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 {
 	// Only the roads they may use, joined up in case the scenario was not made by the editor
 	scenario open;
-	for (const scenario_road& road : town.roads) if (road.lets(who)) open.roads.push_back(road);
+	std::vector<uint32_t> which_road; // where it is among all of them
+	for (const scenario_road& road : town.roads)
+	{
+		if (!road.lets(who)) continue;
+		which_road.push_back((uint32_t)(&road - town.roads.data()));
+		open.roads.push_back(road);
+	}
 	if (open.roads.empty()) return;
 	join_roads(open);
 
@@ -121,6 +127,7 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 			const road_point& from = road.points[i - 1], & to = road.points[i];
 			uint32_t start = junction_at[key_of(from.x, from.y)], end = junction_at[key_of(to.x, to.y)];
 			auto [found, is_new] = stretch_between.emplace(key_of(std::min(start, end), std::max(start, end)), (uint32_t)m_stretches.size());
+			m_roads_along.push_back({ found->second, which_road[&road - open.roads.data()], road.speed });
 			if (!is_new)
 			{
 				stretch& same = m_stretches[found->second];

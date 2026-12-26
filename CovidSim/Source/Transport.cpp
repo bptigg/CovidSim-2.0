@@ -52,7 +52,7 @@ Transport::Transport(const scenario& town, Places& places, const Routes& routes)
 		{
 			//the scenario numbers stations among themselves, and the simulation counts buildings first
 			if (stop >= town.stations.size()) continue;
-			along.stops.push_back({ town.buildings.size() + stop, 0 });
+			along.stops.push_back({ town.buildings.size() + stop, 0, along.stops.size() });
 		}
 		if (along.stops.size() < 2) continue;
 
@@ -64,6 +64,7 @@ Transport::Transport(const scenario& town, Places& places, const Routes& routes)
 			const Places::building& there = places.at(along.stops[next].station);
 			along.stops[i].minutes_to_next = routes.ride_minutes(along.type, here.x, here.y, there.x, there.y);
 		}
+		along.as_drawn = along.stops;
 		m_lines.push_back(along);
 	}
 
@@ -149,6 +150,7 @@ void Transport::work_out_routes()
 	for (const line& along : m_lines)
 	{
 		lines.push_back({ {}, along.loop, along.usual_wait() });
+		if (!along.running || !along.any_vehicles) continue;
 		for (const stop_on_line& stop : along.stops) lines.back().stops.push_back({ m_station_number[stop.station], stop.minutes_to_next });
 	}
 	m_ways = transit_network(count, lines, DWELL, m_reckons);
@@ -199,7 +201,7 @@ void Transport::note_infections(const std::vector<Agent*>& caught_it, uint32_t m
 			const vehicle& aboard = m_vehicles[(size_t)one.vehicle];
 			const line& along = m_lines[aboard.which_line];
 			one.line = along.number;
-			one.stop = stop_number(along.stops[aboard.leg].station);
+			one.stop = stop_number(last_called_at(aboard));
 		}
 		m_record.caught(one);
 	}
@@ -469,6 +471,11 @@ void Transport::run_vehicles(Places& places, Enviroment& world)
 	for (size_t i = 0; i < m_vehicles.size(); i++)
 	{
 		vehicle& one = m_vehicles[i];
+		if (one.where != vehicle::straying::NOT)
+		{
+			stray(i, places, world);
+			continue;
+		}
 		const line& along = m_lines[one.which_line];
 		size_t here = one.leg, next = next_stop(along, one);
 		uint32_t leg_minutes = minutes_of_leg(along, one);
@@ -485,6 +492,7 @@ void Transport::run_vehicles(Places& places, Enviroment& world)
 			leg_minutes == 0 ? 1.0 : std::min(1.0, (double)one.minutes_along / leg_minutes), places);
 		places.move(one.place, x, y);
 	}
+	if (m_service_changed) work_out_service();
 }
 
 //Runs each line for long enough to see every vehicle come by, and notes the longest gap between one and the next.
@@ -495,6 +503,15 @@ void Transport::find_longest_waits()
 	{
 		const line& along = m_lines[one.which_line];
 		uint32_t minutes = 0;
+		if (one.where != vehicle::straying::NOT)
+		{
+			int back_at = one.where == vehicle::straying::ON_THE_WAY && one.makes_for != NOWHERE ? stop_called_at(along, (size_t)one.makes_for) : NOWHERE;
+			if (back_at == NOWHERE) continue;
+			minutes = one.way_minutes - one.minutes_along;
+			one.leg = (size_t)back_at;
+			one.waiting_at_stop = true;
+			one.where = vehicle::straying::NOT;
+		}
 		while (!(one.leg == 0 && one.waiting_at_stop && (one.forwards || along.loop)))
 		{
 			drive_on(one);
@@ -506,8 +523,327 @@ void Transport::find_longest_waits()
 	{
 		line& along = m_lines[which];
 		std::vector<uint32_t>& times = comes_by[which];
+		along.longest_wait = 0;
+		along.any_vehicles = !times.empty();
+		if (times.empty()) continue;
 		std::sort(times.begin(), times.end());
 		times.push_back(times.front() + round_trip(along)); //and the first of them comes round again
 		for (size_t i = 1; i < times.size(); i++) along.longest_wait = std::max(along.longest_wait, times[i] - times[i - 1]);
 	}
+}
+
+// What follows happens only while roads are closed, or as they reopen.
+
+int Transport::stop_called_at(const line& along, size_t drawn) const
+{
+	if (!along.running) return NOWHERE;
+	for (size_t i = 0; i < along.stops.size(); i++) if (along.stops[i].drawn == drawn) return (int)i;
+	return NOWHERE;
+}
+
+size_t Transport::last_called_at(const vehicle& one) const
+{
+	const line& along = m_lines[one.which_line];
+	return one.where == vehicle::straying::NOT ? along.stops[one.leg].station : along.as_drawn[one.called_at].station;
+}
+
+//Buses never cut across country to a stop because a road is closed, only where no road was ever laid.
+bool Transport::can_drive(uint32_t x, uint32_t y, size_t station, const Places& places) const
+{
+	return m_routes->bus_road_between(x, y, places.at(station).x, places.at(station).y) != road_network::link::CLOSED;
+}
+
+//Where some stops are closed off from the others, the line keeps to the side that has the most of them.
+void Transport::call_where_it_can(line& along, const Places& places)
+{
+	size_t count = along.as_drawn.size();
+	std::vector<size_t> area(count), side(count), stops_on(count, 0); //each named after the first stop in it
+	for (size_t i = 0; i < count; i++)
+	{
+		area[i] = side[i] = i;
+		const Places::building& here = places.at(along.as_drawn[i].station);
+		for (size_t j = 0; j < i; j++)
+		{
+			const Places::building& there = places.at(along.as_drawn[j].station);
+			road_network::link link = m_routes->bus_road_between(here.x, here.y, there.x, there.y);
+			if (link == road_network::link::NEVER_LAID) continue;
+			area[i] = area[j];
+			if (link != road_network::link::OPEN) continue;
+			side[i] = side[j];
+			break;
+		}
+		stops_on[side[i]]++;
+	}
+	std::vector<stop_on_line> calls_at;
+	for (size_t i = 0; i < count; i++)
+	{
+		size_t best = side[i];
+		for (size_t j = 0; j < count; j++) if (area[j] == area[i] && (stops_on[side[j]] > stops_on[best] || (stops_on[side[j]] == stops_on[best] && side[j] < best))) best = side[j];
+		if (side[i] == best) calls_at.push_back(along.as_drawn[i]);
+	}
+
+	along.running = calls_at.size() == count || std::any_of(calls_at.begin(), calls_at.end(), [&](auto& stop) { return stop.station != calls_at[0].station; });
+	along.stops = along.running ? calls_at : along.as_drawn;
+	along.diverted = false;
+	for (size_t i = 0; along.running && i < along.stops.size(); i++)
+	{
+		size_t next = (i + 1) % along.stops.size();
+		along.stops[i].minutes_to_next = 0;
+		if (next == 0 && !along.loop) break;
+		const Places::building& here = places.at(along.stops[i].station);
+		const Places::building& there = places.at(along.stops[next].station);
+		along.stops[i].minutes_to_next = m_routes->ride_minutes(along.type, here.x, here.y, there.x, there.y);
+		bool neighbours = along.stops[next].drawn == (along.stops[i].drawn + 1) % count;
+		along.diverted = along.diverted || (neighbours && along.stops[i].minutes_to_next != along.as_drawn[along.stops[i].drawn].minutes_to_next);
+	}
+}
+
+//The next stop in the direction it is going, or on the way back, that a bus could get to from here.
+int Transport::next_that_it_can_reach(vehicle& one, uint32_t x, uint32_t y, bool only_if_called_at, const Places& places) const
+{
+	const line& along = m_lines[one.which_line];
+	size_t count = along.as_drawn.size(), at = one.called_at;
+	bool forwards = one.forwards;
+	for (size_t tries = 0; tries < 2 * count + 2; tries++)
+	{
+		if (along.loop) at = (at + 1) % count;
+		else if (forwards && at + 1 < count) at++;
+		else if (!forwards && at > 0) at--;
+		else { forwards = !forwards; continue; }
+		if ((only_if_called_at && stop_called_at(along, at) == NOWHERE) || !can_drive(x, y, along.as_drawn[at].station, places)) continue;
+		one.forwards = forwards;
+		return (int)at;
+	}
+	return NOWHERE;
+}
+
+void Transport::follow(vehicle& one, vehicle_way way, int to) const
+{
+	way.legs.push_back({ way.at(1), 0 }); //so that there is always at least one piece
+	one.where = vehicle::straying::ON_THE_WAY;
+	one.waiting_at_stop = false;
+	one.minutes_along = 0;
+	one.way_minutes = std::max(1u, (uint32_t)std::ceil(way.minutes()));
+	one.way = way;
+	one.makes_for = to;
+}
+
+//Goes this way as far as the first junction with an open road, and from there to the next stop. If the line calls at none
+//that can be reached, any other of its stops will do, so that people can get off. If it meets no such junction it was on a
+//closed road all the way, and comes out at the far end.
+void Transport::go_by_way_of(vehicle& one, vehicle_way way, int otherwise_to, const Places& places) const
+{
+	if (m_routes->cut_at_open_junction(way, road_user::BUS))
+	{
+		auto [x, y] = way.at(1);
+		otherwise_to = next_that_it_can_reach(one, x, y, true, places);
+		if (otherwise_to == NOWHERE) otherwise_to = next_that_it_can_reach(one, x, y, false, places);
+		if (otherwise_to != NOWHERE)
+		{
+			const Places::building& stop = places.at(m_lines[one.which_line].as_drawn[(size_t)otherwise_to].station);
+			way.then(m_routes->way_by_bus(x, y, stop.x, stop.y));
+		}
+	}
+	follow(one, way, otherwise_to);
+}
+
+//Fits a vehicle to its line as it is now, from wherever the change found it.
+void Transport::adapt(vehicle& one, const line& as_it_was, const Routes& before, const Places& places) const
+{
+	const line& along = m_lines[one.which_line];
+	auto back_in_service_at = [&](size_t drawn)
+	{
+		int position = stop_called_at(along, drawn);
+		if (position == NOWHERE) return false;
+		one.leg = (size_t)position;
+		one.where = vehicle::straying::NOT;
+		return true;
+	};
+	auto place_of = [&](size_t drawn) -> const Places::building& { return places.at(along.as_drawn[drawn].station); };
+
+	switch (one.where)
+	{
+	case vehicle::straying::STANDING:
+	{
+		uint32_t x = places.at(one.place).x, y = places.at(one.place).y;
+		const Places::building& stop = place_of(one.called_at);
+		if (stop.x == x && stop.y == y && back_in_service_at(one.called_at)) { one.waiting_at_stop = true; return; }
+		int to = next_that_it_can_reach(one, x, y, true, places);
+		if (to != NOWHERE) follow(one, m_routes->way_by_bus(x, y, place_of((size_t)to).x, place_of((size_t)to).y), to);
+		return;
+	}
+	case vehicle::straying::AT_A_LOST_STOP:
+		if (back_in_service_at(one.called_at)) one.waiting_at_stop = true;
+		return;
+	case vehicle::straying::ON_THE_WAY:
+		go_by_way_of(one, one.way.after((double)one.minutes_along / one.way_minutes), one.makes_for, places);
+		return;
+	case vehicle::straying::NOT:
+		break;
+	}
+
+	size_t from = as_it_was.stops[one.leg].drawn, to = as_it_was.stops[next_stop(as_it_was, one)].drawn;
+	one.called_at = from;
+	if (one.waiting_at_stop || to == from)
+	{
+		if (!back_in_service_at(from)) one.where = vehicle::straying::AT_A_LOST_STOP;
+		return;
+	}
+	const Places::building& here = place_of(from), & there = place_of(to);
+	vehicle_way way = before.way_by_bus(here.x, here.y, there.x, there.y);
+	double share = (double)one.minutes_along / std::max(1u, minutes_of_leg(as_it_was, one));
+	if (way.legs == m_routes->way_by_bus(here.x, here.y, there.x, there.y).legs && back_in_service_at(from))
+	{
+		if (along.stops[next_stop(along, one)].drawn == to) return; //nothing has changed for it
+	}
+	go_by_way_of(one, way.after(share), (int)to, places);
+}
+
+void Transport::roads_changed(const Routes& before, Places& places, Enviroment& world)
+{
+	if (!m_routes->roads_for(road_user::BUS)) return;
+	bool anything = false;
+	for (size_t which = 0; which < m_lines.size(); which++)
+	{
+		line& along = m_lines[which];
+		if (along.type != transport_type::BUS) continue;
+		line as_it_was = along;
+		call_where_it_can(along, places);
+
+		m_disrupted.lines_diverted += along.diverted && !as_it_was.diverted;
+		m_disrupted.lines_suspended += !along.running && as_it_was.running;
+		if (along.running && as_it_was.running)
+		{
+			for (const stop_on_line& stop : as_it_was.stops) m_disrupted.stops_missed += stop_called_at(along, stop.drawn) == NOWHERE;
+		}
+		bool same = along.running == as_it_was.running && along.stops.size() == as_it_was.stops.size();
+		for (size_t i = 0; same && i < along.stops.size(); i++)
+		{
+			same = along.stops[i].drawn == as_it_was.stops[i].drawn && along.stops[i].minutes_to_next == as_it_was.stops[i].minutes_to_next;
+		}
+		anything = anything || !same;
+		for (size_t i = 0; i < m_vehicles.size(); i++)
+		{
+			if (m_vehicles[i].which_line != which) continue;
+			adapt(m_vehicles[i], as_it_was, before, places);
+			anything = anything || m_vehicles[i].where != vehicle::straying::NOT;
+			tell_riders(i, places);
+		}
+	}
+	if (anything) work_out_service();
+}
+
+//How long people wait for each line, the ways to get about by them, and so everyone who has not caught theirs yet thinks again.
+void Transport::work_out_service()
+{
+	m_service_changed = false;
+	find_longest_waits();
+	work_out_routes();
+	for (journey& going : m_journeys) if (!going.aboard && going.catch_it_at != NOWHERE) going.plan_again = true;
+}
+
+//Whoever can no longer get where they meant to by staying aboard leaves at the next stop.
+void Transport::tell_riders(size_t which, Places& places)
+{
+	const vehicle& one = m_vehicles[which];
+	const line& along = m_lines[one.which_line];
+	int next = NOWHERE;
+	switch (one.where)
+	{
+	case vehicle::straying::NOT: next = (int)along.stops[one.waiting_at_stop ? one.leg : next_stop(along, one)].station; break;
+	case vehicle::straying::ON_THE_WAY: next = one.makes_for == NOWHERE ? NOWHERE : (int)along.as_drawn[(size_t)one.makes_for].station; break;
+	default: next = (int)along.as_drawn[one.called_at].station;
+	}
+	if (next == NOWHERE) return; //they all get out where it ends up
+	for (Agent* rider : places.at(one.place).inside)
+	{
+		journey& going = m_journeys[rider->number()];
+		if (going.get_off_at == next) continue;
+		if (along.running && std::any_of(along.stops.begin(), along.stops.end(), [&](auto& stop) { return (int)stop.station == going.get_off_at; })) continue;
+		going.get_off_at = next;
+		m_disrupted.put_down_early++;
+	}
+}
+
+void Transport::put_everyone_down(size_t which, Places& places, Enviroment& world)
+{
+	const Places::building& here = places.at(m_vehicles[which].place);
+	std::vector<Agent*> aboard = here.inside;
+	for (Agent* rider : aboard)
+	{
+		journey& going = m_journeys[rider->number()];
+		places.leave(*rider);
+		world.edit_agent_location(std::make_pair(here.x, here.y), *rider);
+		going.aboard = false;
+		going.catch_it_at = NOWHERE;
+		going.plan_again = true;
+		m_disrupted.put_down_early++;
+	}
+}
+
+//From a stop that its line cannot call at, which may be part of the way along a closed road. It leaves by the way it would
+//have gone if every road were open, as far as the end of the closed one. If that is no help it stays, empty.
+void Transport::leave_lost_stop(size_t which, Places& places, Enviroment& world)
+{
+	vehicle& one = m_vehicles[which];
+	const line& along = m_lines[one.which_line];
+	size_t station = along.as_drawn[one.called_at].station;
+	uint32_t x = places.at(station).x, y = places.at(station).y;
+	set_down(which, station, places, world);
+
+	int to = along.running ? next_that_it_can_reach(one, x, y, true, places) : NOWHERE;
+	if (to != NOWHERE) follow(one, m_routes->way_by_bus(x, y, places.at(along.as_drawn[(size_t)to].station).x, places.at(along.as_drawn[(size_t)to].station).y), to);
+	else if (along.running)
+	{
+		size_t next = along.loop ? (one.called_at + 1) % along.as_drawn.size() : one.forwards && one.called_at + 1 < along.as_drawn.size() ? one.called_at + 1
+			: one.called_at > 0 ? one.called_at - 1 : 1;
+		const Places::building& there = places.at(along.as_drawn[next].station);
+		vehicle_way way = m_routes->with_all_open().way_by_bus(x, y, there.x, there.y);
+		if (m_routes->cut_at_open_junction(way, road_user::BUS))
+		{
+			auto [from_x, from_y] = way.at(1);
+			to = next_that_it_can_reach(one, from_x, from_y, true, places);
+			if (to != NOWHERE)
+			{
+				const Places::building& stop = places.at(along.as_drawn[(size_t)to].station);
+				way.then(m_routes->way_by_bus(from_x, from_y, stop.x, stop.y));
+				follow(one, way, to);
+			}
+		}
+	}
+	if (to == NOWHERE)
+	{
+		put_everyone_down(which, places, world);
+		one.where = vehicle::straying::STANDING;
+	}
+	else tell_riders(which, places);
+	m_service_changed = true;
+}
+
+void Transport::stray(size_t which, Places& places, Enviroment& world)
+{
+	vehicle& one = m_vehicles[which];
+	if (one.where == vehicle::straying::AT_A_LOST_STOP)
+	{
+		leave_lost_stop(which, places, world); //which takes the minute
+		return;
+	}
+	if (one.where != vehicle::straying::ON_THE_WAY) return;
+	one.minutes_along++;
+	auto [x, y] = one.way.at(std::min(1.0, (double)one.minutes_along / one.way_minutes));
+	places.move(one.place, x, y);
+	if (one.minutes_along < one.way_minutes) return;
+
+	if (one.makes_for == NOWHERE)
+	{
+		put_everyone_down(which, places, world);
+		one.where = vehicle::straying::STANDING;
+		return;
+	}
+	one.called_at = (size_t)one.makes_for;
+	int position = stop_called_at(m_lines[one.which_line], one.called_at);
+	one.where = position == NOWHERE ? vehicle::straying::AT_A_LOST_STOP : vehicle::straying::NOT;
+	one.waiting_at_stop = position != NOWHERE;
+	one.minutes_along = 0;
+	if (position != NOWHERE) one.leg = (size_t)position;
 }

@@ -64,6 +64,9 @@ public:
 	std::string choose_door(road_point building, road_point onto);
 	std::string remove_door(road_point building); // back to the nearest road
 
+	std::string add_change(const scenario_change& change); // kept in order of time
+	std::string remove_change(size_t position);            // the first is 1
+
 	std::string undo();
 	std::string redo();
 

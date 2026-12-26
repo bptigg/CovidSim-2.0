@@ -10,6 +10,34 @@
 #include <utility>
 #include <vector>
 
+// The least it costs to get from one place to each of the others, given what leads on from each: ways_on(here, step) calls
+// step(to, cost, along) for every way out of here. The totals are set to unreachable first, which has to be more than any
+// real total, and stay there for wherever cannot be reached. Calls came(to, from, along) whenever a better way to
+// somewhere is found, so the last call for each is the one that counts.
+template<typename Total, typename WaysOn, typename Came>
+void find_quickest(uint32_t start, size_t places, Total unreachable, std::vector<Total>& totals, WaysOn ways_on, Came came)
+{
+	totals.assign(places, unreachable);
+	using reached = std::pair<Total, uint32_t>;
+	std::priority_queue<reached, std::vector<reached>, std::greater<reached>> to_do;
+	totals[start] = 0;
+	to_do.push({ Total(0), start });
+	while (!to_do.empty())
+	{
+		auto [total, here] = to_do.top();
+		to_do.pop();
+		if (total > totals[here]) continue;
+		ways_on(here, [&, total = total, here = here](uint32_t to, auto cost, uint32_t along)
+		{
+			Total further = (Total)(total + cost);
+			if (further >= totals[to]) return;
+			totals[to] = further;
+			came(to, here, along);
+			to_do.push({ further, to });
+		});
+	}
+}
+
 class route_graph
 {
 public:
@@ -39,31 +67,14 @@ public:
 	const way_out* begin(uint32_t junction) const { return m_ways.data() + m_first[junction]; }
 	const way_out* end(uint32_t junction) const { return m_ways.data() + m_first[junction + 1]; }
 
-	// The least it costs to get from one junction to each of the others, given the cost of each way. The totals are set to
-	// the most they can be first, and stay there for any that cannot be reached; pass that value. Calls came(to, from, along)
-	// whenever a better way to a junction is found, so the last call for each is the one that counts.
+	// The same from one junction to each of the others, given the cost of each way.
 	template<typename Total, typename Cost, typename Came>
 	void quickest_from(uint32_t start, const std::vector<Cost>& costs, Total unreachable, std::vector<Total>& totals, Came came) const
 	{
-		totals.assign(junctions(), unreachable);
-		using reached = std::pair<Total, uint32_t>;
-		std::priority_queue<reached, std::vector<reached>, std::greater<reached>> to_do;
-		totals[start] = 0;
-		to_do.push({ Total(0), start });
-		while (!to_do.empty())
+		find_quickest(start, junctions(), unreachable, totals, [&](uint32_t here, auto step)
 		{
-			auto [total, here] = to_do.top();
-			to_do.pop();
-			if (total > totals[here]) continue;
-			for (const way_out* next = begin(here); next != end(here); next++)
-			{
-				Total further = (Total)(total + costs[next->along]);
-				if (further >= totals[next->to]) continue;
-				totals[next->to] = further;
-				came(next->to, here, next->along);
-				to_do.push({ further, next->to });
-			}
-		}
+			for (const way_out* next = begin(here); next != end(here); next++) step(next->to, costs[next->along], next->along);
+		}, came);
 	}
 
 private:

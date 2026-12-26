@@ -8,6 +8,25 @@
 
 namespace
 {
+	const double FOR_EVER = std::numeric_limits<double>::infinity(); // what going along a closed road costs
+	const uint32_t OUT_OF_THE_QUESTION = 1'000'000; // steps, for one along a closed road when crossing open ground
+	const uint8_t ACROSS = 1, UP = 2;
+
+	bool between(uint32_t value, uint32_t a, uint32_t b) { return value >= std::min(a, b) && value <= std::max(a, b); }
+
+	// Where something is after so many minutes of these legs, or null if it has come to the end of them.
+	const road_leg* find_leg(const std::vector<road_leg>& legs, double& left, double& from_x, double& from_y)
+	{
+		for (const road_leg& next : legs)
+		{
+			if (left < next.minutes) return &next; // so never one that takes no time
+			left -= next.minutes;
+			from_x = next.to.first;
+			from_y = next.to.second;
+		}
+		return nullptr;
+	}
+
 	double apart(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) { return walking_pace::squares(x1, y1, x2, y2); }
 
 	// A town is never more than 10,000 squares wide, so each of these fits in 16 bits.
@@ -20,7 +39,11 @@ namespace
 
 void route_memory::forget()
 {
-	for (remembered_ways* ways : m_all) for (auto& costs : ways->m_from) std::vector<float>().swap(costs);
+	for (remembered_ways* ways : m_all)
+	{
+		for (auto& costs : ways->m_from) std::vector<float>().swap(costs);
+		ways->m_over_open_ground.clear();
+	}
 	m_used = 0;
 }
 
@@ -33,7 +56,42 @@ remembered_ways::remembered_ways(std::shared_ptr<route_memory> memory, size_t ju
 remembered_ways::~remembered_ways()
 {
 	for (auto& costs : m_from) m_memory->m_used -= costs.size();
+	for (auto& [to, steps] : m_over_open_ground) m_memory->m_used -= steps.size();
 	std::erase(m_memory->m_all, this);
+}
+
+double vehicle_way::minutes() const
+{
+	double all = 0;
+	for (const road_leg& next : legs) all += next.minutes;
+	return all;
+}
+
+grid_square vehicle_way::at(double share) const
+{
+	double left = std::clamp(share, 0.0, 1.0) * minutes(), x = from_x, y = from_y;
+	const road_leg* on = find_leg(legs, left, x, y);
+	double along_it = on ? left / on->minutes : 0;
+	return { (uint32_t)std::lround(x + (on ? on->to.first - x : 0) * along_it), (uint32_t)std::lround(y + (on ? on->to.second - y : 0) * along_it) };
+}
+
+vehicle_way vehicle_way::after(double share) const
+{
+	double left = std::clamp(share, 0.0, 1.0) * minutes();
+	vehicle_way rest{ from_x, from_y, {} };
+	const road_leg* on = find_leg(legs, left, rest.from_x, rest.from_y);
+	if (left == 0) rest.junction = on == legs.data() || legs.empty() ? junction : (on ? on - 1 : &legs.back())->junction;
+	if (!on) return rest;
+	rest.legs.assign(legs.begin() + (on - legs.data()), legs.end());
+	rest.from_x += (on->to.first - rest.from_x) * left / on->minutes;
+	rest.from_y += (on->to.second - rest.from_y) * left / on->minutes;
+	rest.legs[0].minutes -= left;
+	return rest;
+}
+
+void vehicle_way::then(const vehicle_way& next)
+{
+	legs.insert(legs.end(), next.legs.begin(), next.legs.end());
 }
 
 struct road_network::way
@@ -43,15 +101,48 @@ struct road_network::way
 };
 
 road_network::road_network(const scenario& town, road_user who, double pace)
-	: m_roads(std::make_shared<const road_map>(town, who)), m_pace(pace)
+	: m_roads(std::make_shared<const road_map>(town, who)), m_pace(pace), m_squares_an_hour(1000.0 / std::max(1u, town.metres_per_square)),
+	m_on_foot(who == road_user::FOOT)
 {
-	double squares_an_hour = 1000.0 / std::max(1u, town.metres_per_square);
-	for (const road_map::stretch& one : m_roads->stretches())
+	std::vector<double> limits;
+	for (const road_map::stretch& one : m_roads->stretches()) limits.push_back(one.speed);
+	work_out_costs(limits);
+}
+
+road_network::road_network(const road_network& roads, const std::vector<bool>& closed, uint32_t version)
+	: m_roads(roads.m_roads), m_pace(roads.m_pace), m_squares_an_hour(roads.m_squares_an_hour), m_on_foot(roads.m_on_foot), m_version(version)
+{
+	//A stretch is closed when every road that runs along it is. Otherwise people use the fastest that is open.
+	std::vector<double> limits(m_roads->stretches().size(), -1);
+	for (const road_map::road_along& one : m_roads->roads_along())
+	{
+		double& limit = limits[one.along];
+		if (!closed[one.road] && (limit < 0 || (limit != 0 && (one.speed == 0 || one.speed > limit)))) limit = one.speed;
+	}
+	work_out_costs(limits);
+	for (uint32_t i = 0; i < limits.size(); i++) if (limits[i] < 0) m_closed.push_back(i);
+	if (m_closed.empty() || !m_on_foot) return;
+	m_closed_from.assign((size_t)m_roads->width() * m_roads->width(), 0);
+	for (uint32_t which : m_closed)
+	{
+		const road_map::spot& start = m_roads->junction(m_roads->stretches()[which].start), & end = m_roads->junction(m_roads->stretches()[which].end);
+		uint32_t x = std::min(start.x, end.x), y = std::min(start.y, end.y);
+		bool across = start.y == end.y;
+		for (uint32_t i = 0; i < m_roads->stretches()[which].length; i++)
+		{
+			m_closed_from[(size_t)(across ? y : y + i) * m_roads->width() + (across ? x + i : x)] |= across ? ACROSS : UP;
+		}
+	}
+}
+
+void road_network::work_out_costs(const std::vector<double>& limits)
+{
+	for (size_t i = 0; i < limits.size(); i++)
 	{
 		//people on foot are never slowed down by a speed limit
-		double limit = who == road_user::FOOT || one.speed == 0 ? pace : one.speed * squares_an_hour / 60;
-		m_per_square.push_back(1 / std::min(pace, limit));
-		m_costs.push_back(one.length * m_per_square.back());
+		double limit = m_on_foot || limits[i] == 0 ? m_pace : limits[i] * m_squares_an_hour / 60;
+		m_per_square.push_back(limits[i] < 0 ? FOR_EVER : 1 / std::min(m_pace, limit));
+		m_costs.push_back(m_roads->stretches()[i].length * m_per_square.back());
 	}
 	for (uint32_t i = 0; i < m_roads->spots(); i++)
 	{
@@ -62,17 +153,104 @@ road_network::road_network(const scenario& town, road_user who, double pace)
 	}
 }
 
+bool road_network::along_a_closed_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+{
+	if (m_closed_from.empty() || (x1 == x2 && y1 == y2)) return false;
+	return (m_closed_from[(size_t)std::min(y1, y2) * m_roads->width() + std::min(x1, x2)] & (y1 == y2 ? ACROSS : UP)) != 0;
+}
+
+bool road_network::leads_on(uint32_t junction) const
+{
+	const route_graph& graph = m_roads->graph();
+	return std::any_of(graph.begin(junction), graph.end(junction), [&](const route_graph::way_out& way) { return m_costs[way.along] != FOR_EVER; });
+}
+
+bool road_network::between_junctions(uint32_t x, uint32_t y) const
+{
+	const road_map::spot& nearest = m_roads->at(m_roads->nearest(x, y));
+	return nearest.x == x && nearest.y == y && nearest.junction == road_map::NONE;
+}
+
+// Whether a closed stretch goes along any side of any square in the rectangle between two corners.
+bool road_network::closed_within(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+{
+	return std::any_of(m_closed.begin(), m_closed.end(), [&](uint32_t which)
+	{
+		const road_map::spot& start = m_roads->junction(m_roads->stretches()[which].start), & end = m_roads->junction(m_roads->stretches()[which].end);
+		auto overlap = [](uint32_t a, uint32_t b, uint32_t c, uint32_t d) // in squares, or negative if they do not meet
+		{
+			return (int64_t)std::min(std::max(a, b), std::max(c, d)) - std::max(std::min(a, b), std::min(c, d));
+		};
+		int64_t across = overlap(start.x, end.x, x1, x2), up = overlap(start.y, end.y, y1, y2);
+		return across >= 0 && up >= 0 && across + up > 0;
+	});
+}
+
+// The next square to make for on the way over open ground, stepping across closed roads but never along them, unless they
+// are so hemmed in that there is no other way out.
+grid_square road_network::over_open_ground(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
+{
+	if (!closed_within(x1, y1, x2, y2)) return { x2, y2 };
+	//Turning one corner is nearly always enough. Each step on the way there leaves the same corner open.
+	if (!closed_within(x1, y1, x2, y1) && !closed_within(x2, y1, x2, y2)) return x1 == x2 ? grid_square{ x2, y2 } : grid_square{ x2, y1 };
+	if (!closed_within(x1, y1, x1, y2) && !closed_within(x1, y2, x2, y2)) return y1 == y2 ? grid_square{ x2, y2 } : grid_square{ x1, y2 };
+
+	uint32_t width = m_roads->width();
+	auto beside = [&](uint32_t here, auto visit)
+	{
+		uint32_t x = here % width, y = here / width;
+		auto step = [&](uint32_t to_x, uint32_t to_y) { visit(to_y * width + to_x, along_a_closed_road(x, y, to_x, to_y) ? OUT_OF_THE_QUESTION : 1u, 0u); };
+		if (x > 0) step(x - 1, y);
+		if (x + 1 < width) step(x + 1, y);
+		if (y > 0) step(x, y - 1);
+		if (y + 1 < width) step(x, y + 1);
+	};
+	std::vector<uint32_t>& steps = kept.m_over_open_ground[y2 * width + x2];
+	if (steps.empty())
+	{
+		kept.m_memory->make_room((size_t)width * width); // which may forget this one too
+		std::vector<uint32_t>& found = kept.m_over_open_ground[y2 * width + x2];
+		kept.m_memory->m_used += (size_t)width * width;
+		find_quickest(y2 * width + x2, (size_t)width * width, UINT32_MAX, found, beside, [](uint32_t, uint32_t, uint32_t) {});
+		return over_open_ground(x1, y1, x2, y2, kept);
+	}
+	uint32_t here = y1 * width + x1, next = here;
+	beside(here, [&](uint32_t to, uint32_t cost, uint32_t) { if (next == here && steps[to] + cost == steps[here]) next = to; });
+	return { next % width, next / width };
+}
+
 double road_network::walk(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
 {
 	uint32_t door = m_roads->door(x2, y2), part = m_ends[door].part, near = m_roads->way_onto(part, x1, y1);
 	if (straight_there(x1, y1, x2, y2, near, door)) return ::apart(x1, y1, x2, y2);
-	return apart(x1, y1, near) + cost_between(near, door, kept) + apart(x2, y2, door);
+	double along = cost_between(near, door, kept);
+	//Closed off: over open ground, which is a step or two more than this if they start or finish on the closed road
+	if (along == FOR_EVER) return ::apart(x1, y1, x2, y2);
+	return apart(x1, y1, near) + along + apart(x2, y2, door);
 }
 
 grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, walking_heading& remembered, remembered_ways& kept) const
 {
+	auto leave_the_roads = [&]() -> grid_square
+	{
+		remembered.m_open_x = x2;
+		remembered.m_open_y = y2;
+		remembered.m_last_x = x1;
+		remembered.m_last_y = y1;
+		return over_open_ground(x1, y1, x2, y2, kept);
+	};
+	if (!all_open())
+	{
+		if (remembered.crossing_open_ground(x1, y1, x2, y2)) return leave_the_roads();
+		remembered = walking_heading();
+	}
 	uint32_t door = m_roads->door(x2, y2), part = m_ends[door].part, near = m_roads->way_onto(part, x1, y1);
-	if (straight_there(x1, y1, x2, y2, near, door)) return { x2, y2 };
+	if (straight_there(x1, y1, x2, y2, near, door)) return all_open() ? grid_square{ x2, y2 } : leave_the_roads();
+	if (!all_open() && cost_between(near, door, kept) == FOR_EVER)
+	{
+		remembered.m_just_left_the_roads = true;
+		return leave_the_roads();
+	}
 	const road_map::spot& here = m_roads->at(near);
 	if (here.x != x1 || here.y != y1)
 	{
@@ -87,7 +265,7 @@ grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint3
 			uint32_t y = y1 < here.y ? y1 + 1 : y1 - 1;
 			if (m_roads->way_onto(part, x1, y) == near) return { x1, y };
 		}
-		return { here.x, here.y };
+		return all_open() ? grid_square{ here.x, here.y } : over_open_ground(x1, y1, here.x, here.y, kept);
 	}
 	way along = between(near, door, kept);
 	uint32_t next = along.first;
@@ -103,6 +281,13 @@ grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint3
 	remembered.m_door_x = m_ends[door].x;
 	remembered.m_door_y = m_ends[door].y;
 	return { to.x, to.y };
+}
+
+road_network::link road_network::between_doors(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
+{
+	uint32_t near = m_roads->door(x1, y1), door = m_roads->door(x2, y2);
+	if (m_ends[near].part != m_ends[door].part) return link::NEVER_LAID;
+	return cost_between(near, door, kept) == FOR_EVER ? link::CLOSED : link::OPEN;
 }
 
 double road_network::drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
@@ -123,21 +308,20 @@ bool road_network::part_way(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, 
 	}
 	if (known.legs.empty()) return false;
 	double left = std::clamp(share, 0.0, 1.0) * known.minutes;
-	grid_square from{ x1, y1 };
-	for (const remembered_ways::leg& next : known.legs)
-	{
-		if (left < next.minutes)
-		{
-			double along_it = left / next.minutes;
-			where = { (uint32_t)std::lround(from.first + ((double)next.to.first - from.first) * along_it),
-				(uint32_t)std::lround(from.second + ((double)next.to.second - from.second) * along_it) };
-			return true;
-		}
-		left -= next.minutes;
-		from = next.to;
-	}
+	double x = x1, y = y1;
+	const road_leg* on = find_leg(known.legs, left, x, y);
 	where = { x2, y2 };
+	if (!on) return true;
+	double along_it = left / on->minutes;
+	where = { (uint32_t)std::lround(x + (on->to.first - x) * along_it), (uint32_t)std::lround(y + (on->to.second - y) * along_it) };
 	return true;
+}
+
+std::vector<road_leg> road_network::legs(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
+{
+	remembered_ways::known_drive found;
+	find_drive(x1, y1, x2, y2, found, kept);
+	return found.legs;
 }
 
 void road_network::find_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways::known_drive& found, remembered_ways& kept) const
@@ -146,8 +330,9 @@ void road_network::find_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2
 	uint32_t near = m_roads->door(x1, y1), door = m_roads->door(x2, y2);
 	if (no_use(x1, y1, x2, y2, near, door)) return;
 	way along = between(near, door, kept);
+	if (along.cost == FOR_EVER) return;
 	found.minutes = off_road(x1, y1, near) + along.cost + off_road(x2, y2, door);
-	auto then = [&](const road_map::spot& to, double minutes) { found.legs.push_back({ { to.x, to.y }, minutes }); };
+	auto then = [&](const road_map::spot& to, double minutes) { found.legs.push_back({ { to.x, to.y }, minutes, to.junction }); };
 	then(m_roads->at(near), off_road(x1, y1, near));
 	if (along.first != road_map::NONE)
 	{
@@ -180,8 +365,7 @@ bool road_network::no_use(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, ui
 bool road_network::straight_there(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t near, uint32_t door) const
 {
 	const both_ends& gate = m_ends[door];
-	auto within = [](uint32_t value, uint32_t a, uint32_t b) { return value >= std::min(a, b) && value <= std::max(a, b); };
-	return (within(x1, gate.x, x2) && within(y1, gate.y, y2)) || no_use(x1, y1, x2, y2, near, door);
+	return (::between(x1, gate.x, x2) && ::between(y1, gate.y, y2)) || no_use(x1, y1, x2, y2, near, door);
 }
 
 // From a square of road to a junction at an end of the stretch it is on.

@@ -1,5 +1,7 @@
 #include "Movement.h"
 
+#include "Places.h"
+
 int Movement::update_agent(const std::shared_ptr<Agent>& target_agent, bool a_star, bool new_path, bool start, bool end)
 {
 	int result = 0;
@@ -9,6 +11,7 @@ int Movement::update_agent(const std::shared_ptr<Agent>& target_agent, bool a_st
 	switch (mode)
 	{
 	case Agent::task_state::IDLE:
+		m_making_for = target_agent->get_location();
 		new_location = agent_random_walk(target_agent);
 		break;
 	case Agent::task_state::TRANSIT:
@@ -62,6 +65,7 @@ int Movement::update_agent(const std::shared_ptr<Agent>& target_agent, bool a_st
 
 	if ((mode == Agent::task_state::IDLE || mode == Agent::task_state::TRANSIT) && (a_star == false || new_path == false))
 	{
+		if (a_star == false && turns_back(*target_agent, new_location)) new_location = target_agent->get_location();
 		m_world->edit_agent_location(new_location, *target_agent);
 	}
 
@@ -544,7 +548,35 @@ std::pair<unsigned int, unsigned int> Movement::makes_for(const Agent& target_ag
 	auto [x, y] = target_agent.get_location();
 	auto [end_x, end_y] = target_agent.get_target_location();
 	if (target_agent.number() >= m_headings.size()) m_headings.resize((size_t)target_agent.number() + 1);
-	return m_routes.walk_towards(x, y, end_x, end_y, m_headings[target_agent.number()]);
+	Routes::heading& remembered = m_headings[target_agent.number()];
+	m_making_for = m_routes.walk_towards(x, y, end_x, end_y, remembered);
+	m_left_the_roads += remembered.has_left_the_roads();
+	return m_making_for;
+}
+
+//Whoever wanders does not wander along a closed road. The way they were told goes along one only if they are finishing the
+//stretch they were on when it closed, or are hemmed in, and then it is straight ahead.
+bool Movement::turns_back(const Agent& target_agent, std::pair<unsigned int, unsigned int> next) const
+{
+	auto [x, y] = target_agent.get_location();
+	if (!m_routes.along_a_closed_road(x, y, next.first, next.second)) return false;
+	auto [to_x, to_y] = m_making_for;
+	bool straight_ahead = x == to_x || y == to_y;
+	bool nearer = std::abs((int)to_x - (int)next.first) + std::abs((int)to_y - (int)next.second) < std::abs((int)to_x - (int)x) + std::abs((int)to_y - (int)y);
+	return !(straight_ahead && nearer);
+}
+
+void Movement::roads_changed(const std::vector<std::shared_ptr<Agent>>& agents)
+{
+	for (const std::shared_ptr<Agent>& agent : agents)
+	{
+		if (agent->number() >= m_headings.size()) continue;
+		auto [x, y] = agent->get_location();
+		auto [end_x, end_y] = agent->get_target_location();
+		bool walking = agent->get_inside() == NOWHERE && agent->get_task_state() == Agent::task_state::TRANSIT;
+		Routes::heading& remembered = m_headings[agent->number()];
+		if (!walking || !m_routes.finishes_the_stretch(x, y, end_x, end_y, remembered)) remembered = Routes::heading();
+	}
 }
 
 //One square nearer, across or up, or nowhere if this is their minute to pause. Which of the two is drawn by how far there

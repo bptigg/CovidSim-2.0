@@ -45,6 +45,8 @@ private:
 	const Routes& m_routes;
 	uint32_t m_minute = 0;
 	std::vector<Routes::heading> m_headings; //of each person, by number
+	std::pair<unsigned int, unsigned int> m_making_for; //the square that whoever is moving is walking towards
+	size_t m_left_the_roads = 0;
 
 	std::shared_ptr<Matrix<int>> m_transport_matrix;
 	std::shared_ptr<Matrix<int>> m_world_matrix;
@@ -56,6 +58,12 @@ private:
 public:
 	Movement(unsigned int grid, std::shared_ptr<Enviroment> world, const Routes& routes); //which must outlast it
 	void set_minute(uint32_t minute) { m_minute = minute; } //which decides who is pausing
+
+	//Call it when a road closes or reopens: whoever is part of the way along a stretch of road finishes it, and everyone
+	//else thinks again about the way from where they are.
+	void roads_changed(const std::vector<std::shared_ptr<Agent>>& agents);
+	size_t walks_over_open_ground() const { return m_left_the_roads; } //because a road was closed, since the run began
+
 	int update_agent(const std::shared_ptr<Agent>& target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);
 	int update_agent(std::string target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);
 
@@ -88,6 +96,7 @@ private:
 	std::pair<unsigned int, unsigned int> agent_random_walk(const std::shared_ptr<Agent>& target_agent);
 	std::pair<unsigned int, unsigned int> agent_weighted_walk(const std::shared_ptr<Agent>& target_agent);
 
+	bool turns_back(const Agent& target_agent, std::pair<unsigned int, unsigned int> next) const; //rather than go along a closed road
 	std::pair<unsigned int, unsigned int> makes_for(const Agent& target_agent); //the square to walk towards this minute
 	std::pair<unsigned int, unsigned int> agent_purposeful_walk(const std::shared_ptr<Agent>& target_agent);
 

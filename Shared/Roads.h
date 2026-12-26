@@ -81,16 +81,21 @@ public:
 		uint32_t from_start = 0;  // squares from the start of the stretch
 	};
 
+	// A road that runs along a stretch: several may run along the same one.
+	struct road_along { uint32_t along; uint32_t road; double speed; }; // which stretch, and which of the scenario's roads
+
 	road_map(const scenario& town, road_user who);
 
 	bool empty() const { return m_spots.empty(); }
 	const std::vector<stretch>& stretches() const { return m_stretches; }
+	const std::vector<road_along>& roads_along() const { return m_roads_along; }
 	size_t spots() const { return m_spots.size(); }
 	size_t junctions() const { return m_junctions.size(); }
 	const spot& at(uint32_t which) const { return m_spots[which]; }
 	const spot& junction(uint32_t which) const { return m_spots[m_junctions[which]]; }
 	road_point square_of(uint32_t which) const { return { m_spots[which].x, m_spots[which].y }; }
 
+	uint32_t width() const { return m_width; } // of the town
 	uint32_t nearest(uint32_t x, uint32_t y) const { return m_nearest[(size_t)y * m_width + x]; }
 
 	// The spot someone at this square makes for to get onto this part of the roads: the nearest, or the chosen door of
@@ -132,6 +137,7 @@ private:
 	std::vector<spot> m_spots;
 	std::vector<uint32_t> m_junctions;  // to their spots
 	std::vector<stretch> m_stretches;
+	std::vector<road_along> m_roads_along;
 	route_graph m_graph;
 	std::vector<uint32_t> m_part;       // of each junction
 	std::vector<uint32_t> m_nearest;    // spot, for each square of the town

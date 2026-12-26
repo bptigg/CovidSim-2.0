@@ -99,6 +99,20 @@ struct scenario_door
 	bool operator==(const scenario_door&) const = default;
 };
 
+// Something that happens to the town while a run is going on. A road that closes takes nobody along it, by any means, until
+// it reopens, though people on foot can step across it. It stays on the map, and the doors on it stay where they are.
+// The number of each kind is saved in scenario files. Add new kinds at the end, and never renumber.
+enum class change_type : uint8_t { ROAD_CLOSES = 0, ROAD_REOPENS = 1, COUNT };
+
+struct scenario_change
+{
+	change_type type = change_type::ROAD_CLOSES;
+	uint32_t minute = 0; // since the start of the run, which is midnight; it happens before anyone moves that minute
+	std::string road;
+
+	bool operator==(const scenario_change&) const = default;
+};
+
 // How many people fall in each age band, as percentages that add up to 100. The bands are the ones the old CovidSim
 // used, and the usual values are roughly those of the UK.
 struct age_bands
@@ -255,6 +269,7 @@ struct scenario
 	std::vector<scenario_line> lines;
 	std::vector<scenario_road> roads; // none, unless some are laid, and then everyone crosses open ground
 	std::vector<scenario_door> doors; // only those that somebody chose
+	std::vector<scenario_change> changes; // in any order; none, unless some are planned
 
 	bool operator==(const scenario&) const = default;
 };

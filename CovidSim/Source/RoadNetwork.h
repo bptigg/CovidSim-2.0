@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -29,16 +30,58 @@ public:
 	}
 	grid_square makes_for() const { return { m_to_x, m_to_y }; }
 
+	// Whether they have just set out over open ground because no road that is open leads there. Says so once a walk.
+	bool has_left_the_roads()
+	{
+		bool just_now = m_just_left_the_roads;
+		m_just_left_the_roads = false;
+		return just_now;
+	}
+
 private:
 	friend class road_network;
 	uint32_t m_from_x = 0, m_from_y = 0, m_to_x = 0, m_to_y = 0; // the ends of a straight piece of street
 	uint32_t m_end_x = UINT32_MAX, m_end_y = UINT32_MAX;         // where they are going: nowhere yet
 	uint32_t m_door_x = 0, m_door_y = 0;                         // and the square of road it opens onto
 
+	// While any road is closed, someone who sets out over open ground goes on over it until they arrive. Otherwise they
+	// could be sent back to the road, and off it again, for ever.
+	uint32_t m_open_x = UINT32_MAX, m_open_y = UINT32_MAX;       // where they are going over open ground: nowhere
+	uint32_t m_last_x = 0, m_last_y = 0;                         // where they were when they last looked
+	bool m_just_left_the_roads = false;
+
+	bool crossing_open_ground(uint32_t x, uint32_t y, uint32_t end_x, uint32_t end_y) const
+	{
+		return end_x == m_open_x && end_y == m_open_y && x + 1 >= m_last_x && x <= m_last_x + 1 && y + 1 >= m_last_y && y <= m_last_y + 1;
+	}
+
 	static bool within(uint32_t value, uint32_t a, uint32_t b) { return a < b ? value >= a && value <= b : value >= b && value <= a; }
 };
 
 class remembered_ways;
+
+// A piece of a vehicle's way, in a straight line.
+struct road_leg
+{
+	grid_square to;
+	double minutes;
+	uint32_t junction = road_map::NONE; // that it ends at, if it does
+
+	bool operator==(const road_leg&) const = default;
+};
+
+// A way for a vehicle to follow from wherever it is, which need not be the middle of a square.
+struct vehicle_way
+{
+	double from_x = 0, from_y = 0;
+	std::vector<road_leg> legs;
+	uint32_t junction = road_map::NONE; // that it starts at, if it does
+
+	double minutes() const;
+	grid_square at(double share) const;      // where it is after this share of the minutes, from 0 to 1
+	vehicle_way after(double share) const;   // what is left of it then
+	void then(const vehicle_way& next);      // and after that this, which starts where it ends
+};
 
 // How much everything that has been worked out about the ways along roads may take up, whoever uses them.
 class route_memory
@@ -81,9 +124,10 @@ private:
 	// The latest drives, and how many of them to keep, as a power of two: far more than are ever on the move at once.
 	static constexpr int DRIVES_KEPT = 10;
 	static constexpr uint64_t NO_JOURNEY = UINT64_MAX;
-	struct leg { grid_square to; double minutes; };                                                   // in a straight line
-	struct known_drive { uint64_t journey = NO_JOURNEY; double minutes = 0; std::vector<leg> legs; }; // none if it does not go by road
+	struct known_drive { uint64_t journey = NO_JOURNEY; double minutes = 0; std::vector<road_leg> legs; }; // none if it does not go by road
 	std::vector<known_drive> m_drives;
+
+	std::unordered_map<uint32_t, std::vector<uint32_t>> m_over_open_ground; // to a square, the steps from every other
 
 	void make_room() { m_memory->make_room(2 * m_from.size()); } // for two more junctions
 };
@@ -99,17 +143,35 @@ public:
 	// On foot the pace is one, so that costs are in squares. In a vehicle it is squares a minute, and costs are in minutes.
 	road_network(const scenario& town, road_user who, double pace);
 
+	// The same roads with these ones closed, numbered as in the scenario, and all the others open. Everything stays where
+	// it was, doors as well. Going along a closed one costs more than can be counted.
+	road_network(const road_network& roads, const std::vector<bool>& closed, uint32_t version);
+
 	bool empty() const { return m_roads->empty(); }
+	uint32_t version() const { return m_version; } // 0 for the roads as they were laid; no two have the same
+	bool all_open() const { return m_closed.empty(); }
+
+	// Whether a step from this square to one beside it goes along a closed road, rather than across it or nowhere near.
+	bool along_a_closed_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
+
+	// Whether some road that is open leads from this junction.
+	bool leads_on(uint32_t junction) const;
+	bool between_junctions(uint32_t x, uint32_t y) const; // whether this square is part of the way along a stretch of road
 	const road_map& roads() const { return *m_roads; }
 
 	double walk(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const;
 	grid_square next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, walking_heading& remembered, remembered_ways& kept) const;
 
-	// In minutes, or negative if no road leads there or it is too near to need one.
+	enum class link { NEVER_LAID, OPEN, CLOSED };
+	link between_doors(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const;
+
+	// In minutes: negative if no road was ever laid that leads there or it is too near to need one, and infinite if one was
+	// but it is closed.
 	double drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const;
 
 	// Where a vehicle is after this share of the time that takes. False if it does not go by road.
 	bool part_way(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share, grid_square& where, remembered_ways& kept) const;
+	std::vector<road_leg> legs(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const; // none if it does not
 
 private:
 	// From one square of road to another: the first junction on the way and the last, or NONE for both if it passes none.
@@ -117,6 +179,11 @@ private:
 
 	std::shared_ptr<const road_map> m_roads;
 	double m_pace;
+	double m_squares_an_hour; // that a kilometre an hour comes to
+	bool m_on_foot;
+	uint32_t m_version = 0;
+	std::vector<uint32_t> m_closed;     // stretches
+	std::vector<uint8_t> m_closed_from; // each square: 1 if the way to the next one across is closed, 2 if up; none if none are
 	std::vector<double> m_per_square; // cost of each square, for each stretch
 	std::vector<double> m_costs;      // and of the whole of it
 	// All there is to know about a square of road to say how far it is, kept together because it is asked for so often:
@@ -124,6 +191,9 @@ private:
 	struct both_ends { uint32_t junction[2]; float cost[2]; uint32_t x, y, part; };
 	std::vector<both_ends> m_ends;
 
+	void work_out_costs(const std::vector<double>& limits); // for each stretch, in kilometres an hour, 0 for none, negative if closed
+	grid_square over_open_ground(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const;
+	bool closed_within(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
 	void find_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways::known_drive& found, remembered_ways& kept) const;
 	double apart(uint32_t x, uint32_t y, uint32_t spot) const;
 	double off_road(uint32_t x, uint32_t y, uint32_t spot) const;

@@ -45,6 +45,8 @@ public:
 		std::vector<stop> route;            // what is left of the journey, the driver's own destination last
 		uint32_t from_x = 0, from_y = 0;    // where this leg of it began
 		uint32_t minutes_along = 0, leg_minutes = 0;
+		vehicle_way another_way;            // to follow for this leg, if roads closed or reopened during it; no pieces if not
+		bool cut_short = false;             // and it does not get there: everyone gets out where it ends
 	};
 
 	Cars() = default;
@@ -56,6 +58,10 @@ public:
 
 	const std::vector<car>& all() const { return m_cars; }
 	bool can_drive(size_t person) const { return !m_people.empty() && m_people[person].drives; }
+
+	// Call it when a road closes or reopens, with the routes as they were. Whoever is driving finishes the stretch of road
+	// they are on and then goes another way. If there is none, they stop at the junction and everyone goes on without the car.
+	void roads_changed(const Routes& before, const Places& places);
 
 	// Drives everything on by a minute, finds lifts for whoever asked for one, and sets off. Call it before people move.
 	void run_cars(Places& places, Enviroment& world, const Behaviour& behaviour,
@@ -82,6 +88,12 @@ public:
 	size_t journeys() const { return m_journeys; }
 	size_t family_lifts() const { return m_family_lifts; }
 	size_t friend_lifts() const { return m_friend_lifts; }
+
+	// And what closed roads have done: journeys that somebody would have driven but went some other way, cars that went
+	// another way during a journey, and those that could get no further.
+	size_t not_driven() const { return m_not_driven; }
+	size_t sent_round() const { return m_sent_round; }
+	size_t given_up() const { return m_given_up; }
 
 private:
 	struct traveller
@@ -115,25 +127,26 @@ private:
 	std::vector<trip> m_setting_off;
 	std::vector<request> m_asking;
 
-	uint32_t drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const; // minutes, with parking
+	uint32_t drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const; // minutes, with parking, or Routes::NO_WAY
 	int car_to_hand(size_t person, const Agent& agent, const Places& places) const;
 	int free_to_drive(size_t person, const Agent& agent, const Places& places) const;
 
 	// Finding lifts, before setting off
 	std::vector<car::stop> stops_for(const trip& journey, const Places& places) const;
-	uint32_t minutes_for(const trip& journey, const Places& places) const;
+	uint32_t minutes_for(const trip& journey, const Places& places) const; // or Routes::NO_WAY
 	void about_to_go(const trip& journey);
 	bool fit_in(trip& journey, const request& asked, const Agent& rider, const Places& places) const;
 	bool find_a_lift(const request& asked, const Places& places, const Behaviour& behaviour,
 		const std::vector<std::shared_ptr<Agent>>& agents, int minute_of_day);
 
 	// And driving
-	void set_off(const trip& journey, Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
-	void next_leg(size_t which, const Places& places);
+	void set_off(const trip& journey, Places& places, Enviroment& world, const std::vector<std::shared_ptr<Agent>>& agents);
+	void next_leg(size_t which, Places& places, Enviroment& world);
 	void drive_on(size_t which, Places& places, Enviroment& world, const std::vector<std::shared_ptr<Agent>>& agents);
 	void pull_over(size_t which, Places& places, Enviroment& world);
 	void get_in(car& one, size_t person, Agent& agent, Places& places);
 	void get_out(Agent& agent, uint32_t x, uint32_t y, Places& places, Enviroment& world);
 
 	size_t m_journeys = 0, m_family_lifts = 0, m_friend_lifts = 0;
+	size_t m_not_driven = 0, m_sent_round = 0, m_given_up = 0;
 };

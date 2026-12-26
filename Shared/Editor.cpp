@@ -411,6 +411,7 @@ std::string scenario_editor::remove_road(const std::string& name)
 	return apply([&](scenario& town) -> std::string
 	{
 		if (std::erase_if(town.roads, [&](auto& road) { return road.name == name; }) == 0) return "There is no road called " + name + ".";
+		std::erase_if(town.changes, [&](auto& change) { return change.road == name; });
 		drop_lost_doors(town);
 		return "";
 	});
@@ -423,6 +424,7 @@ std::string scenario_editor::change_road(const std::string& name, const scenario
 		scenario_road* old = find_road(town, name);
 		if (!old) return "There is no road called " + name + ".";
 		*old = road;
+		for (auto& change : town.changes) if (change.road == name) change.road = road.name;
 		drop_lost_doors(town);
 		std::string problem = check_scenario(town); // before following it, as it could lead anywhere
 		if (problem.empty()) join_roads(town);
@@ -498,6 +500,26 @@ std::string scenario_editor::remove_junction(road_point where)
 		if (place == 0 || place + 1 == only->size()) return "A road ends at " + square(where.x, where.y) + ", so there has to be a junction.";
 		if (!on_the_way((*only)[place - 1], (*only)[place + 1], where)) return "A road turns at " + square(where.x, where.y) + ", so there has to be a junction.";
 		only->erase(only->begin() + place);
+		return "";
+	});
+}
+
+std::string scenario_editor::add_change(const scenario_change& change)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		auto later = [](const scenario_change& one, const scenario_change& other) { return one.minute < other.minute; };
+		town.changes.insert(std::upper_bound(town.changes.begin(), town.changes.end(), change, later), change);
+		return "";
+	});
+}
+
+std::string scenario_editor::remove_change(size_t position)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		if (position < 1 || position > town.changes.size()) return "There is no change number " + std::to_string(position) + ".";
+		town.changes.erase(town.changes.begin() + (position - 1));
 		return "";
 	});
 }

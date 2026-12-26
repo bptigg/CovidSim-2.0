@@ -15,8 +15,9 @@
 // tracks of their own and still go straight. Where no road leads the whole way, people cross open ground rather than be
 // stranded; cut_off_places in Roads.h says where that is.
 //
-// The roads have to stay as they are while this is in use, because the ways along them are remembered. Not for use by two
-// threads at once.
+// Roads can be closed and reopened while it is in use, through close_roads and nothing else. What was worked out about the
+// roads as they were goes then, unless somebody still holds them. Whoever is on the move at that moment has to be told:
+// Simulation does that. Not for use by two threads at once.
 
 #include <cmath>
 #include <cstdint>
@@ -35,6 +36,30 @@ public:
 
 	Routes() = default;
 	explicit Routes(const scenario& town, size_t most_remembered = route_memory::USUAL_MOST);
+
+	// Closes these roads, numbered as in the scenario, and opens all the others. Nobody goes along a closed road, but people
+	// on foot step across it, and go over open ground where no road that is open leads to the door.
+	void close_roads(const std::vector<bool>& closed);
+
+	// The roads as they are for one kind of user, or null if there are none for them. They never change: closing one makes
+	// another of these. Whoever holds this keeps it alive.
+	std::shared_ptr<const road_network> roads_for(road_user who) const;
+
+	// How long a vehicle takes to get somewhere when a road was laid that leads there, but it is closed.
+	static constexpr uint32_t NO_WAY = UINT32_MAX;
+
+	// Whether a step to the next square, on foot, goes along a closed road.
+	bool along_a_closed_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return m_on_foot.roads && m_on_foot.roads->along_a_closed_road(x1, y1, x2, y2);
+	}
+
+	// Whether someone on foot who is here and remembers this has to finish the stretch of road they are on before they think
+	// again, now that a road has closed or reopened. Everyone else should forget what they remember.
+	bool finishes_the_stretch(uint32_t x, uint32_t y, uint32_t end_x, uint32_t end_y, const heading& remembered) const
+	{
+		return m_on_foot.roads && remembered.still_leads_to(x, y, end_x, end_y) && m_on_foot.roads->between_junctions(x, y);
+	}
 
 	// On foot. How long a walk really takes, on average if people wander.
 	double walk_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
@@ -79,6 +104,23 @@ public:
 	uint32_t ride_minutes(transport_type type, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
 	square along_the_line(transport_type type, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const;
 
+	// The whole way for a car, or for a vehicle of a line from one stop to the next, as pieces to follow. Straight there if
+	// no road was ever laid that leads there, and with no pieces at all if one was but it is closed.
+	vehicle_way way_by_car(double x1, double y1, uint32_t x2, uint32_t y2) const;
+	vehicle_way way_by_bus(double x1, double y1, uint32_t x2, uint32_t y2) const;
+
+	// Whether buses can go by road from the door of one stop to that of another.
+	road_network::link bus_road_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return m_by_bus.roads ? m_by_bus.roads->between_doors(x1, y1, x2, y2, *m_by_bus.known) : road_network::link::NEVER_LAID;
+	}
+
+	// The same town with every road open.
+	Routes with_all_open() const;
+
+	// Cuts a way short at the first junction from which an open road leads on. False, leaving it whole, if there is none.
+	bool cut_at_open_junction(vehicle_way& way, road_user who) const;
+
 	// How far away somewhere is, in squares, to someone choosing where to go.
 	double how_far(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
@@ -114,6 +156,13 @@ private:
 		std::shared_ptr<remembered_ways> known;
 	};
 	roads_for_someone m_on_foot, m_by_car, m_by_bus;
+	std::shared_ptr<route_memory> m_memory;
+	size_t m_roads = 0;     // how many the scenario has
+	uint32_t m_version = 0; // of the roads, counting each time that any closed or reopened
+
+	const roads_for_someone& roads_of(road_user who) const { return who == road_user::FOOT ? m_on_foot : who == road_user::CAR ? m_by_car : m_by_bus; }
+	vehicle_way whole_way(const roads_for_someone& by, double pace, double x1, double y1, uint32_t x2, uint32_t y2) const;
+	double bus_squares_a_minute() const;
 
 	double squares_by_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{

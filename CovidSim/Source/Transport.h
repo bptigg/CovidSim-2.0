@@ -26,6 +26,24 @@ public:
 	// The place numbers of every vehicle, in no particular order.
 	const std::vector<size_t>& vehicles() const { return m_vehicle_places; }
 
+	// Call it when a road closes or reopens, with the routes as they were, before the vehicles run. Buses go round by other
+	// roads. Stops they cannot reach are missed out, and a line with fewer than two left stops running. A bus on the move
+	// finishes the stretch of road it is on first. Whoever is aboard and can no longer get where they meant to leaves at the
+	// next stop, and whoever is waiting, or on the way to a stop, thinks again.
+	void roads_changed(const Routes& before, Places& places, Enviroment& world);
+
+	// What closed roads have done since the run began.
+	struct disruption
+	{
+		size_t lines_diverted = 0;   // times that some stops of a line became further apart, or nearer, by road
+		size_t stops_missed = 0;     // times that a line began to miss out one of its stops
+		size_t lines_suspended = 0;  // times that a line stopped running
+		size_t put_down_early = 0;   // people who had to leave a vehicle before they meant to
+	};
+	const disruption& disrupted() const { return m_disrupted; }
+	bool running(size_t line) const { return m_lines[line].running; } // counting only those with at least two stops
+	size_t stops_served(size_t line) const { return m_lines[line].running ? m_lines[line].stops.size() : 0; }
+
 	// Runs the vehicles for a minute, setting people down and taking them up. Call it before people move.
 	void run_vehicles(Places& places, Enviroment& world);
 
@@ -52,6 +70,7 @@ private:
 	{
 		size_t station;          // place number
 		uint32_t minutes_to_next; // to the next stop along
+		size_t drawn = 0;        // which of the line's stops it is, as the scenario has them
 	};
 
 	struct line
@@ -59,7 +78,11 @@ private:
 		transport_type type = transport_type::BUS;
 		int number = 0;             // among the scenario's lines
 		bool loop = false;
-		std::vector<stop_on_line> stops;
+		std::vector<stop_on_line> stops;    // that it calls at now
+		std::vector<stop_on_line> as_drawn; // and when every road is open
+		bool running = true;                // rather than suspended
+		bool diverted = false;              // some stops are further apart than drawn, or nearer
+		bool any_vehicles = true;           // that are not kept from it by closed roads
 		uint32_t headway = 10;      // minutes between vehicles
 		uint32_t vehicle_capacity = 100;
 		uint32_t longest_wait = 0;  // the longest gap between one vehicle and the next
@@ -74,6 +97,13 @@ private:
 		uint32_t minutes_along = 0; // how far into that leg it is
 		bool forwards = true;
 		bool waiting_at_stop = false;
+
+		// While closed roads keep it from its line. Its leg means nothing until it is back.
+		enum class straying { NOT, ON_THE_WAY, AT_A_LOST_STOP, STANDING } where = straying::NOT; // standing until a road reopens
+		vehicle_way way;            // that it is following, for this many minutes, to a stop as drawn or to no stop
+		uint32_t way_minutes = 0;
+		int makes_for = NOWHERE;
+		size_t called_at = 0;       // the stop it was at last, as drawn, which is kept up only while it strays
 	};
 
 	// What a person is doing about getting somewhere.
@@ -113,6 +143,23 @@ private:
 	bool waiting_at_stop(size_t person, const Agent& agent) const;
 	void work_out_routes();
 	void find_longest_waits();
+
+	// While roads are closed
+	disruption m_disrupted;
+	bool m_service_changed = false;
+	void call_where_it_can(line& along, const Places& places);      // which stops, and how long it takes between them
+	int stop_called_at(const line& along, size_t drawn) const;      // the position of a stop as drawn among those it calls at, or NOWHERE
+	bool can_drive(uint32_t x, uint32_t y, size_t station, const Places& places) const;
+	int next_that_it_can_reach(vehicle& one, uint32_t x, uint32_t y, bool only_if_called_at, const Places& places) const; // and faces that way
+	void follow(vehicle& one, vehicle_way way, int to) const;
+	void go_by_way_of(vehicle& one, vehicle_way way, int otherwise_to, const Places& places) const;
+	void adapt(vehicle& one, const line& as_it_was, const Routes& before, const Places& places) const;
+	void leave_lost_stop(size_t which, Places& places, Enviroment& world);
+	void stray(size_t which, Places& places, Enviroment& world);    // for a minute
+	void put_everyone_down(size_t which, Places& places, Enviroment& world);
+	void tell_riders(size_t which, Places& places);
+	void work_out_service();
+	size_t last_called_at(const vehicle& one) const;                // place number
 	static size_t next_stop(const line& along, const vehicle& one);       // the one it left, if it is about to turn round
 	static uint32_t minutes_of_leg(const line& along, const vehicle& one);
 	static uint32_t round_trip(const line& along);                        // there and back, with every stop

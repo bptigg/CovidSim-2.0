@@ -74,7 +74,8 @@ Cars::Cars(const scenario& town, Places& places, const population_plan& populati
 
 uint32_t Cars::drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 {
-	return m_routes->drive_minutes(x1, y1, x2, y2) + TO_PARK;
+	uint32_t minutes = m_routes->drive_minutes(x1, y1, x2, y2);
+	return minutes == Routes::NO_WAY ? Routes::NO_WAY : minutes + TO_PARK;
 }
 
 //The car this person could drive away from where they are now, or NOWHERE. If they have one out already it is that one,
@@ -110,7 +111,9 @@ double Cars::minutes_with_the_car(size_t person, const Places::building& from, c
 	if (m_cars.empty() || m_people[person].house == NOWHERE) return -1;
 	for (size_t which : m_kept_at[(size_t)m_people[person].house])
 	{
-		if (m_cars[which].taken_by == (int)person) return 1 + drive(from.x, from.y, to.x, to.y);
+		if (m_cars[which].taken_by != (int)person) continue;
+		uint32_t minutes = drive(from.x, from.y, to.x, to.y);
+		return minutes == Routes::NO_WAY ? -1 : 1.0 + minutes;
 	}
 	return -1;
 }
@@ -129,17 +132,23 @@ double Cars::minutes_by_car(size_t person, int where, const Agent& agent, const 
 			const car& one = m_cars[which];
 			if ((int)one.place != inside || one.taken_by != (int)person) continue;
 			double minutes = one.leg_minutes - std::min(one.leg_minutes, one.minutes_along);
-			for (size_t i = 1; i < one.route.size(); i++)
+			bool closed_off = one.cut_short;
+			auto and_then = [&](uint32_t from_x, uint32_t from_y, uint32_t to_x, uint32_t to_y)
 			{
-				minutes += drive(one.route[i - 1].x, one.route[i - 1].y, one.route[i].x, one.route[i].y);
-			}
-			return minutes + 1 + drive(one.route.back().x, one.route.back().y, there.x, there.y);
+				uint32_t next = drive(from_x, from_y, to_x, to_y);
+				if (next == Routes::NO_WAY) closed_off = true;
+				else minutes += next;
+			};
+			for (size_t i = 1; i < one.route.size(); i++) and_then(one.route[i - 1].x, one.route[i - 1].y, one.route[i].x, one.route[i].y);
+			and_then(one.route.back().x, one.route.back().y, there.x, there.y);
+			return closed_off ? -1 : minutes + 1;
 		}
 	}
 	int which = car_to_hand(person, agent, places);
 	if (which == NOWHERE) return -1;
 	if (!would_ask_for_a_lift(x, y, there) && m_cars[(size_t)which].taken_by != (int)person) return -1;
-	return 1 + drive(x, y, there.x, there.y); //and a minute to get to the car
+	uint32_t minutes = drive(x, y, there.x, there.y);
+	return minutes == Routes::NO_WAY ? -1 : 1.0 + minutes; //and a minute to get to the car
 }
 
 int Cars::where_next(size_t person, int wanted, const Agent& agent, const Places& places)
@@ -170,7 +179,11 @@ int Cars::where_next(size_t person, int wanted, const Agent& agent, const Places
 	const Places::building& there = places.at((size_t)wanted);
 	bool far = would_ask_for_a_lift(x, y, there);
 	int which = car_to_hand(person, agent, places);
-	if (which != NOWHERE && (far || m_cars[(size_t)which].taken_by == (int)person))
+	if (which != NOWHERE && (far || m_cars[(size_t)which].taken_by == (int)person) && drive(x, y, there.x, there.y) == Routes::NO_WAY)
+	{
+		m_not_driven++;
+	}
+	else if (which != NOWHERE && (far || m_cars[(size_t)which].taken_by == (int)person))
 	{
 		m_cars[(size_t)which].taken_by = (int)person;
 		about_to_go({ (size_t)which, person, wanted, {} });
@@ -209,7 +222,9 @@ uint32_t Cars::minutes_for(const trip& journey, const Places& places) const
 	uint32_t x = places.at(m_cars[journey.which_car].place).x, y = places.at(m_cars[journey.which_car].place).y;
 	for (const car::stop& stop : stops_for(journey, places))
 	{
-		if (stop.x != x || stop.y != y) minutes += drive(x, y, stop.x, stop.y);
+		uint32_t next = stop.x != x || stop.y != y ? drive(x, y, stop.x, stop.y) : 0;
+		if (next == Routes::NO_WAY) return Routes::NO_WAY;
+		minutes += next;
 		x = stop.x;
 		y = stop.y;
 	}
@@ -224,7 +239,8 @@ bool Cars::fit_in(trip& journey, const request& asked, const Agent& rider, const
 	alone.lifts.clear();
 	auto [x, y] = rider.get_location();
 	with_them.lifts.push_back({ asked.rider, asked.to, x, y });
-	if (minutes_for(with_them, places) > minutes_for(alone, places) + m_settings.out_of_their_way) return false;
+	uint32_t together = minutes_for(with_them, places), without = minutes_for(alone, places);
+	if (together == Routes::NO_WAY || without == Routes::NO_WAY || together > without + m_settings.out_of_their_way) return false;
 	journey = with_them;
 	return true;
 }
@@ -337,7 +353,7 @@ void Cars::get_out(Agent& agent, uint32_t x, uint32_t y, Places& places, Envirom
 	who.asked_about = NOWHERE; //whatever they do next is a new journey
 }
 
-void Cars::set_off(const trip& journey, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)
+void Cars::set_off(const trip& journey, Places& places, Enviroment& world, const std::vector<std::shared_ptr<Agent>>& agents)
 {
 	car& one = m_cars[journey.which_car];
 	uint32_t start_x = places.at(one.place).x, start_y = places.at(one.place).y;
@@ -352,11 +368,11 @@ void Cars::set_off(const trip& journey, Places& places, const std::vector<std::s
 		if (lift.x == start_x && lift.y == start_y) get_in(one, lift.rider, *agents[lift.rider], places);
 		else m_people[lift.rider].waiting_for = (int)journey.which_car;
 	}
-	next_leg(journey.which_car, places);
+	next_leg(journey.which_car, places, world);
 }
 
-//Heads for the next stop that there is still a reason to make.
-void Cars::next_leg(size_t which, const Places& places)
+//Heads for the next stop that there is still a reason to make, and that no closed road keeps it from.
+void Cars::next_leg(size_t which, Places& places, Enviroment& world)
 {
 	car& one = m_cars[which];
 	const Places::building& here = places.at(one.place);
@@ -367,13 +383,60 @@ void Cars::next_leg(size_t which, const Places& places)
 			[&](size_t rider) { return m_people[rider].waiting_for == (int)which; });
 		bool setting_down = stop.place != NOWHERE && std::any_of(here.inside.begin(), here.inside.end(),
 			[&](Agent* rider) { return (int)rider->number() != one.taken_by && m_people[rider->number()].going_to == stop.place; });
-		if (picking_up || setting_down) break;
+		if (picking_up || setting_down)
+		{
+			if (drive(here.x, here.y, stop.x, stop.y) != Routes::NO_WAY) break;
+			//closed since they were told of it: nobody waits for the car any longer, and whoever is going there gets out here
+			for (size_t rider : stop.gets_in) if (m_people[rider].waiting_for == (int)which) m_people[rider].waiting_for = NOWHERE;
+			std::vector<Agent*> aboard = here.inside;
+			for (Agent* rider : aboard)
+			{
+				if (stop.place != NOWHERE && (int)rider->number() != one.taken_by && m_people[rider->number()].going_to == stop.place)
+				{
+					get_out(*rider, here.x, here.y, places, world);
+				}
+			}
+		}
 		one.route.erase(one.route.begin());
 	}
 	one.from_x = here.x;
 	one.from_y = here.y;
 	one.minutes_along = 0;
 	one.leg_minutes = drive(here.x, here.y, one.route.front().x, one.route.front().y);
+	one.another_way = {};
+	one.cut_short = false;
+	if (one.leg_minutes != Routes::NO_WAY) return;
+	m_given_up++;
+	pull_over(which, places, world);
+}
+
+void Cars::roads_changed(const Routes& before, const Places& places)
+{
+	for (car& one : m_cars)
+	{
+		if (!one.moving) continue;
+		const car::stop& stop = one.route.front();
+		vehicle_way as_it_was = one.another_way;
+		if (as_it_was.legs.empty())
+		{
+			as_it_was = before.way_by_car(one.from_x, one.from_y, stop.x, stop.y);
+			if (m_routes->way_by_car(one.from_x, one.from_y, stop.x, stop.y).legs == as_it_was.legs) continue;
+		}
+		vehicle_way way = as_it_was.after((double)one.minutes_along / one.leg_minutes);
+		one.cut_short = false;
+		if (m_routes->cut_at_open_junction(way, road_user::CAR))
+		{
+			grid_square junction = way.at(1);
+			vehicle_way onwards = m_routes->way_by_car(junction.first, junction.second, stop.x, stop.y);
+			one.cut_short = onwards.legs.empty();
+			way.then(onwards);
+			m_sent_round += !one.cut_short;
+		}
+		way.legs.push_back({ way.at(1), 0 }); //so that there is always at least one piece
+		one.another_way = way;
+		one.minutes_along = 0;
+		one.leg_minutes = std::max(1u, (uint32_t)std::ceil(way.minutes()) + (one.cut_short ? 0 : TO_PARK));
+	}
 }
 
 //Everybody out where they are, because there is nobody to drive. They go on some other way, and the car stays there
@@ -408,9 +471,15 @@ void Cars::drive_on(size_t which, Places& places, Enviroment& world, const std::
 	car::stop stop = one.route.front();
 	one.minutes_along++;
 	double how_far = std::min(1.0, (double)one.minutes_along / one.leg_minutes);
-	auto [x, y] = m_routes->along_the_drive(one.from_x, one.from_y, stop.x, stop.y, how_far);
+	auto [x, y] = one.another_way.legs.empty() ? m_routes->along_the_drive(one.from_x, one.from_y, stop.x, stop.y, how_far) : one.another_way.at(how_far);
 	places.move(one.place, x, y);
 	if (one.minutes_along < one.leg_minutes) return;
+	if (one.cut_short)
+	{
+		m_given_up++;
+		pull_over(which, places, world);
+		return;
+	}
 
 	bool last = one.route.size() == 1;
 	std::vector<Agent*> aboard = places.at(one.place).inside;
@@ -427,7 +496,7 @@ void Cars::drive_on(size_t which, Places& places, Enviroment& world, const std::
 	if (!last)
 	{
 		one.route.erase(one.route.begin());
-		next_leg(which, places);
+		next_leg(which, places, world);
 		return;
 	}
 	one.route.clear();
@@ -461,7 +530,7 @@ void Cars::run_cars(Places& places, Enviroment& world, const Behaviour& behaviou
 	for (const trip& journey : m_setting_off)
 	{
 		m_people[journey.driver].setting_off = NOWHERE;
-		set_off(journey, places, agents);
+		set_off(journey, places, world, agents);
 	}
 	m_setting_off.clear();
 	m_asking.clear();

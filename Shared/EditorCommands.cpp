@@ -180,6 +180,21 @@ namespace
 		}
 	}
 
+	// When a change happens, as it is typed: the day, of which the first is 1, and the time.
+	std::string moment(uint32_t minute) { return std::to_string(minute / 1440 + 1) + " " + from_minutes(minute % 1440); }
+
+	const char* command_for(change_type type) { return type == change_type::ROAD_CLOSES ? "close-road" : "reopen-road"; }
+
+	void list_changes(const scenario& town, std::ostream& out)
+	{
+		if (town.changes.empty()) out << "Nothing changes during a run.\n";
+		for (size_t i = 0; i < town.changes.size(); i++)
+		{
+			const scenario_change& change = town.changes[i];
+			out << i + 1 << ". Day " << moment(change.minute) << ": " << change.road << (change.type == change_type::ROAD_CLOSES ? " closes" : " reopens") << "\n";
+		}
+	}
+
 	// Which road each door is on, for one square or for them all.
 	void show_doors(const scenario& town, std::ostream& out, const road_point* only = nullptr)
 	{
@@ -269,6 +284,7 @@ namespace
 	{
 		out << describe_scenario(town) << "\n" << town.buildings.size() << " buildings, " << town.stations.size() << " stations, " << town.lines.size() << " transport lines";
 		if (!town.roads.empty()) out << ", " << town.roads.size() << (town.roads.size() == 1 ? " road" : " roads");
+		if (!town.changes.empty()) out << ", " << town.changes.size() << (town.changes.size() == 1 ? " change during a run" : " changes during a run");
 		out << "\n";
 		std::map<building_type, size_t> counts;
 		for (auto& building : town.buildings) counts[building.type]++;
@@ -352,6 +368,10 @@ namespace
 			{ "road", "road <name> road|street|footpath <x1> <y1> <x2> <y2> [x3 y3 ...] [for=foot,car,bus] [speed=30]" },
 			{ "change-road", "change-road <road> [name=...] [type=street] [for=foot,car,bus] [speed=30] [x1 y1 x2 y2 ...]" },
 			{ "remove-road", "remove-road <road>" },
+			{ "close-road", "close-road <road> <day> <time>" },
+			{ "reopen-road", "reopen-road <road> <day> <time>" },
+			{ "remove-change", "remove-change <number>" },
+			{ "changes", "changes" },
 			{ "junctions", "junctions" },
 			{ "add-junction", "add-junction <road> <x> <y>" },
 			{ "move-junction", "move-junction <x> <y> <new x> <new y>" },
@@ -546,6 +566,23 @@ namespace
 			in.done();
 			return editor.remove_road(road);
 		}
+		if (command == "close-road" || command == "reopen-road")
+		{
+			scenario_change change;
+			change.type = command == "close-road" ? change_type::ROAD_CLOSES : change_type::ROAD_REOPENS;
+			change.road = in.word();
+			uint32_t day = in.number();
+			if (day < 1 || day > 100000) throw mistake("The first day of a run is day 1.");
+			change.minute = (day - 1) * 1440 + to_minutes(in.word());
+			in.done();
+			return editor.add_change(change);
+		}
+		if (command == "remove-change")
+		{
+			uint32_t position = in.number();
+			in.done();
+			return editor.remove_change(position);
+		}
 		if (command == "door")
 		{
 			road_point building, onto;
@@ -620,6 +657,7 @@ namespace
 		if (command == "junctions") show_junctions(town, out);
 		if (command == "roads") list_roads(town, out);
 		if (command == "doors") show_doors(town, out);
+		if (command == "changes") list_changes(town, out);
 		if (command == "cut-off")
 		{
 			auto problems = cut_off_places(town);
@@ -725,6 +763,7 @@ std::string write_script(const scenario& town)
 	{
 		say("door " + std::to_string(door.building.x) + " " + std::to_string(door.building.y) + " " + std::to_string(door.onto.x) + " " + std::to_string(door.onto.y));
 	}
+	for (auto& change : town.changes) say(command_for(change.type) + (" " + quote(change.road)) + " " + moment(change.minute));
 	return script;
 }
 
