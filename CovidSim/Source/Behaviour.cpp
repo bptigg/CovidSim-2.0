@@ -574,7 +574,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	{
 		size_t pick = who.friends[(size_t)rng::Random_number(0, (int)who.friends.size())];
 		int their_house = m_people[pick].plan.house;
-		if (their_house != NOWHERE && their_house != who.plan.house)
+		if (their_house != NOWHERE && their_house != who.plan.house && may_meet(pick)) //a visit takes two
 		{
 			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
 			if (feels_ill) score *= 1.0 - who.traits.caution;

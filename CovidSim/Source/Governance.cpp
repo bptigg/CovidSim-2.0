@@ -5,7 +5,6 @@
 #include <numeric>
 
 #include "Behaviour.h"
-#include "Random.h"
 
 namespace
 {
@@ -54,8 +53,8 @@ bool masks_worn_in(const Places::building& place)
 }
 
 Governance::Governance(const scenario& town, const Places& places, const population_plan& population, const Behaviour& behaviour,
-	std::unique_ptr<Government> government)
-	: m_settings(town.government), m_government(std::move(government)), m_people(population.people.size())
+	std::unique_ptr<Government> government, unsigned int seed)
+	: m_settings(town.government), m_luck(seed ^ 0x60F0u), m_government(std::move(government)), m_people(population.people.size())
 {
 	std::vector<uint32_t> by_willingness(m_people.size());
 	std::iota(by_willingness.begin(), by_willingness.end(), 0);
@@ -78,7 +77,7 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 		subject& who = m_people[i];
 		who.complies = rank < comply;
 		who.old_enough_for_a_mask = plan.age >= MASK_AGE;
-		who.key_worker = rng::Chance(m_settings.key_workers);
+		who.key_worker = m_luck.Chance(m_settings.key_workers);
 		if (plan.staff && plan.daily_place != NOWHERE && places.at((size_t)plan.daily_place).type == B::HOSPITAL) m_hospital_staff++;
 		if (rank < accept && plan.age >= VACCINE_AGE) m_queue.push_back(i);
 	}
@@ -205,7 +204,7 @@ void Governance::take_stock(int day, const Places& places, const std::vector<std
 	{
 		const Agent& agent = *agents[i];
 		bool ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
-		if (ill && !m_people[i].counted && rng::Chance(m_settings.testing_finds)) m_reports.back()++;
+		if (ill && !m_people[i].counted && m_luck.Chance(m_settings.testing_finds)) m_reports.back()++;
 		m_people[i].counted = ill;
 		m_today.in_hospital += agent.in_hospital() ? 1 : 0;
 		m_today.deaths += agent.get_infection_state() == Agent::infection_state::DEAD ? 1 : 0;

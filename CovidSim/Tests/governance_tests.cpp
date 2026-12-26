@@ -381,6 +381,34 @@ TEST("governance: with no government, nothing about a run depends on what one wo
 	CHECK(!(run(governed) == without)); // and the comparison would have noticed if it were not
 }
 
+TEST("governance: a government that orders nothing changes nothing, draw for draw")
+{
+	// What it draws for itself, who has to go in and whose case is found, must not disturb anyone else's luck, or two
+	// governments set side by side on one seed would be watching two different epidemics.
+	scenario town = busy_place(200);
+	town.disease = disease_profile();
+	auto run = [](const simulation_options& options)
+	{
+		Simulation simulation(options);
+		std::vector<unsigned int> history;
+		for (int minute = 0; minute < 4 * 1440; minute++)
+		{
+			if (minute == 0) simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 40 });
+			simulation.step();
+			history.push_back(fingerprint(simulation));
+		}
+		return history;
+	};
+	simulation_options nobody;
+	nobody.seed = 811;
+	nobody.town = town;
+	std::vector<situation> told;
+	std::vector<unsigned int> without = run(nobody);
+	CHECK(run(under(town, {}, 811, &told)) == without);
+	CHECK(told.back().cases_this_week > 0); // it did look for cases, and so did draw
+	CHECK(!(run(under(town, { measure::STAY_AT_HOME }, 811)) == without));
+}
+
 TEST("governance: whoever governs is asked once a day, and told what a government would know")
 {
 	std::vector<situation> told;
@@ -584,6 +612,37 @@ TEST("governance: a ban on mixing keeps households apart, for those who keep to 
 	CHECK(ignored.first > 100);
 	CHECK(usual.second > 200);
 	CHECK(banned.second * 3 < usual.second); // some still happen to be in the same park
+}
+
+TEST("governance: people who keep to a ban on mixing do not have others in either")
+{
+	// One in two does as they are told. A visit takes two, so nobody calls on a household whose only friend of theirs
+	// is keeping to it, whatever they think of the ban themselves.
+	scenario town = busy_place();
+	town.government.compliance = 0.5;
+	Simulation simulation(under(town, { measure::NO_MIXING }, 881));
+	size_t visits = 0, unwelcome = 0;
+	for (int minute = 0; minute < 7 * 1440; minute++)
+	{
+		simulation.step();
+		for (size_t i = 0; i < simulation.agents.size() && minute % 10 == 0; i++)
+		{
+			int inside = simulation.agents[i]->get_inside(), house = simulation.population.people[i].house;
+			if (inside == NOWHERE || house == NOWHERE || !is_a(simulation.places.at((size_t)inside), B::HOUSE)
+				|| inside == (int)simulation.population.houses[(size_t)house]) continue;
+			visits++;
+			bool anyone_would = false;
+			for (size_t other = 0; other < simulation.agents.size(); other++)
+			{
+				int their_house = simulation.population.people[other].house;
+				if (their_house != NOWHERE && inside == (int)simulation.population.houses[(size_t)their_house]) anyone_would |= simulation.behaviour.may_meet(other);
+			}
+			unwelcome += !anyone_would || !simulation.behaviour.may_meet(i);
+		}
+	}
+	std::cout << "    " << visits << " visits seen, " << unwelcome << " of them where nobody would have them\n";
+	CHECK(visits > 20);
+	CHECK_EQUAL(unwelcome, 0u);
 }
 
 TEST("governance: told to stay at home, people go out for food and air and nothing else")
@@ -848,6 +907,52 @@ TEST("governance: more equipment comes some days after it is first asked for, an
 	ward unasked(town, {}, 96);
 	for (uint32_t day = 0; day < 4; day++) unasked.minute(day * 1440);
 	CHECK_EQUAL(unasked.simulation.governance->ppe_in_store(), 0.0);
+}
+
+TEST("governance: a nurse taken badly ill on shift becomes a patient, and goes back to work when they are over it")
+{
+	scenario town = hospital_town();
+	town.disease.hospital_chance.chance[2] = 1;
+	town.disease.death_chance.chance[2] = 0;
+	town.disease.infection_chance = 0;
+	town.disease.infectious_mean = 4 * 1440;
+	town.disease.infectious_sd = 0;
+	Simulation simulation(under(town, { measure::HOSPITAL_PPE }, 951));
+	size_t hospital = find_place(simulation, B::HOSPITAL);
+	auto on_shift = [&](const std::shared_ptr<Agent>& agent) { return agent->get_inside() == (int)hospital && agent->working_here(); };
+	std::shared_ptr<Agent> nurse;
+	for (int minute = 0; minute < 2 * 1440 && nurse == nullptr; minute++)
+	{
+		simulation.step();
+		auto found = std::find_if(simulation.agents.begin(), simulation.agents.end(), on_shift);
+		if (found != simulation.agents.end()) nurse = *found;
+	}
+	CHECK(nurse != nullptr);
+	if (nurse == nullptr) return;
+
+	simulation.infection->start_them_off({ nurse });
+	nurse->set_ready_for_care(true); // already bad, in the middle of a shift
+	simulation.step();
+	CHECK(nurse->in_hospital());
+	CHECK(!nurse->working_here());
+	CHECK_EQUAL(nurse->lets_in(), 1.0); // their equipment is for those looking after them
+	bool worked_while_ill = false, left_the_ward = false;
+	int back_at_work = -1;
+	for (int minute = 0; minute < 14 * 1440 && back_at_work < 0; minute++)
+	{
+		simulation.step();
+		bool ill = nurse->get_infection_state() == Agent::infection_state::INFECTED;
+		worked_while_ill |= ill && nurse->working_here();
+		left_the_ward |= ill && !nurse->in_hospital();
+		if (!ill && nurse->get_inside() == (int)hospital)
+		{
+			CHECK(!(nurse->in_hospital() && simulation.behaviour.working_now(nurse->number(), (int)hospital, simulation.minute_of_day(), simulation.day())));
+			if (nurse->working_here()) back_at_work = minute;
+		}
+	}
+	CHECK(!worked_while_ill);
+	CHECK(!left_the_ward);
+	CHECK(back_at_work > 0);
 }
 
 TEST("governance: equipment spares the hospital's staff")

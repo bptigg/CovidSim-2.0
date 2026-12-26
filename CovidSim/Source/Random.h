@@ -24,6 +24,15 @@ namespace rng
 	//the shape of how long people stay somewhere, and of a good many other everyday durations.
 	double Around(double middle, double spread);
 
+	//Luck of its own, for something whose draws must not change anybody else's. It repeats with the same seed too.
+	class stream
+	{
+		std::mt19937 m_generator;
+	public:
+		explicit stream(unsigned int seed) : m_generator(seed) {}
+		bool Chance(double probability) { return std::bernoulli_distribution(probability)(m_generator); }
+	};
+
 	//Puts the items in a random order.
 	template<typename T> void shuffle(std::vector<T>& items)
 	{

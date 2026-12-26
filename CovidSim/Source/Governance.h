@@ -4,7 +4,9 @@
 // once a day what is to be done, shuts what is ordered shut, and answers for everyone what they may do. It also hands
 // out the things there are never enough of: protective equipment for the hospital, and vaccine.
 //
-// A town with no government has none of these, and nothing here runs or draws a random number.
+// A town with no government has none of these, and nothing here runs. What it draws at random comes from a generator of
+// its own, so that a government that orders nothing leaves a run exactly as it would have been, and two governments on
+// one seed watch the same epidemic until the day one of them does something different.
 
 #include <cstdint>
 #include <memory>
@@ -14,6 +16,7 @@
 #include "Government.h"
 #include "Places.h"
 #include "Population.h"
+#include "Random.h"
 #include "Scenario.h"
 
 class Behaviour;
@@ -30,7 +33,7 @@ class Governance
 {
 public:
 	Governance(const scenario& town, const Places& places, const population_plan& population, const Behaviour& behaviour,
-		std::unique_ptr<Government> government);
+		std::unique_ptr<Government> government, unsigned int seed);
 
 	// Call once a minute, after people have moved and before anyone breathes on anyone.
 	void pass_a_minute(uint32_t minute_count, Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
@@ -62,6 +65,7 @@ private:
 	};
 
 	government_settings m_settings;
+	rng::stream m_luck;
 	std::unique_ptr<Government> m_government;
 	orders m_orders;
 	situation m_today;
