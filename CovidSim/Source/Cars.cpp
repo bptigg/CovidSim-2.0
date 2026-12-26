@@ -106,15 +106,19 @@ int Cars::car_to_hand(size_t person, const Agent& agent, const Places& places) c
 	return NOWHERE;
 }
 
-double Cars::minutes_to(size_t person, int where, const Agent& agent, const Places& places) const
+bool Cars::would_ask_for_a_lift(uint32_t x, uint32_t y, const Places::building& there) const
 {
+	return !m_cars.empty() && distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE > m_settings.furthest_walk;
+}
+
+double Cars::minutes_by_car(size_t person, int where, const Agent& agent, const Places& places) const
+{
+	if (m_cars.empty()) return -1;
 	auto [x, y] = agent.get_location();
 	const Places::building& there = places.at((size_t)where);
-	double on_foot = distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE;
-	if (m_cars.empty() || on_foot == 0) return on_foot;
 	int which = car_to_hand(person, agent, places);
-	if (which == NOWHERE) return on_foot;
-	if (on_foot <= m_settings.furthest_walk && m_cars[(size_t)which].taken_by != (int)person) return on_foot;
+	if (which == NOWHERE) return -1;
+	if (!would_ask_for_a_lift(x, y, there) && m_cars[(size_t)which].taken_by != (int)person) return -1;
 	return 1 + drive(x, y, there.x, there.y); //and a minute to get to the car
 }
 
@@ -144,7 +148,7 @@ int Cars::where_next(size_t person, int wanted, const Agent& agent, const Places
 
 	auto [x, y] = agent.get_location();
 	const Places::building& there = places.at((size_t)wanted);
-	bool far = distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE > m_settings.furthest_walk;
+	bool far = would_ask_for_a_lift(x, y, there);
 	int which = car_to_hand(person, agent, places);
 	if (which != NOWHERE && (far || m_cars[(size_t)which].taken_by == (int)person))
 	{

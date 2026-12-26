@@ -13,7 +13,9 @@
 #include "Cars.h"
 #include "Governance.h"
 #include "Places.h"
+#include "Punctuality.h"
 #include "Transport.h"
+#include "Travel.h"
 #include "Population.h"
 #include "Scenario.h"
 #include "friendship.h"
@@ -39,6 +41,8 @@ public:
 	Behaviour behaviour;
 	Transport transport;
 	Cars cars;
+	std::unique_ptr<Travel> travel;         //how long it takes anyone to get anywhere
+	Punctuality punctuality;                //who has been late for what
 	std::unique_ptr<Governance> governance; //nobody, unless the scenario has a government
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
@@ -50,6 +54,8 @@ private:
 	std::unique_ptr<Movement> m_movement;
 public:
 	Simulation(const simulation_options& options);
+	Simulation(const Simulation&) = delete; //its parts know where each other are, so it stays where it was made
+	Simulation& operator=(const Simulation&) = delete;
 
 	void step();
 

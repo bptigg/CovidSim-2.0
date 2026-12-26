@@ -35,6 +35,21 @@ struct person_needs
 };
 
 class Governance;
+class Travel;
+
+// Somewhere a person is expected at a set time, and is on the way to or already at.
+struct appointment
+{
+	enum class what : uint8_t { NOTHING, WORK, SCHOOL, CLUB, MEET_UP, COUNT };
+
+	what kind = what::NOTHING;
+	int where = NOWHERE;
+	int due = 0;             // the minute count they are expected at
+	double reckoned = -1;    // how long they thought it would take to get there, or less than nothing if they never thought
+	bool excused = false;    // they were too ill to come at the time, so nobody would call them late
+
+	bool same_as(const appointment& other) const { return kind == other.kind && where == other.where && due == other.due; }
+};
 
 class Behaviour
 {
@@ -50,6 +65,12 @@ public:
 
 	// Whose orders people follow, or nothing for nobody's. It must outlast this.
 	void set_governance(const Governance* governance) { m_governance = governance; }
+
+	// How people reckon how long it takes to get anywhere. It must outlast this, and has to be set before anyone moves.
+	void set_travel(const Travel* travel) { m_travel = travel; }
+
+	// What this person is expected at, if that is where they are going or where they are.
+	const appointment& expected_at(size_t person) const { return m_people[person].expected; }
 
 	// Whether this person is free to meet people from other households on purpose: calling on a friend, going to a
 	// club, sharing a car, or anything else arranged between them. Always, with no government; otherwise as they are told, if they
@@ -113,6 +134,9 @@ private:
 		bool staying_in = false;
 		int went_out_on_day = -1;        // the last day they set out somewhere of their own accord
 		int meant_to_stay = 0;           // how long they meant the outing to last, in minutes
+		appointment expected;            // what they are off to or at, this minute
+		appointment meeting;             // and when the outing they are on is to meet friends, that
+		int kept_away_at = -1000000;     // the last minute count at which illness kept them from work, a club or anything else
 		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
 		uint8_t stayed_on = 0;           // how many times they have put off going home
 		int apart_decided_on_day = -1;   // and once a day about keeping apart from the people they live with
@@ -124,6 +148,7 @@ private:
 	};
 
 	const Governance* m_governance = nullptr;
+	const Travel* m_travel = nullptr;
 	std::vector<resident> m_people;
 	std::vector<std::vector<size_t>> m_by_type; // which places are of each kind, for finding somewhere to go
 	behaviour_model m_model = behaviour_model::RULES;
@@ -134,7 +159,9 @@ private:
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
 	void arrange_meetings(const Places& places);
 	int meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
-		const Places& places) const;
+		const Places& places, int& due) const;
+	void expect(resident& who, appointment::what kind, int where, int due, double reckoned = -1);
+	int shift_began(const resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 	void make_friends(const population_plan& population);
 	bool could_be_friends(size_t one, size_t other) const;
 

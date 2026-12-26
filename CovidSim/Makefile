@@ -26,6 +26,7 @@ BENCH   := $(BUILD)/covidsim_benchmark
 TOOL    := $(BUILD)/cvsn
 FITTER  := $(BUILD)/calibrate
 RIVALS  := $(BUILD)/governments
+ON_TIME := $(BUILD)/punctuality
 
 # Two source folders have spaces in their names, which make splits into separate words.
 # Keeping only the words that end in .cpp, without their folders, puts the names back together.
@@ -36,15 +37,16 @@ CORE_OBJS := $(addprefix $(BUILD)/source/,$(addsuffix .o,$(filter-out CovidSim,$
              $(addprefix $(BUILD)/buildings/,$(addsuffix .o,$(call names,$(wildcard Source/Building\ types/*.cpp)))) \
              $(addprefix $(BUILD)/transport/,$(addsuffix .o,$(call names,$(wildcard Source/Public\ transport\ buildings/*.cpp)))) \
              $(patsubst ../Shared/%.cpp,$(BUILD)/shared/%.o,$(wildcard ../Shared/*.cpp))
-TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests/population_tests.o $(BUILD)/tests/world_tests.o $(BUILD)/tests/behaviour_tests.o $(BUILD)/tests/transport_tests.o $(BUILD)/tests/health_tests.o $(BUILD)/tests/recreation_tests.o $(BUILD)/tests/mixing_tests.o $(BUILD)/tests/cars_tests.o $(BUILD)/tests/meetup_tests.o $(BUILD)/tests/governance_tests.o $(BUILD)/tests/together_tests.o
+TEST_OBJS := $(BUILD)/tests/tests.o $(BUILD)/tests/editor_tests.o $(BUILD)/tests/population_tests.o $(BUILD)/tests/world_tests.o $(BUILD)/tests/behaviour_tests.o $(BUILD)/tests/transport_tests.o $(BUILD)/tests/health_tests.o $(BUILD)/tests/recreation_tests.o $(BUILD)/tests/mixing_tests.o $(BUILD)/tests/cars_tests.o $(BUILD)/tests/meetup_tests.o $(BUILD)/tests/governance_tests.o $(BUILD)/tests/together_tests.o $(BUILD)/tests/travel_tests.o
 BENCH_OBJ := $(BUILD)/tests/benchmark.o
 TOOL_OBJ  := $(BUILD)/tools/cvsn.o
 FIT_OBJ   := $(BUILD)/tools/calibrate.o
 RIVAL_OBJ := $(BUILD)/tools/governments.o
+TIME_OBJ  := $(BUILD)/tools/punctuality.o
 
 .PHONY: all test run benchmark clean
 
-all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER) $(RIVALS)
+all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER) $(RIVALS) $(ON_TIME)
 
 test: all
 	./$(TESTS)
@@ -72,6 +74,13 @@ $(TOOL): $(TOOL_OBJ) $(CORE_OBJS)
 
 $(RIVALS): $(RIVAL_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(ON_TIME): $(TIME_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(TIME_OBJ): Tools/punctuality.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 $(RIVAL_OBJ): Tools/governments.cpp
 	@mkdir -p $(@D)
@@ -113,4 +122,4 @@ $(TEST_OBJS): $(BUILD)/tests/%.o: Tests/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' -DCVSN_EXE='"$(abspath $(TOOL))"' -DCOVIDSIM_MAKE_FOLDER='"$(CURDIR)"' -DCOVIDSIM_BUILD='"$(BUILD)"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d) $(FIT_OBJ:.o=.d) $(RIVAL_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d) $(FIT_OBJ:.o=.d) $(RIVAL_OBJ:.o=.d) $(TIME_OBJ:.o=.d)

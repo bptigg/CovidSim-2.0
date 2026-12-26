@@ -333,9 +333,9 @@ void Behaviour::arrange_meetings(const Places& places)
 	}
 }
 
-//Whether someone is due at a meeting this minute, and where.
+//Whether someone is due at a meeting this minute, and where, and when it began.
 int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
-	const Places& places) const
+	const Places& places, int& due) const
 {
 	const resident& who = m_people[person];
 	if (!may_meet(person)) return NOWHERE;
@@ -346,6 +346,7 @@ int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_d
 		if (arranged.regular ? ((arranged.on_days & (1 << (int)day)) == 0) : arranged.day_arranged != today) continue;
 		if (minute_of_day < arranged.starts || minute_of_day >= arranged.starts + arranged.lasts) continue;
 		if (arranged.where == NOWHERE || !places.serving((size_t)arranged.where, minute_of_day, day)) continue;
+		due = (int)minute_count - minute_of_day + arranged.starts;
 		return arranged.where;
 	}
 	return NOWHERE;
@@ -380,6 +381,23 @@ void Behaviour::give_up(size_t person)
 {
 	m_people[person].going_to = NOWHERE;
 	m_people[person].outing_ends = -1;
+	m_people[person].meeting = appointment();
+}
+
+void Behaviour::expect(resident& who, appointment::what kind, int where, int due, double reckoned)
+{
+	const int GETTING_OVER_IT = 3 * 60; //minutes; someone ill until just before they were due could not have set off
+	who.expected = { kind, where, due, reckoned, who.kept_away_at + GETTING_OVER_IT >= due };
+}
+
+//When the shift this person is in the middle of began. A night shift that runs on into a working day from a day off
+//begins at midnight, as that is when they are first due.
+int Behaviour::shift_began(const resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
+{
+	int ago = (minute_of_day - (int)who.plan.shift_starts + MINUTES_IN_DAY) % MINUTES_IN_DAY;
+	auto yesterday = (CONSTANTS::DAY_OF_THE_WEEK)(((int)day + 6) % 7);
+	if (ago > minute_of_day && who.plan.rests_on(yesterday)) ago = minute_of_day;
+	return (int)minute_count - ago;
 }
 
 int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
@@ -387,10 +405,12 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 {
 	resident& who = m_people[person];
 	bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
+	who.expected = appointment();
 
 	//Anyone ill enough to need a bed goes looking for one, and stays until they are over it
 	if (agent.needs_care() && agent.ready_for_care())
 	{
+		who.kept_away_at = (int)minute_count;
 		if (agent.in_hospital())
 		{
 			return agent.get_inside();
@@ -429,21 +449,27 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		if (!who.staying_in)
 		{
 			give_up(person);
+			expect(who, who.plan.staff ? appointment::what::WORK : appointment::what::SCHOOL, who.plan.daily_place,
+				shift_began(who, minute_count, minute_of_day, day));
 			return who.plan.daily_place;
 		}
+		who.kept_away_at = (int)minute_count;
 	}
 
 	//People turn up to what they have arranged: the club, the game, the choir. Only illness and a careful nature
 	//keep them away.
 	if (m_model == behaviour_model::RULES && !(feels_ill && who.staying_in))
 	{
-		int due_at = meeting_now(person, minute_count, minute_of_day, day, places);
+		int due = 0;
+		int due_at = meeting_now(person, minute_count, minute_of_day, day, places, due);
 		if (due_at != NOWHERE)
 		{
 			give_up(person);
+			expect(who, appointment::what::CLUB, due_at, due);
 			return due_at;
 		}
 	}
+	else if (feels_ill && who.staying_in) who.kept_away_at = (int)minute_count;
 
 	if (m_model == behaviour_model::TIMETABLE)
 	{
@@ -461,6 +487,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	{
 		if (staying_on(person, minute_count, minute_of_day, day, weather, places, feels_ill))
 		{
+			who.expected = who.meeting;
 			return who.going_to;
 		}
 	}

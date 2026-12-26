@@ -23,7 +23,7 @@ add_executable(CovidSim Source/CovidSim.cpp)
 target_link_libraries(CovidSim PRIVATE covidsim_core)
 
 enable_testing()
-add_executable(covidsim_tests Tests/tests.cpp Tests/editor_tests.cpp Tests/population_tests.cpp Tests/world_tests.cpp Tests/behaviour_tests.cpp Tests/transport_tests.cpp Tests/health_tests.cpp Tests/recreation_tests.cpp Tests/mixing_tests.cpp Tests/cars_tests.cpp Tests/meetup_tests.cpp Tests/governance_tests.cpp Tests/together_tests.cpp)
+add_executable(covidsim_tests Tests/tests.cpp Tests/editor_tests.cpp Tests/population_tests.cpp Tests/world_tests.cpp Tests/behaviour_tests.cpp Tests/transport_tests.cpp Tests/health_tests.cpp Tests/recreation_tests.cpp Tests/mixing_tests.cpp Tests/cars_tests.cpp Tests/meetup_tests.cpp Tests/governance_tests.cpp Tests/together_tests.cpp Tests/travel_tests.cpp)
 target_link_libraries(covidsim_tests PRIVATE covidsim_core)
 target_compile_definitions(covidsim_tests PRIVATE COVIDSIM_EXE="$<TARGET_FILE:CovidSim>" CVSN_EXE="$<TARGET_FILE:cvsn>")
 add_dependencies(covidsim_tests CovidSim cvsn)
@@ -38,3 +38,6 @@ target_link_libraries(cvsn PRIVATE covidsim_core)
 
 add_executable(governments Tools/governments.cpp)
 target_link_libraries(governments PRIVATE covidsim_core)
+
+add_executable(punctuality Tools/punctuality.cpp)
+target_link_libraries(punctuality PRIVATE covidsim_core)

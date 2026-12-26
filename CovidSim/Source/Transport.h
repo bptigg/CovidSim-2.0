@@ -12,6 +12,7 @@
 #include "Enviroment.h"
 #include "Places.h"
 #include "Scenario.h"
+#include "Walking.h"
 
 class Transport
 {
@@ -31,6 +32,10 @@ public:
 
 	void forget_journey(size_t person);
 
+	// How long it could take to get from one spot to a place this way, counting the longest anyone waits for each
+	// vehicle they catch: whoever means to be on time does not count on one coming at once. Negative if they would walk.
+	double minutes_by(uint32_t x, uint32_t y, int where, const Places& places) const;
+
 private:
 	struct stop_on_line
 	{
@@ -45,6 +50,7 @@ private:
 		std::vector<stop_on_line> stops;
 		uint32_t headway = 10;      // minutes between vehicles
 		uint32_t vehicle_capacity = 100;
+		uint32_t longest_wait = 0;  // the longest gap between one vehicle and the next
 	};
 
 	struct vehicle
@@ -68,6 +74,15 @@ private:
 		bool plan_again = true;
 	};
 
+	// The stations to get on and off at, as positions in m_stations, or -1 for someone better off walking all the way.
+	struct route
+	{
+		int from = -1;
+		int to = -1;
+		double walk_there = 0, walk_on = 0; // squares
+	};
+
+	walking_pace m_pace;
 	std::vector<line> m_lines;
 	std::vector<vehicle> m_vehicles;
 	std::vector<size_t> m_vehicle_places;
@@ -83,6 +98,12 @@ private:
 	uint32_t minutes_from(size_t from, size_t to) const;
 	int line_for_hop(size_t from, size_t to) const;
 	void work_out_routes();
+	void find_longest_waits();
+	static size_t next_stop(const line& along, const vehicle& one);       // the one it left, if it is about to turn round
+	static uint32_t minutes_of_leg(const line& along, const vehicle& one);
+	static uint32_t round_trip(const line& along);                        // there and back, with every stop
+	bool drive_on(vehicle& one) const; // for a minute; true if it spent it letting people off and on
+	route best_route(uint32_t x, uint32_t y, int wanted, const Places& places) const;
 	void plan(size_t person, int wanted, const Agent& agent, const Places& places);
 	void set_down(size_t vehicle, size_t station, Places& places, Enviroment& world);
 	void take_up(size_t vehicle, size_t station, Places& places);

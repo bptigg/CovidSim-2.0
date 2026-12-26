@@ -266,6 +266,8 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 		if (!stays_away)
 		{
 			set_off(who, plan.where, plan.lasts / 60.0, minute_count, (int)getting_there, places);
+			expect(who, appointment::what::MEET_UP, plan.where, (int)starts, getting_there);
+			who.meeting = who.expected;
 			return true;
 		}
 		//Whoever suggested it calls the whole thing off for those not yet on their way; anyone else is just missed.

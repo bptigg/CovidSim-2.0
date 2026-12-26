@@ -66,9 +66,12 @@ public:
 	// Whether a car is on its way to pick this person up. They wait for it where they are.
 	bool waiting(size_t person) const { return !m_people.empty() && m_people[person].waiting_for != NOWHERE; }
 
-	// How long it would take someone to get somewhere from where they are: at the wheel if they have a car to hand and
-	// it is far enough to be worth it, and otherwise on foot. For working out when to set off.
-	double minutes_to(size_t person, int where, const Agent& agent, const Places& places) const;
+	// How long it would take this person to drive somewhere from where they are, or a negative number if they have no car
+	// to hand or it is near enough to walk to. Nobody counts on a lift.
+	double minutes_by_car(size_t person, int where, const Agent& agent, const Places& places) const;
+
+	// Whether someone setting off without a car would first spend a minute asking for a lift.
+	bool would_ask_for_a_lift(uint32_t x, uint32_t y, const Places::building& there) const;
 
 	// What has happened since the run began: journeys by car, and people given a lift by their own household or a friend.
 	size_t journeys() const { return m_journeys; }

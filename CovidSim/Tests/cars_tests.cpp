@@ -703,10 +703,10 @@ TEST("cars: how long a journey takes depends on whether there is a car to take")
 	scenario town = long_town(50, "0,0,100,0,0");
 	Simulation simulation(options_for(town, 94));
 	int work = (int)simulation.population.workplaces[0];
-	double driving = simulation.cars.minutes_to(0, work, *simulation.agents[0], simulation.places);
+	double driving = simulation.travel->minutes_to(0, work, *simulation.agents[0]);
 	town.cars.owned = 0;
 	Simulation on_foot(options_for(town, 94));
-	double walking = on_foot.cars.minutes_to(0, work, *on_foot.agents[0], on_foot.places);
+	double walking = on_foot.travel->minutes_to(0, work, *on_foot.agents[0]);
 	std::cout << "    " << driving << " minutes by car, " << walking << " on foot\n";
 	CHECK(walking > 100);
 	CHECK(driving > 15 && driving < 40);
