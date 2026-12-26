@@ -39,3 +39,5 @@ Sizes are estimates to be measured. Nothing here is built yet.
 5. Memory and beliefs.
 
 Tests to include: same output with a two-row cache; old snapshots freed after their last holder; no id reused; a change while walking, driving, waiting and riding strands nobody and makes nobody jump; save and reload keeps ids; features off gives identical output.
+
+> 14:28: the owner reopened "route finding knows nothing about money" (zone charges). See Council 9.
