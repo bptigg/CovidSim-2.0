@@ -1,5 +1,7 @@
 #include "EditorCommands.h"
 
+#include "Roads.h"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
@@ -143,6 +145,60 @@ namespace
 		return text;
 	}
 
+	std::string users(const scenario_road& road)
+	{
+		std::string text;
+		for (int i = 0; i < (int)road_user::COUNT; i++) if (road.lets((road_user)i)) text += (text.empty() ? "" : ",") + type_name((road_user)i);
+		return text;
+	}
+
+	std::string number(double value)
+	{
+		char buffer[64];
+		return std::string(buffer, std::to_chars(buffer, buffer + sizeof(buffer), value).ptr);
+	}
+
+	double to_speed(const std::string& text)
+	{
+		double value = 0;
+		auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+		if (error != std::errc() || end != text.data() + text.size()) throw mistake(quote(text) + " is not a speed in kilometres an hour.");
+		return value;
+	}
+
+	void list_roads(const scenario& town, std::ostream& out)
+	{
+		if (town.roads.empty()) out << "There are no roads, so people cross open ground.\n";
+		for (auto& road : town.roads)
+		{
+			out << road.name << " (" << type_name(road.type) << ", for " << users(road);
+			if (road.speed > 0) out << ", up to " << number(road.speed) << " km/h";
+			out << ")\n  ";
+			for (size_t i = 0; i < road.points.size(); i++) out << (i ? ", " : "") << road.points[i].x << " " << road.points[i].y;
+			out << "\n";
+		}
+	}
+
+	// Which road each door is on, for one square or for them all.
+	void list_doors(const scenario& town, std::ostream& out, const road_point* only = nullptr)
+	{
+		road_map paths(town, road_user::FOOT);
+		if (paths.empty())
+		{
+			if (!only) out << "There is no road that people can walk along.\n";
+			return;
+		}
+		auto say = [&](const std::string& what, uint32_t x, uint32_t y)
+		{
+			if (only && !(*only == road_point{ x, y })) return;
+			road_point onto = paths.square_of(paths.door(x, y));
+			bool chosen = std::any_of(town.doors.begin(), town.doors.end(), [&](auto& door) { return door.building == road_point{ x, y }; });
+			out << what << " " << x << " " << y << " opens onto " << road_at(town, onto, road_user::FOOT)->name << " at " << onto.x << " " << onto.y << (chosen ? " (chosen)" : "") << "\n";
+		};
+		for (auto& building : town.buildings) say(type_name(building.type), building.x, building.y);
+		for (auto& station : town.stations) say("station", station.x, station.y);
+	}
+
 	void look(const scenario& town, uint32_t x, uint32_t y, std::ostream& out)
 	{
 		for (auto& building : town.buildings)
@@ -179,7 +235,9 @@ namespace
 
 	void summary(const scenario& town, std::ostream& out)
 	{
-		out << describe_scenario(town) << "\n" << town.buildings.size() << " buildings, " << town.stations.size() << " stations, " << town.lines.size() << " transport lines\n";
+		out << describe_scenario(town) << "\n" << town.buildings.size() << " buildings, " << town.stations.size() << " stations, " << town.lines.size() << " transport lines";
+		if (!town.roads.empty()) out << ", " << town.roads.size() << (town.roads.size() == 1 ? " road" : " roads");
+		out << "\n";
 		std::map<building_type, size_t> counts;
 		for (auto& building : town.buildings) counts[building.type]++;
 		for (auto& [type, count] : counts) out << "  " << count << " x " << type_name(type) << "\n";
@@ -259,6 +317,12 @@ namespace
 			{ "remove-line", "remove-line <line>" },
 			{ "rename-line", "rename-line <line> <new name>" },
 			{ "loop", "loop <line> on|off" },
+			{ "road", "road <name> road|street|footpath <x1> <y1> <x2> <y2> [x3 y3 ...] [for=foot,car,bus] [speed=30]" },
+			{ "remove-road", "remove-road <road>" },
+			{ "roads", "roads" },
+			{ "door", "door <x> <y> <road x> <road y>" },
+			{ "remove-door", "remove-door <x> <y>" },
+			{ "doors", "doors" },
 			{ "set", "set <setting> <value>" },
 			{ "disease", "disease covid|flu" },
 			{ "map", "map [x1 y1 x2 y2]" },
@@ -281,6 +345,8 @@ namespace
 		for (int i = 0; i < (int)transport_type::COUNT; i++) entries.push_back({ STATION_LETTERS[i], type_name((transport_type)i) + " station" });
 		entries.push_back({ 'X', "station with several types of transport" });
 		entries.push_back({ '#', "transport lines crossing" });
+		entries.push_back({ '=', "road or street" });
+		entries.push_back({ ',', "footpath" });
 		return entries;
 	}
 
@@ -383,6 +449,54 @@ namespace
 			if (state != "on" && state != "off") return "Use: " + usage->second;
 			return editor.set_loop(line, state == "on");
 		}
+		if (command == "road")
+		{
+			std::string name = in.word();
+			scenario_road road = usual_road(to_type<road_type>(in.word()));
+			road.name = name;
+			while (in.more())
+			{
+				std::string word = in.word();
+				if (word.rfind("speed=", 0) == 0) road.speed = to_speed(word.substr(6));
+				else if (word.rfind("for=", 0) == 0)
+				{
+					std::string list = word.substr(4) + ",";
+					road.on_foot = road.by_car = road.by_bus = false;
+					for (size_t from = 0, comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1)
+					{
+						road_user who = to_type<road_user>(list.substr(from, comma - from));
+						(who == road_user::FOOT ? road.on_foot : who == road_user::CAR ? road.by_car : road.by_bus) = true;
+					}
+				}
+				else
+				{
+					uint32_t x = to_number(word);
+					road.points.push_back({ x, in.number() });
+				}
+			}
+			return editor.add_road(road);
+		}
+		if (command == "remove-road")
+		{
+			std::string road = in.word();
+			in.done();
+			return editor.remove_road(road);
+		}
+		if (command == "door")
+		{
+			road_point building, onto;
+			for (auto* part : { &building.x, &building.y, &onto.x, &onto.y }) *part = in.number();
+			in.done();
+			return editor.choose_door(building, onto);
+		}
+		if (command == "remove-door")
+		{
+			road_point building;
+			building.x = in.number();
+			building.y = in.number();
+			in.done();
+			return editor.remove_door(building);
+		}
 		if (command == "set")
 		{
 			std::string name = in.word(), value = in.word();
@@ -422,6 +536,8 @@ namespace
 			in.done();
 			if (x >= town.grid_size || y >= town.grid_size) return "That square is outside the town.";
 			look(town, x, y, out);
+			road_point here{ x, y };
+			list_doors(town, out, &here);
 			return "";
 		}
 		if (command == "save")
@@ -437,6 +553,8 @@ namespace
 		in.done();
 		if (command == "key") out << map_key();
 		if (command == "lines") list_lines(town, out);
+		if (command == "roads") list_roads(town, out);
+		if (command == "doors") list_doors(town, out);
 		if (command == "show") summary(town, out);
 		if (command == "help") out << command_help();
 		if (command == "undo") return editor.undo();
@@ -526,6 +644,16 @@ std::string write_script(const scenario& town)
 		say("line " + quote(line.name) + " " + type_name(line.type) + " colour=" + colour(line) + (line.loop ? " loop" : ""));
 		for (auto stop : line.stops) say("stop " + quote(line.name) + " " + std::to_string(town.stations[stop].x) + " " + std::to_string(town.stations[stop].y));
 	}
+	for (auto& road : town.roads)
+	{
+		std::string command = "road " + quote(road.name) + " " + type_name(road.type);
+		for (auto& point : road.points) command += " " + std::to_string(point.x) + " " + std::to_string(point.y);
+		say(command + " for=" + users(road) + " speed=" + number(road.speed));
+	}
+	for (auto& door : town.doors)
+	{
+		say("door " + std::to_string(door.building.x) + " " + std::to_string(door.building.y) + " " + std::to_string(door.onto.x) + " " + std::to_string(door.onto.y));
+	}
 	return script;
 }
 
@@ -533,6 +661,14 @@ std::string draw_map(const scenario& town, area where, uint32_t max_width)
 {
 	canvas map(where, squares_per_letter(where, max_width));
 
+	for (bool footpaths : { true, false }) // so that a street shows where a path meets it
+	{
+		for (auto& road : town.roads)
+		{
+			if ((road.type == road_type::FOOTPATH) != footpaths) continue;
+			for_each_square(road, [&](uint32_t x, uint32_t y) { map.put(map.column(x), map.row(y), footpaths ? ',' : '=', 0); });
+		}
+	}
 	for (auto& building : town.buildings) map.put(map.column(building.x), map.row(building.y), BUILDING_LETTERS[(size_t)building.type], importance(building.type));
 	for (auto& line : town.lines)
 	{

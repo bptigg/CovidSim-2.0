@@ -55,6 +55,11 @@ public:
 	std::string add_stop(const std::string& line, uint32_t x, uint32_t y, std::optional<size_t> position = {}); // the first is 1
 	std::string remove_stop(const std::string& line, size_t position);
 
+	std::string add_road(const scenario_road& road); // joining it to the others wherever it crosses or touches them
+	std::string remove_road(const std::string& name); // and any door that was chosen to be on it
+	std::string choose_door(road_point building, road_point onto);
+	std::string remove_door(road_point building); // back to the nearest road
+
 	std::string undo();
 	std::string redo();
 
@@ -72,9 +77,16 @@ private:
 std::string type_name(building_type type);
 std::string type_name(building_size size);
 std::string type_name(transport_type type);
+std::string type_name(road_type type);
+std::string type_name(road_user type);
 bool find_type(const std::string& name, building_type& type);
 bool find_type(const std::string& name, building_size& size);
 bool find_type(const std::string& name, transport_type& type);
+bool find_type(const std::string& name, road_type& type);
+bool find_type(const std::string& name, road_user& type);
+
+// A new road of this type: who may use it and how fast they go, until something else is asked for.
+scenario_road usual_road(road_type type);
 
 // Assumed values for a new building or station. The public buildings and transport match the simulation's Constants.h.
 uint32_t usual_capacity(building_type type, building_size size);

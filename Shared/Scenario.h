@@ -62,6 +62,43 @@ struct scenario_line
 	bool operator==(const scenario_line&) const = default;
 };
 
+// The roads of a town. Each is a line through a list of squares, going straight across or straight up from one to the
+// next. Roads join wherever they have a square of their lists in common, so those are the junctions; the editor puts one
+// in wherever two roads cross or touch.
+enum class road_type : uint8_t { ROAD = 0, STREET = 1, FOOTPATH = 2, COUNT };
+
+// Who may use a road.
+enum class road_user : uint8_t { FOOT = 0, CAR = 1, BUS = 2, COUNT };
+
+struct road_point
+{
+	uint32_t x = 0;
+	uint32_t y = 0;
+
+	bool operator==(const road_point&) const = default;
+};
+
+struct scenario_road
+{
+	std::string name;
+	road_type type = road_type::STREET;
+	bool on_foot = true, by_car = true, by_bus = true;
+	double speed = 0; // the most anything does along it, in kilometres an hour; 0 for no limit but the vehicle's own
+	std::vector<road_point> points;
+
+	bool lets(road_user who) const { return who == road_user::FOOT ? on_foot : who == road_user::CAR ? by_car : by_bus; }
+	bool operator==(const scenario_road&) const = default;
+};
+
+// Every building and station has a door on a road, which is on the nearest one unless it is listed here.
+struct scenario_door
+{
+	road_point building; // or station
+	road_point onto;     // a square of a road that people may walk along
+
+	bool operator==(const scenario_door&) const = default;
+};
+
 // How many people fall in each age band, as percentages that add up to 100. The bands are the ones the old CovidSim
 // used, and the usual values are roughly those of the UK.
 struct age_bands
@@ -216,6 +253,8 @@ struct scenario
 	std::vector<scenario_building> buildings;
 	std::vector<scenario_station> stations;
 	std::vector<scenario_line> lines;
+	std::vector<scenario_road> roads; // none, unless some are laid, and then everyone crosses open ground
+	std::vector<scenario_door> doors; // only those that somebody chose
 
 	bool operator==(const scenario&) const = default;
 };

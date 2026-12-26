@@ -1,5 +1,7 @@
 #include "Scenario.h"
 
+#include "Roads.h"
+
 #include <algorithm>
 #include <bit>
 #include <charconv>
@@ -471,6 +473,60 @@ namespace
 		government.vaccine_takes = in.number<uint32_t>();
 	}
 
+	// A town without roads has neither of these sections.
+	void write_roads(writer& out, const scenario& town)
+	{
+		if (town.roads.empty()) return;
+		out.number((uint32_t)town.roads.size());
+		for (auto& road : town.roads)
+		{
+			out.text(road.name);
+			out.number((uint8_t)road.type);
+			out.number((uint8_t)((road.on_foot ? 1 : 0) | (road.by_car ? 2 : 0) | (road.by_bus ? 4 : 0)));
+			out.real(road.speed);
+			out.number((uint32_t)road.points.size());
+			for (auto& point : road.points) { out.number(point.x); out.number(point.y); }
+		}
+	}
+	void read_roads(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_road road;
+			road.name = in.text();
+			road.type = in.type<road_type>();
+			uint8_t users = in.number<uint8_t>();
+			if (users > 7) throw std::runtime_error("it has a road for something this version does not know");
+			road.on_foot = (users & 1) != 0;
+			road.by_car = (users & 2) != 0;
+			road.by_bus = (users & 4) != 0;
+			road.speed = in.real();
+			for (uint32_t points = in.number<uint32_t>(); points > 0; points--)
+			{
+				road_point point;
+				point.x = in.number<uint32_t>();
+				point.y = in.number<uint32_t>();
+				road.points.push_back(point);
+			}
+			town.roads.push_back(road);
+		}
+	}
+	void write_doors(writer& out, const scenario& town)
+	{
+		if (town.doors.empty()) return;
+		out.number((uint32_t)town.doors.size());
+		for (auto& door : town.doors) for (auto& point : { door.building, door.onto }) { out.number(point.x); out.number(point.y); }
+	}
+	void read_doors(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_door door;
+			for (auto* point : { &door.building, &door.onto }) { point->x = in.number<uint32_t>(); point->y = in.number<uint32_t>(); }
+			town.doors.push_back(door);
+		}
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -488,6 +544,8 @@ namespace
 		{ "MEET", write_meet_ups, read_meet_ups },
 		{ "TRVL", write_travel, read_travel },
 		{ "GOVT", write_government, read_government },
+		{ "ROAD", write_roads, read_roads },
+		{ "DOOR", write_doors, read_doors },
 	};
 
 	// The settings that can be read and changed by name.
@@ -818,6 +876,34 @@ std::string check_scenario(const scenario& town)
 			for (auto type : town.stations[stop].types) if (type == line.type) served = true;
 			if (!served) return "The line " + line.name + " stops at a station without its type of transport.";
 		}
+	}
+	names.clear();
+	for (auto& road : town.roads)
+	{
+		if (road.name.empty()) return "A road needs a name.";
+		if (!names.insert(road.name).second) return "There are two roads called " + road.name + ".";
+		std::string problem = check_name(road.name);
+		if (!problem.empty()) return problem;
+		if (road.type >= road_type::COUNT) return "A road has an unknown type.";
+		if (!road.on_foot && !road.by_car && !road.by_bus) return "Nobody may use the road " + road.name + ".";
+		if (road.speed != 0 && !between(road.speed, 1, 200)) return "The speed along a road needs to be between 1 and 200 kilometres an hour, or 0 for no limit.";
+		if (road.points.size() < 2) return "A road needs to go from one square to another.";
+		for (size_t i = 0; i < road.points.size(); i++)
+		{
+			if (!on_grid(road.points[i].x, road.points[i].y)) return "The road " + road.name + " goes outside the town.";
+			if (i == 0) continue;
+			const road_point& from = road.points[i - 1], & to = road.points[i];
+			if (from == to) return "The road " + road.name + " goes from a square to itself.";
+			if (from.x != to.x && from.y != to.y) return "Each part of a road goes straight across or up. Lay a slanting one as steps.";
+		}
+	}
+	std::unordered_set<uint64_t> with_doors;
+	for (auto& door : town.doors)
+	{
+		uint64_t key = ((uint64_t)door.building.x << 32) | door.building.y;
+		if (!used.count(key)) return "There is a door with no building or station.";
+		if (!with_doors.insert(key).second) return "A building has two doors.";
+		if (road_at(town, door.onto, road_user::FOOT) == nullptr) return "A door needs to open onto a road that people can walk along.";
 	}
 	return "";
 }

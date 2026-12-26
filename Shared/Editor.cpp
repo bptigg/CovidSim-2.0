@@ -1,5 +1,7 @@
 #include "Editor.h"
 
+#include "Roads.h"
+
 #include <algorithm>
 #include <unordered_map>
 
@@ -10,6 +12,10 @@ namespace
 		"pub", "nightclub", "arena", "walking", "playground", "sports-ground", "nature-reserve" };
 	const char* const SIZE_NAMES[] = { "small", "medium", "large" };
 	const char* const TRANSPORT_NAMES[] = { "bus", "light-rail", "rapid-transit", "train" };
+	const char* const ROAD_NAMES[] = { "road", "street", "footpath" };
+	const char* const USER_NAMES[] = { "foot", "car", "bus" };
+	static_assert(std::size(ROAD_NAMES) == (size_t)road_type::COUNT);
+	static_assert(std::size(USER_NAMES) == (size_t)road_user::COUNT);
 	static_assert(std::size(BUILDING_NAMES) == (size_t)building_type::COUNT);
 	static_assert(std::size(SIZE_NAMES) == (size_t)building_size::COUNT);
 	static_assert(std::size(TRANSPORT_NAMES) == (size_t)transport_type::COUNT);
@@ -64,9 +70,22 @@ namespace
 std::string type_name(building_type type) { return BUILDING_NAMES[(size_t)type]; }
 std::string type_name(building_size size) { return SIZE_NAMES[(size_t)size]; }
 std::string type_name(transport_type type) { return TRANSPORT_NAMES[(size_t)type]; }
+std::string type_name(road_type type) { return ROAD_NAMES[(size_t)type]; }
+std::string type_name(road_user type) { return USER_NAMES[(size_t)type]; }
+bool find_type(const std::string& name, road_type& type) { return find_name(ROAD_NAMES, name, type); }
+bool find_type(const std::string& name, road_user& type) { return find_name(USER_NAMES, name, type); }
 bool find_type(const std::string& name, building_type& type) { return find_name(BUILDING_NAMES, name, type); }
 bool find_type(const std::string& name, building_size& size) { return find_name(SIZE_NAMES, name, size); }
 bool find_type(const std::string& name, transport_type& type) { return find_name(TRANSPORT_NAMES, name, type); }
+
+scenario_road usual_road(road_type type)
+{
+	scenario_road road;
+	road.type = type;
+	road.by_car = road.by_bus = type != road_type::FOOTPATH;
+	road.speed = type == road_type::ROAD ? 50 : type == road_type::STREET ? 30 : 0;
+	return road;
+}
 
 uint32_t usual_capacity(building_type type, building_size size)
 {
@@ -263,6 +282,7 @@ std::string scenario_editor::clear(area where)
 			new_place.push_back(inside(station) ? GONE : (uint32_t)kept.size());
 			if (!inside(station)) kept.push_back(station);
 		}
+		std::erase_if(town.doors, [&](auto& door) { return inside(door.building); });
 		cleared += town.stations.size() - kept.size();
 		town.stations = kept;
 		for (auto& line : town.lines)
@@ -353,5 +373,45 @@ std::string scenario_editor::remove_stop(const std::string& name, size_t positio
 		if (position < 1 || position > line->stops.size()) return "The line has " + std::to_string(line->stops.size()) + " stops, so there is no stop " + std::to_string(position) + ".";
 		line->stops.erase(line->stops.begin() + (position - 1));
 		return "";
+	});
+}
+
+std::string scenario_editor::add_road(const scenario_road& road)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		town.roads.push_back(road);
+		std::string problem = check_scenario(town); // before following it, as it could lead anywhere
+		if (problem.empty()) join_roads(town);
+		return problem;
+	});
+}
+
+std::string scenario_editor::remove_road(const std::string& name)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		if (std::erase_if(town.roads, [&](auto& road) { return road.name == name; }) == 0) return "There is no road called " + name + ".";
+		std::erase_if(town.doors, [&](auto& door) { return road_at(town, door.onto, road_user::FOOT) == nullptr; });
+		return "";
+	});
+}
+
+std::string scenario_editor::choose_door(road_point building, road_point onto)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		std::erase_if(town.doors, [&](auto& door) { return door.building == building; });
+		town.doors.push_back({ building, onto });
+		return "";
+	});
+}
+
+std::string scenario_editor::remove_door(road_point building)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		return std::erase_if(town.doors, [&](auto& door) { return door.building == building; }) ? ""
+			: "Nobody has chosen a door at " + square(building.x, building.y) + ".";
 	});
 }
