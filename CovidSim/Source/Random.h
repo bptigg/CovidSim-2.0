@@ -11,6 +11,9 @@ namespace rng
 	void set_seed(unsigned int seed);
 
 	bool Chance(double probability); //true this often
+	//The number that Chance draws, from 0 up to but not including 1, for when what it is to be compared with takes a long
+	//time to work out. Luck() < probability is the same as Chance(probability).
+	double Luck();
 
 	std::vector<unsigned int> Discrete_distribution(std::vector<double>& weights, unsigned int runs);
 	int Discrete_distribution(std::vector<double> weights);

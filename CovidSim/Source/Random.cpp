@@ -1,6 +1,7 @@
 #include "Random.h"
 
 #include <cmath>
+#include <limits>
 
 #include <algorithm>
 
@@ -17,7 +18,12 @@ void rng::set_seed(unsigned int seed)
 
 bool rng::Chance(double probability)
 {
-	return std::bernoulli_distribution(probability)(generator());
+	return Luck() < probability;
+}
+
+double rng::Luck()
+{
+	return std::generate_canonical<double, std::numeric_limits<double>::digits>(generator());
 }
 
 std::vector<unsigned int> rng::Discrete_distribution(std::vector<double>& weights, unsigned int runs)

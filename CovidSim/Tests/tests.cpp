@@ -76,6 +76,25 @@ namespace
 	};
 }
 
+TEST("random: a chance comes off when the luck of the draw is below it, and takes one draw whatever it is")
+{
+	for (unsigned int seed = 1; seed <= 200; seed++)
+	{
+		double chance = (seed % 21) / 20.0;
+		rng::set_seed(seed);
+		bool came_off = rng::Chance(chance);
+		unsigned int next = rng::Random_number(0, 1000000);
+		rng::set_seed(seed);
+		double luck = rng::Luck();
+		CHECK(luck >= 0 && luck < 1);
+		CHECK_EQUAL(luck < chance, came_off);
+		CHECK_EQUAL(rng::Random_number(0, 1000000), next);
+		rng::set_seed(seed);
+		CHECK_EQUAL(rng::Chance(0), false);
+		CHECK_EQUAL(rng::Random_number(0, 1000000), next);
+	}
+}
+
 TEST("someone next to an infected person catches it")
 {
 	World world({ {5, 5}, {6, 5} }, 1);

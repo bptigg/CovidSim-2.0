@@ -806,6 +806,18 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		scores[ideas[i].which] = a_friend && score <= HARDLY_WORTH_IT ? 0 : score;
 		ideas[i] = ideas[--undecided];
 	};
+	//Whether they go out is settled by one number, drawn here because it is usually too high for even the best of the
+	//ideas as they stand, and then there is no need to find out how far away anything is. Nothing is drawn if nothing
+	//appeals, which can only be so if there is no idea but the friend, whose house may prove too far to think of.
+	bool drawn = undecided > (friends_house == NOWHERE ? 0u : 1u);
+	double luck = 0;
+	if (drawn)
+	{
+		const double ROUNDING = 1.0 + 1e-9; //so that the last digit cannot decide it
+		double most = *std::max_element(scores.begin() + 1, scores.end());
+		luck = rng::Luck();
+		if (luck >= WONDERS_ABOUT_GOING_OUT * most / (most + home_score) * ROUNDING) return who.plan.house;
+	}
 	double best = 0;
 	while (true)
 	{
@@ -818,7 +830,8 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		if (i == undecided) break; //certain of this one, and no other could be better
 		decide(i);
 	}
-	if (best <= 0 || !rng::Chance(WONDERS_ABOUT_GOING_OUT * best / (best + home_score)))
+	if (best > 0 && !drawn) luck = rng::Luck();
+	if (best <= 0 || luck >= WONDERS_ABOUT_GOING_OUT * best / (best + home_score))
 	{
 		return who.plan.house;
 	}
