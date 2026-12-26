@@ -173,3 +173,102 @@ symptoms are comes later.
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
 social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the
 model. A trained network would have access to the same hooks. Which flags to offer is settled once the model is built.
+
+### Example rules (TBC: the language does not exist yet and every name is made up)
+
+Later rules beat earlier ones. No free-form loops. Chance uses the run's seed, so a run can be replayed.
+
+```
+# ---------- starting point ----------
+defaults:
+    state            = calm
+    distance         = 0m
+    masks            = off
+    pubs_open        = true
+    pub_capacity     = 100%
+    school_capacity  = 100%
+    shop_capacity    = 100%
+    transport_cap    = 100%
+    household_visits = unlimited
+
+budget = 1000                      # spent by closures
+costs per day:
+    school_capacity < 100%   : 6
+    pubs_open == false       : 4
+    stay_home == true        : 15
+
+# ---------- what the government watches ----------
+define rising:   cases rising 20% a week
+define surge:    at least 2 of (cases_per_1000 > 3, rising, positive_tests > 8%)
+define crisis:   forecast(beds_used, 14 days) > 85% or deaths within last 7 days > 5
+define quiet:    average(cases_per_1000, 7 days) < 1 and not rising
+
+# ---------- moving between states (acts late, on purpose) ----------
+when state == calm and surge for 3 days:
+    after 2 days: state = alert
+
+when state != lockdown and crisis:
+    announce lockdown 3 days ahead         # people may panic buy
+    after 3 days: state = lockdown
+
+when state == lockdown and quiet for 14 days and beds_used < 30%:
+    state = alert
+    not again for 21 days
+
+when state == alert and quiet for 21 days:
+    state = calm
+
+# ---------- what each state means ----------
+when state == alert:
+    distance         = clamp(cases_per_1000 * 0.3m, 1m, 2m)
+    masks            = shops, transport
+    pub_capacity     = 60%
+    shop_capacity    = 70%
+    household_visits = 6
+
+when state == lockdown:
+    stay_home        = true
+    pubs_open        = false
+    school_capacity  = 20%                 # key workers' children
+    shop_capacity    = 40%
+    transport_cap    = 50%
+    distance         = 2m
+    masks            = everywhere_indoors
+    household_visits = 0
+
+# ---------- exceptions ----------
+when state == alert and month in June..August:
+    pubs_open = outdoors_only
+
+when state == lockdown and days_in_state > 30:
+    household_visits = 1                   # support bubble
+
+for people aged 70+:
+    when state != calm:
+        shopping_hours   = 08:00..09:00
+        household_visits = 2 unless state == lockdown
+
+for districts where cases_per_1000 > 8 and state != lockdown:
+    pubs_open       = false
+    travel_out      = essential_only
+
+for schools where cases_in_school >= 3 within last 7 days:
+    close_year_group for 10 days
+
+# ---------- politics, money and patience ----------
+when budget < 200 and state == lockdown and not crisis:
+    school_capacity = 100%
+    shop_capacity   = 70%
+    stay_home       = false
+
+when public_anger > 70% for 5 days:
+    chance 30%: state = alert              # U-turn, at most 1 time
+                                           # otherwise: hold firm
+
+when days_in_state(lockdown) > 60:
+    compliance drops 1% per day
+
+when vaccine_ready and doses_available > 0:
+    vaccinate in order (health_staff, 80+, 70+, 50+, everyone_12+)
+    when vaccinated > 60% and not surge: state = calm
+```
