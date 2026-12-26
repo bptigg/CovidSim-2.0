@@ -39,6 +39,7 @@ public:
 		building_type type = building_type::HOUSE;
 		bool station = false;
 		bool vehicle = false; //a bus or train, which moves and only takes people on at a stop
+		bool car = false;     //and if it is a vehicle, whether it is somebody's car
 		uint32_t x = 0, y = 0;
 		uint32_t capacity = 0;
 		uint32_t opens = 0, closes = 0; // minutes after midnight; the same time twice means always open
@@ -50,6 +51,8 @@ public:
 		std::vector<Agent*> inside;
 		uint32_t staff_inside = 0;
 
+		//Stations and vehicles have a building type too, which means nothing, so asking for the type alone is a trap.
+		bool is_a_home() const { return type == building_type::HOUSE && !station && !vehicle; }
 		bool always_open() const { return opens == closes; }
 		work_pattern pattern() const { return station ? work_pattern::SHIFTS : pattern_for(type); }
 	};
@@ -72,6 +75,7 @@ public:
 
 	// Adds a vehicle, which belongs to no square until it is moved, and returns its place number.
 	size_t add_vehicle(uint32_t capacity);
+	size_t add_car(uint32_t seats);
 
 	// Moves a vehicle to a square.
 	void move(size_t which, uint32_t x, uint32_t y);

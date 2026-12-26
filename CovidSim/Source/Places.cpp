@@ -110,6 +110,16 @@ size_t Places::add_vehicle(uint32_t capacity)
 	return m_buildings.size() - 1;
 }
 
+size_t Places::add_car(uint32_t seats)
+{
+	size_t which = add_vehicle(seats);
+	building& car = m_buildings[which];
+	car.car = true;
+	car.air = air_in_a_car();
+	car.shared_air = shared_air_of(car.air, seats);
+	return which;
+}
+
 void Places::move(size_t which, uint32_t x, uint32_t y)
 {
 	m_buildings[which].x = x;
@@ -155,8 +165,7 @@ bool Places::enter(size_t which, Agent& agent, bool as_staff)
 	building& place = m_buildings[which];
 	//A house can always squeeze in a visitor or two beyond the people who live there, which is how friends call on
 	//one another. Everywhere else is full when it is full.
-	uint32_t room = place.type == building_type::HOUSE && !place.station && !place.vehicle
-		? place.capacity + VISITORS_FIT_IN : place.capacity;
+	uint32_t room = place.is_a_home() ? place.capacity + VISITORS_FIT_IN : place.capacity;
 	if (place.inside.size() >= room)
 	{
 		return false;

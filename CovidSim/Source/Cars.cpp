@@ -1,0 +1,449 @@
+#include "Cars.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Random.h"
+
+namespace
+{
+	//Assumptions, like everything in car_settings.
+	const uint32_t OLD_ENOUGH_TO_DRIVE = 18;
+	const int TO_PARK = 1;                  //minutes, wherever a car stops: finding a space, or getting everyone in or out
+	const int NO_ERRANDS_BEFORE = 7 * 60;   //nobody is got out of bed to give a lift, except to hospital
+	const int NO_ERRANDS_AFTER = 23 * 60;
+	const int FETCHED_HOME_AT = 4 * 60;     //a car left somewhere is back outside its own house by the morning
+	const double WALKING_SQUARES_A_MINUTE = 1.0;
+
+	double distance_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
+	{
+		double across = (double)x1 - x2, up = (double)y1 - y2;
+		return std::sqrt(across * across + up * up);
+	}
+
+	bool alive(const Agent& agent) { return agent.get_infection_state() != Agent::infection_state::DEAD; }
+	bool on_the_way_to_hospital(const Agent& agent) { return agent.needs_care() && agent.ready_for_care(); }
+	bool fit_to_drive(const Agent& agent) { return alive(agent) && !on_the_way_to_hospital(agent); }
+
+	bool is_at(const Agent& agent, const Places::building& place)
+	{
+		auto [x, y] = agent.get_location();
+		return x == place.x && y == place.y;
+	}
+}
+
+Cars::Cars(const scenario& town, Places& places, const population_plan& population)
+{
+	m_settings = town.cars;
+	if (m_settings.owned <= 0) return;
+	m_squares_a_minute = m_settings.speed * 1000.0 / 60.0 / std::max(1u, town.metres_per_square);
+
+	m_people.resize(population.people.size());
+	m_lives_at.resize(places.count());
+	m_kept_at.resize(places.count());
+	for (size_t i = 0; i < m_people.size(); i++)
+	{
+		int house = population.people[i].house;
+		if (house == NOWHERE) continue;
+		m_people[i].house = (int)population.houses[(size_t)house];
+		m_lives_at[(size_t)m_people[i].house].push_back(i);
+	}
+
+	for (size_t house : population.houses)
+	{
+		std::vector<size_t> grown_ups;
+		for (size_t person : m_lives_at[house])
+		{
+			if (population.people[person].age >= OLD_ENOUGH_TO_DRIVE) grown_ups.push_back(person);
+		}
+		if (grown_ups.empty() || !rng::Chance(m_settings.owned)) continue;
+
+		bool anyone_drives = false;
+		for (size_t person : grown_ups)
+		{
+			m_people[person].drives = rng::Chance(m_settings.drivers);
+			anyone_drives = anyone_drives || m_people[person].drives;
+		}
+		if (!anyone_drives) m_people[grown_ups[0]].drives = true; //nobody keeps a car that none of them can drive
+
+		int how_many = rng::Chance(m_settings.second_car) ? 2 : 1;
+		for (int i = 0; i < how_many; i++)
+		{
+			car one;
+			one.house = house;
+			one.place = places.add_car(m_settings.seats);
+			places.move(one.place, places.at(house).x, places.at(house).y);
+			m_kept_at[house].push_back(m_cars.size());
+			m_cars.push_back(one);
+		}
+	}
+}
+
+uint32_t Cars::drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+{
+	return (uint32_t)std::ceil(distance_between(x1, y1, x2, y2) / m_squares_a_minute) + TO_PARK;
+}
+
+//The car this person could drive away from where they are now, or NOWHERE. If they have one out already it is that one,
+//and otherwise it is whichever is standing outside their house.
+int Cars::car_to_hand(size_t person, const Agent& agent, const Places& places) const
+{
+	const traveller& who = m_people[person];
+	if (!who.drives || who.house == NOWHERE || !fit_to_drive(agent)) return NOWHERE;
+	for (size_t which : m_kept_at[(size_t)who.house])
+	{
+		if (m_cars[which].taken_by == (int)person && !m_cars[which].moving && is_at(agent, places.at(m_cars[which].place))) return (int)which;
+	}
+	for (size_t which : m_kept_at[(size_t)who.house])
+	{
+		//with one car left somewhere they do not take the other as well
+		if (m_cars[which].taken_by == (int)person) return NOWHERE;
+	}
+	for (size_t which : m_kept_at[(size_t)who.house])
+	{
+		if (m_cars[which].taken_by == NOWHERE && is_at(agent, places.at(m_cars[which].place))) return (int)which;
+	}
+	return NOWHERE;
+}
+
+double Cars::minutes_to(size_t person, int where, const Agent& agent, const Places& places) const
+{
+	auto [x, y] = agent.get_location();
+	const Places::building& there = places.at((size_t)where);
+	double on_foot = distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE;
+	if (m_cars.empty() || on_foot == 0) return on_foot;
+	int which = car_to_hand(person, agent, places);
+	if (which == NOWHERE) return on_foot;
+	if (on_foot <= m_settings.furthest_walk && m_cars[(size_t)which].taken_by != (int)person) return on_foot;
+	return 1 + drive(x, y, there.x, there.y); //and a minute to get to the car
+}
+
+int Cars::where_next(size_t person, int wanted, const Agent& agent, const Places& places)
+{
+	if (m_cars.empty()) return wanted;
+	traveller& who = m_people[person];
+	who.wants = wanted;
+	int inside = agent.get_inside();
+	if (inside != NOWHERE && places.at((size_t)inside).vehicle)
+	{
+		//in a car, or on a bus, which is none of our business
+		return places.at((size_t)inside).car ? NOWHERE : wanted;
+	}
+	if (who.waiting_for != NOWHERE)
+	{
+		if (who.going_to == wanted) return NOWHERE;
+		who.waiting_for = NOWHERE; //they have changed their minds, and the car will find nobody there
+	}
+	if (wanted == NOWHERE || inside == wanted || is_at(agent, places.at((size_t)wanted)))
+	{
+		who.asked_about = NOWHERE;
+		return wanted;
+	}
+	if (who.asked_about == wanted) return wanted; //there was no car for this journey, so they are on their way without
+	who.asked_about = wanted;
+
+	auto [x, y] = agent.get_location();
+	const Places::building& there = places.at((size_t)wanted);
+	bool far = distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE > m_settings.furthest_walk;
+	int which = car_to_hand(person, agent, places);
+	if (which != NOWHERE && (far || m_cars[(size_t)which].taken_by == (int)person))
+	{
+		m_cars[(size_t)which].taken_by = (int)person;
+		about_to_go({ (size_t)which, person, wanted, {} });
+		return NOWHERE;
+	}
+	if (!far) return wanted;
+	m_asking.push_back({ person, wanted });
+	return NOWHERE; //for a minute, while they see whether anyone is going their way
+}
+
+//The stops a journey would make: everyone picked up, then everyone set down, then the driver's own destination.
+std::vector<Cars::car::stop> Cars::stops_for(const trip& journey, const Places& places) const
+{
+	const Places::building& start = places.at(m_cars[journey.which_car].place);
+	std::vector<car::stop> stops;
+	for (const trip::lift& lift : journey.lifts)
+	{
+		if (lift.x == start.x && lift.y == start.y) continue; //they get in before it sets off
+		auto same = std::find_if(stops.begin(), stops.end(), [&](const car::stop& stop) { return stop.x == lift.x && stop.y == lift.y; });
+		if (same == stops.end()) same = stops.insert(stops.end(), car::stop{ lift.x, lift.y, NOWHERE, {} });
+		same->gets_in.push_back(lift.rider);
+	}
+	for (const trip::lift& lift : journey.lifts)
+	{
+		if (lift.to == journey.to) continue;
+		if (std::any_of(stops.begin(), stops.end(), [&](const car::stop& stop) { return stop.place == lift.to; })) continue;
+		stops.push_back({ places.at((size_t)lift.to).x, places.at((size_t)lift.to).y, lift.to, {} });
+	}
+	stops.push_back({ places.at((size_t)journey.to).x, places.at((size_t)journey.to).y, journey.to, {} });
+	return stops;
+}
+
+uint32_t Cars::minutes_for(const trip& journey, const Places& places) const
+{
+	uint32_t minutes = 0;
+	uint32_t x = places.at(m_cars[journey.which_car].place).x, y = places.at(m_cars[journey.which_car].place).y;
+	for (const car::stop& stop : stops_for(journey, places))
+	{
+		if (stop.x != x || stop.y != y) minutes += drive(x, y, stop.x, stop.y);
+		x = stop.x;
+		y = stop.y;
+	}
+	return minutes;
+}
+
+//Puts someone on a journey if there is a seat for them and it does not take the driver too far out of their way.
+bool Cars::fit_in(trip& journey, const request& asked, const Agent& rider, const Places& places) const
+{
+	if (journey.lifts.size() + 1 >= m_settings.seats) return false;
+	trip alone = journey, with_them = journey;
+	alone.lifts.clear();
+	auto [x, y] = rider.get_location();
+	with_them.lifts.push_back({ asked.rider, asked.to, x, y });
+	if (minutes_for(with_them, places) > minutes_for(alone, places) + m_settings.out_of_their_way) return false;
+	journey = with_them;
+	return true;
+}
+
+void Cars::about_to_go(const trip& journey)
+{
+	m_people[journey.driver].setting_off = (int)m_setting_off.size();
+	m_setting_off.push_back(journey);
+}
+
+//Someone at home with a car outside it, awake, and with nothing better to do, who could run somebody about.
+int Cars::free_to_drive(size_t person, const Agent& agent, const Places& places) const
+{
+	const traveller& who = m_people[person];
+	if (!who.drives || who.house == NOWHERE || who.wants != who.house || agent.get_inside() != who.house) return NOWHERE;
+	if (who.waiting_for != NOWHERE) return NOWHERE;
+	int which = car_to_hand(person, agent, places);
+	return which != NOWHERE && m_cars[(size_t)which].taken_by == NOWHERE ? which : NOWHERE;
+}
+
+//Finds someone to take this person where they want to go: first whoever of their household is going out this minute,
+//then a friend who is, then someone at home who will make a journey of it. If nobody will, they go some other way.
+bool Cars::find_a_lift(const request& asked, const Places& places, const Behaviour& behaviour,
+	const std::vector<std::shared_ptr<Agent>>& agents, int minute_of_day)
+{
+	const Agent& rider = *agents[asked.rider];
+	int home = m_people[asked.rider].house;
+	const std::vector<uint32_t>& friends = behaviour.friends_of(asked.rider);
+
+	//Whether this person would have the other in their car. Everything to do with who may share one belongs here.
+	//Someone keeping apart from the people they live with is not going to sit in a car with them, or with anyone else,
+	//though nobody is left to walk to hospital.
+	auto would_share = [&](size_t driver)
+	{
+		if (agents[driver]->keeping_apart()) return false;
+		return !rider.keeping_apart() || on_the_way_to_hospital(rider);
+	};
+
+	//Only the people they could ask are looked at, not everyone setting off this minute: when the whole town starts
+	//work at nine that would be everyone against everyone.
+	auto join = [&](const auto& people, bool household)
+	{
+		std::vector<int> going;
+		for (size_t person : people)
+		{
+			bool same_household = home != NOWHERE && m_people[person].house == home;
+			if (same_household == household && m_people[person].setting_off != NOWHERE) going.push_back(m_people[person].setting_off);
+		}
+		std::sort(going.begin(), going.end()); //whoever set off first is asked first
+		for (int which : going)
+		{
+			trip& journey = m_setting_off[(size_t)which];
+			if (!would_share(journey.driver)) continue;
+			if (!household && !rng::Chance(m_settings.friend_lifts)) continue;
+			if (fit_in(journey, asked, rider, places)) return true;
+		}
+		return false;
+	};
+	if (home != NOWHERE && join(m_lives_at[(size_t)home], true)) return true;
+	if (join(friends, false)) return true;
+
+	bool sociable_hour = minute_of_day >= NO_ERRANDS_BEFORE && minute_of_day < NO_ERRANDS_AFTER;
+	if (!sociable_hour && !on_the_way_to_hospital(rider)) return false;
+
+	//A special journey, there and home again.
+	auto ask = [&](size_t driver, double chance)
+	{
+		if (driver == asked.rider || !would_share(driver)) return false;
+		int which = free_to_drive(driver, *agents[driver], places);
+		if (which == NOWHERE || !rng::Chance(chance)) return false;
+		trip errand{ (size_t)which, driver, m_people[driver].house, {} };
+		if (!fit_in(errand, asked, rider, places)) return false;
+		m_cars[(size_t)which].taken_by = (int)driver;
+		about_to_go(errand);
+		return true;
+	};
+	if (home != NOWHERE)
+	{
+		for (size_t person : m_lives_at[(size_t)home]) if (ask(person, m_settings.family_lifts)) return true;
+	}
+	if (friends.empty()) return false;
+	size_t one_of_them = friends[(size_t)rng::Random_number(0, (int)friends.size())]; //people ask one friend, not all of them
+	bool same_household = home != NOWHERE && m_people[one_of_them].house == home;
+	return !same_household && ask(one_of_them, m_settings.friend_lifts);
+}
+
+void Cars::get_in(car& one, size_t person, Agent& agent, Places& places)
+{
+	if (!places.enter(one.place, agent, false)) return;
+	if (one.taken_by == (int)person) return;
+	bool family = m_people[person].house != NOWHERE && m_people[person].house == (int)one.house;
+	(family ? m_family_lifts : m_friend_lifts)++;
+}
+
+void Cars::get_out(Agent& agent, uint32_t x, uint32_t y, Places& places, Enviroment& world)
+{
+	places.leave(agent);
+	//the town keeps a list of who is standing on each square, so the move has to go through it
+	world.edit_agent_location(std::make_pair(x, y), agent);
+	traveller& who = m_people[agent.number()];
+	who.going_to = NOWHERE;
+	who.asked_about = NOWHERE; //whatever they do next is a new journey
+}
+
+void Cars::set_off(const trip& journey, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)
+{
+	car& one = m_cars[journey.which_car];
+	uint32_t start_x = places.at(one.place).x, start_y = places.at(one.place).y;
+	one.route = stops_for(journey, places);
+	one.moving = true;
+	m_journeys++;
+	m_people[journey.driver].going_to = journey.to;
+	get_in(one, journey.driver, *agents[journey.driver], places);
+	for (const trip::lift& lift : journey.lifts)
+	{
+		m_people[lift.rider].going_to = lift.to;
+		if (lift.x == start_x && lift.y == start_y) get_in(one, lift.rider, *agents[lift.rider], places);
+		else m_people[lift.rider].waiting_for = (int)journey.which_car;
+	}
+	next_leg(journey.which_car, places);
+}
+
+//Heads for the next stop that there is still a reason to make.
+void Cars::next_leg(size_t which, const Places& places)
+{
+	car& one = m_cars[which];
+	const Places::building& here = places.at(one.place);
+	while (one.route.size() > 1)
+	{
+		const car::stop& stop = one.route.front();
+		bool picking_up = std::any_of(stop.gets_in.begin(), stop.gets_in.end(),
+			[&](size_t rider) { return m_people[rider].waiting_for == (int)which; });
+		bool setting_down = stop.place != NOWHERE && std::any_of(here.inside.begin(), here.inside.end(),
+			[&](Agent* rider) { return (int)rider->number() != one.taken_by && m_people[rider->number()].going_to == stop.place; });
+		if (picking_up || setting_down) break;
+		one.route.erase(one.route.begin());
+	}
+	one.from_x = here.x;
+	one.from_y = here.y;
+	one.minutes_along = 0;
+	one.leg_minutes = drive(here.x, here.y, one.route.front().x, one.route.front().y);
+}
+
+//Everybody out where they are, because there is nobody to drive. They go on some other way, and the car stays there
+//until it is fetched.
+void Cars::pull_over(size_t which, Places& places, Enviroment& world)
+{
+	car& one = m_cars[which];
+	const Places::building& here = places.at(one.place);
+	std::vector<Agent*> aboard = here.inside;
+	for (Agent* agent : aboard) get_out(*agent, here.x, here.y, places, world);
+	for (const car::stop& stop : one.route)
+	{
+		for (size_t rider : stop.gets_in)
+		{
+			if (m_people[rider].waiting_for == (int)which) m_people[rider].waiting_for = NOWHERE;
+		}
+	}
+	one.route.clear();
+	one.moving = false;
+}
+
+void Cars::drive_on(size_t which, Places& places, Enviroment& world, const std::vector<std::shared_ptr<Agent>>& agents)
+{
+	car& one = m_cars[which];
+	Agent& driver = *agents[(size_t)one.taken_by];
+	if (driver.get_inside() != (int)one.place || !fit_to_drive(driver))
+	{
+		pull_over(which, places, world);
+		return;
+	}
+
+	car::stop stop = one.route.front();
+	one.minutes_along++;
+	double how_far = std::min(1.0, (double)one.minutes_along / one.leg_minutes);
+	places.move(one.place,
+		(uint32_t)std::lround(one.from_x + ((double)stop.x - one.from_x) * how_far),
+		(uint32_t)std::lround(one.from_y + ((double)stop.y - one.from_y) * how_far));
+	if (one.minutes_along < one.leg_minutes) return;
+
+	bool last = one.route.size() == 1;
+	std::vector<Agent*> aboard = places.at(one.place).inside;
+	for (Agent* agent : aboard)
+	{
+		if (last || (agent != &driver && m_people[agent->number()].going_to == stop.place)) get_out(*agent, stop.x, stop.y, places, world);
+	}
+	for (size_t rider : stop.gets_in)
+	{
+		if (m_people[rider].waiting_for != (int)which) continue;
+		m_people[rider].waiting_for = NOWHERE;
+		if (alive(*agents[rider]) && is_at(*agents[rider], places.at(one.place))) get_in(one, rider, *agents[rider], places);
+	}
+	if (!last)
+	{
+		one.route.erase(one.route.begin());
+		next_leg(which, places);
+		return;
+	}
+	one.route.clear();
+	one.moving = false;
+	if (stop.place == (int)one.house) one.taken_by = NOWHERE; //home, and anyone can have it
+}
+
+void Cars::run_cars(Places& places, Enviroment& world, const Behaviour& behaviour,
+	const std::vector<std::shared_ptr<Agent>>& agents, int minute_of_day)
+{
+	if (m_cars.empty()) return;
+	for (size_t i = 0; i < m_cars.size(); i++)
+	{
+		if (m_cars[i].moving) drive_on(i, places, world, agents);
+	}
+
+	//Someone may have died, or fallen ill, since they picked up the keys.
+	for (const trip& journey : m_setting_off) m_people[journey.driver].setting_off = NOWHERE;
+	std::erase_if(m_setting_off, [&](const trip& journey)
+	{
+		if (fit_to_drive(*agents[journey.driver])) return false;
+		car& one = m_cars[journey.which_car];
+		if (places.at(one.place).x == places.at(one.house).x && places.at(one.place).y == places.at(one.house).y) one.taken_by = NOWHERE;
+		return true;
+	});
+	for (size_t i = 0; i < m_setting_off.size(); i++) m_people[m_setting_off[i].driver].setting_off = (int)i;
+	for (const request& asked : m_asking)
+	{
+		if (alive(*agents[asked.rider])) find_a_lift(asked, places, behaviour, agents, minute_of_day);
+	}
+	for (const trip& journey : m_setting_off)
+	{
+		m_people[journey.driver].setting_off = NOWHERE;
+		set_off(journey, places, agents);
+	}
+	m_setting_off.clear();
+	m_asking.clear();
+
+	//A car whose driver was taken to hospital from it, or died, does not stand there for ever. Fetching it is not
+	//modelled: it is simply home the next morning.
+	if (minute_of_day != FETCHED_HOME_AT) return;
+	for (car& one : m_cars)
+	{
+		if (one.moving || one.taken_by == NOWHERE) continue;
+		const Agent& keeper = *agents[(size_t)one.taken_by];
+		if (alive(keeper) && is_at(keeper, places.at(one.place))) continue; //at work on the night shift, say
+		places.move(one.place, places.at(one.house).x, places.at(one.house).y);
+		one.taken_by = NOWHERE;
+	}
+}

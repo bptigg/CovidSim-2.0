@@ -9,6 +9,7 @@
 #include "Infection.h"
 #include "Movement.h"
 #include "Behaviour.h"
+#include "Cars.h"
 #include "Places.h"
 #include "Transport.h"
 #include "Population.h"
@@ -32,6 +33,7 @@ public:
 	Places places;
 	Behaviour behaviour;
 	Transport transport;
+	Cars cars;
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;
