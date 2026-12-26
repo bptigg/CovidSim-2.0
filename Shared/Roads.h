@@ -68,6 +68,7 @@ public:
 
 	bool empty() const { return m_spots.empty(); }
 	const std::vector<stretch>& stretches() const { return m_stretches; }
+	size_t spots() const { return m_spots.size(); }
 	size_t junctions() const { return m_junctions.size(); }
 	const spot& at(uint32_t which) const { return m_spots[which]; }
 	const spot& junction(uint32_t which) const { return m_spots[m_junctions[which]]; }

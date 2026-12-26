@@ -61,6 +61,13 @@ public:
 			m_per_square.push_back(1 / std::min(pace, limit));
 		}
 		m_from.resize(m_roads.junctions());
+		for (uint32_t i = 0; i < m_roads.spots(); i++)
+		{
+			uint32_t ends[2];
+			const road_map::spot& spot = m_roads.at(i);
+			if (ends_of(spot, ends) == 1) ends[1] = ends[0];
+			m_ends.push_back({ { ends[0], ends[1] }, { (float)to_end(spot, ends[0]), (float)to_end(spot, ends[1]) }, spot.x, spot.y, m_roads.network(i) });
+		}
 		m_most_kept = std::max<size_t>(2, MOST_NUMBERS_KEPT / std::max<size_t>(1, m_roads.junctions()));
 	}
 
@@ -68,14 +75,14 @@ public:
 
 	double walk(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		uint32_t door = m_roads.door(x2, y2), network = m_roads.network(door), near = m_roads.way_onto(network, x1, y1);
+		uint32_t door = m_roads.door(x2, y2), network = m_ends[door].network, near = m_roads.way_onto(network, x1, y1);
 		if (straight_there(x1, y1, x2, y2, near, door)) return apart(x1, y1, x2, y2);
-		return apart(x1, y1, near) + between(near, door).cost + apart(x2, y2, door);
+		return apart(x1, y1, near) + cost_between(near, door) + apart(x2, y2, door);
 	}
 
 	square next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
-		uint32_t door = m_roads.door(x2, y2), network = m_roads.network(door), near = m_roads.way_onto(network, x1, y1);
+		uint32_t door = m_roads.door(x2, y2), network = m_ends[door].network, near = m_roads.way_onto(network, x1, y1);
 		if (straight_there(x1, y1, x2, y2, near, door)) return { x2, y2 };
 		const road_map::spot& here = m_roads.at(near);
 		if (here.x != x1 || here.y != y1)
@@ -105,7 +112,7 @@ public:
 	{
 		uint32_t near = m_roads.door(x1, y1), door = m_roads.door(x2, y2);
 		if (no_use(x1, y1, x2, y2, near, door)) return -1;
-		return off_road(x1, y1, near) + between(near, door).cost + off_road(x2, y2, door);
+		return off_road(x1, y1, near) + cost_between(near, door) + off_road(x2, y2, door);
 	}
 
 	// Where a vehicle is after this share of the time that takes. False if it does not go by road.
@@ -161,26 +168,30 @@ private:
 	road_map m_roads;
 	double m_pace;
 	std::vector<double> m_per_square; // cost of each square, for each stretch
+	// All there is to know about a square of road to say how far it is, kept together because it is asked for so often:
+	// the ends of the stretch it is on, the cost to each, where it is, and which network it is part of.
+	struct both_ends { uint32_t junction[2]; float cost[2]; uint32_t x, y, network; };
+	std::vector<both_ends> m_ends;
 	size_t m_most_kept = 0;
 	mutable size_t m_kept = 0;
 	mutable std::vector<std::vector<float>> m_from; // from each junction, the cost to every other; empty until wanted
 
 	static double apart(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) { return walking_pace::squares(x1, y1, x2, y2); }
-	double apart(uint32_t x, uint32_t y, uint32_t spot) const { return apart(x, y, m_roads.at(spot).x, m_roads.at(spot).y); }
+	double apart(uint32_t x, uint32_t y, uint32_t spot) const { return apart(x, y, m_ends[spot].x, m_ends[spot].y); }
 	double off_road(uint32_t x, uint32_t y, uint32_t spot) const
 	{
-		return std::hypot((double)x - m_roads.at(spot).x, (double)y - m_roads.at(spot).y) / m_pace;
+		return std::hypot((double)x - m_ends[spot].x, (double)y - m_ends[spot].y) / m_pace;
 	}
 
 	bool no_use(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t near, uint32_t door) const
 	{
-		return m_roads.network(near) != m_roads.network(door) || apart(x1, y1, x2, y2) <= apart(x1, y1, m_roads.nearest(x1, y1));
+		return m_ends[near].network != m_ends[door].network || apart(x1, y1, x2, y2) <= apart(x1, y1, m_roads.nearest(x1, y1));
 	}
 
 	// The same on foot, or if they are already between the door and the road it opens onto.
 	bool straight_there(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t near, uint32_t door) const
 	{
-		const road_map::spot& gate = m_roads.at(door);
+		const both_ends& gate = m_ends[door];
 		auto within = [](uint32_t value, uint32_t a, uint32_t b) { return value >= std::min(a, b) && value <= std::max(a, b); };
 		return (within(x1, gate.x, x2) && within(y1, gate.y, y2)) || no_use(x1, y1, x2, y2, near, door);
 	}
@@ -195,6 +206,27 @@ private:
 		return (junction == along.start ? spot.from_start : along.length - spot.from_start) * m_per_square[spot.along];
 	}
 
+	// Forgets everything if there would be no room for two more. It can all be worked out again.
+	void make_room() const
+	{
+		if (m_kept + 2 <= m_most_kept) return;
+		for (auto& costs : m_from) std::vector<float>().swap(costs);
+		m_kept = 0;
+	}
+
+	// The cost alone of what comes next, which is asked for far more often than the way.
+	double cost_between(uint32_t from, uint32_t to) const
+	{
+		const both_ends& start = m_ends[from], & finish = m_ends[to];
+		if (start.junction[0] == finish.junction[0] && start.junction[1] == finish.junction[1]) return between(from, to).cost;
+		make_room();
+		//someone choosing where to go asks about many places from the same one, so it is quicker to look from this end
+		const float* one = costs_from(start.junction[0]).data(), * other = costs_from(start.junction[1]).data();
+		float a = std::min(start.cost[0] + one[finish.junction[0]], start.cost[1] + other[finish.junction[0]]) + finish.cost[0];
+		float b = std::min(start.cost[0] + one[finish.junction[1]], start.cost[1] + other[finish.junction[1]]) + finish.cost[1];
+		return std::min(a, b);
+	}
+
 	way between(uint32_t from, uint32_t to) const
 	{
 		const road_map::spot& start = m_roads.at(from), & finish = m_roads.at(to);
@@ -204,11 +236,7 @@ private:
 		{
 			best.cost = std::abs((double)start.from_start - finish.from_start) * m_per_square[start.along];
 		}
-		if (m_kept + 2 > m_most_kept)
-		{
-			for (auto& costs : m_from) std::vector<float>().swap(costs);
-			m_kept = 0;
-		}
+		make_room();
 		uint32_t starts[2], finishes[2];
 		int start_count = ends_of(start, starts), finish_count = ends_of(finish, finishes);
 		for (int f = 0; f < finish_count; f++)

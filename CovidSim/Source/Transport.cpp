@@ -314,6 +314,7 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 	for (size_t i = 0; i < m_stations.size(); i++)
 	{
 		const Places::building& stop = places.at(m_stations[i]);
+		if (m_routes->walk_at_least(x, y, stop.x, stop.y) >= walk_to_start) continue;
 		double walk = m_routes->walk_at_a_glance(x, y, stop.x, stop.y);
 		if (walk < walk_to_start)
 		{
@@ -333,6 +334,8 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 		uint32_t ride = minutes_from((size_t)start_station, i);
 		if (ride >= NEVER) continue;
 		const Places::building& stop = places.at(m_stations[i]);
+		double at_least = m_routes->walk_at_least(stop.x, stop.y, destination.x, destination.y);
+		if (at_least > FURTHEST_WALK_TO_A_STOP || walk_on + ride + at_least >= best_total) continue;
 		double walk_off = m_routes->walk_at_a_glance(stop.x, stop.y, destination.x, destination.y);
 		if (walk_off > FURTHEST_WALK_TO_A_STOP) continue;
 		double total = walk_on + ride + walk_between(stop.x, stop.y, destination.x, destination.y);

@@ -221,5 +221,17 @@ private:
 		double weather, const Places& places, const Agent& agent);
 	bool about_to_meet(const resident& who, uint32_t minute_count) const;
 
+	// A few places of one kind that someone could go to, and the least that each could be away, in squares.
+	struct shortlist
+	{
+		static constexpr int TRIES = 4; // how many places of a kind a person looks at before giving up on it
+		struct choice { int where; double at_least; };
+		choice choices[TRIES];
+		int count = 0;
+		int likeliest = 0; // to be the nearest
+	};
+	void look_around(building_type type, uint32_t x, uint32_t y, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day, const Places& places,
+		shortlist& found) const;
+	int nearest_of(const shortlist& found, uint32_t x, uint32_t y, const Places& places, double& how_far) const;
 	int somewhere_to_go(building_type type, uint32_t x, uint32_t y, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const;
 };

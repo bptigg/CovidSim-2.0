@@ -37,11 +37,16 @@ public:
 	explicit Routes(const scenario& town);
 
 	// On foot. How long a walk really takes, on average if people wander.
-	double walk_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const 
+	double walk_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
 		return m_pace.minutes(m_on_foot ? squares_by_road(x1, y1, x2, y2) : walking_pace::squares(x1, y1, x2, y2));
 	}
 
+	// The least the next one could be, as at_least is to how_far.
+	double walk_at_least(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return at_least(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
+	}
 	// How long it looks, to someone deciding whether to walk or find a lift or a bus. Less than it really takes.
 	double walk_at_a_glance(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{
@@ -73,7 +78,14 @@ public:
 		return m_on_foot ? squares_by_road(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
 	}
 
-	// The same to someone asked out by friends. It is worked out another way that can differ in the last digit, which is
+	// The least that could be, which is quick to work out: looking through many places for the nearest, there is no need to
+	// find the way to one that could not be nearer than the best so far. With no roads it is exactly the same.
+	double at_least(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
+	{
+		return m_on_foot ? walking_pace::squares(x1, y1, x2, y2) : straight_line(x1, y1, x2, y2);
+	}
+
+	// The same as how_far to someone asked out by friends. It is worked out another way that can differ in the last digit, which is
 	// enough to give another run from the same seed, so the two stay apart until something else changes the results.
 	double how_far_to_meet(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 	{

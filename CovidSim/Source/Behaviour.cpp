@@ -183,7 +183,6 @@ namespace
 		return open_to_the_sky(type) ? 0.3 + 1.4 * weather : 1.2 - 0.4 * weather;
 	}
 
-	const int TRIES_FOR_SOMEWHERE = 4; //how many places of a kind a person looks at before giving up on it
 }
 
 double Behaviour::worth_the_trip(double distance)
@@ -607,29 +606,56 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	return choose(person, minute_count, minute_of_day, day, weather, places, agent, feels_ill);
 }
 
-//Picks a place of this kind that is open and has room, looking at a few at random rather than all of them.
-int Behaviour::somewhere_to_go(building_type type, uint32_t x, uint32_t y, int minute_of_day,
-	CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const
+//Looks at a few places of this kind at random rather than all of them, and lists those that are open and have room.
+void Behaviour::look_around(building_type type, uint32_t x, uint32_t y, int minute_of_day,
+	CONSTANTS::DAY_OF_THE_WEEK day, const Places& places, shortlist& found) const
 {
+	found.count = found.likeliest = 0;
 	const std::vector<size_t>& of_this_kind = m_by_type[(size_t)type];
-	if (of_this_kind.empty()) return NOWHERE;
-
-	int best = NOWHERE;
-	double best_distance = 0;
-	for (int i = 0; i < TRIES_FOR_SOMEWHERE; i++)
+	if (of_this_kind.empty()) return;
+	for (int i = 0; i < shortlist::TRIES; i++)
 	{
 		size_t where = of_this_kind[rng::Random_number(0, (int)of_this_kind.size())];
 		const Places::building& place = places.at(where);
 		if (place.inside.size() >= place.capacity) continue;
 		if (!places.serving(where, minute_of_day, day)) continue;
+		double at_least = m_routes->at_least(x, y, place.x, place.y);
+		if (found.count == 0 || at_least < found.choices[found.likeliest].at_least) found.likeliest = found.count;
+		found.choices[found.count++] = { (int)where, at_least };
+	}
+}
+
+//The nearest of them, and the first if several are as near. Finding the way takes far longer than guessing at it, so this
+//begins with the likeliest and leaves out any that could not be nearer.
+int Behaviour::nearest_of(const shortlist& found, uint32_t x, uint32_t y, const Places& places, double& how_far) const
+{
+	int best = NOWHERE, best_order = 0;
+	how_far = 0;
+	for (int i = 0; i < found.count; i++)
+	{
+		int order = i == 0 ? found.likeliest : i <= found.likeliest ? i - 1 : i;
+		const shortlist::choice& next = found.choices[order];
+		if (next.where == best) best_order = std::min(best_order, order); //the same place, drawn twice
+		if (best != NOWHERE && (next.at_least > how_far || next.where == best)) continue;
+		const Places::building& place = places.at((size_t)next.where);
 		double distance = m_routes->how_far(x, y, place.x, place.y);
-		if (best == NOWHERE || distance < best_distance)
+		if (best == NOWHERE || distance < how_far || (distance == how_far && order < best_order))
 		{
-			best = (int)where;
-			best_distance = distance;
+			best = next.where;
+			how_far = distance;
+			best_order = order;
 		}
 	}
 	return best;
+}
+
+int Behaviour::somewhere_to_go(building_type type, uint32_t x, uint32_t y, int minute_of_day,
+	CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const
+{
+	double how_far = 0;
+	shortlist found;
+	look_around(type, x, y, minute_of_day, day, places, found);
+	return nearest_of(found, x, y, places, how_far);
 }
 
 bool Behaviour::staying_on(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
@@ -702,6 +728,14 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	std::vector<int> where{ who.plan.house };
 	std::vector<double> hours{ 0.0 };
 
+	//Outings are judged by the most appeal they could have until it matters exactly how far away they are, which it seldom
+	//does, as most people who think about going out stay in.
+	struct idea { size_t which; double appeal; shortlist places; };
+	idea ideas[std::size(OUTINGS) + 1]; //and a visit to a friend
+	size_t undecided = 0;
+	int friends_house = NOWHERE;
+	const double HARDLY_WORTH_IT = 0.01; //a visit less appealing than this is not thought of
+
 	for (const outing& going : OUTINGS)
 	{
 		if (night) break; //the small hours are for sleeping, whatever else is open
@@ -721,11 +755,14 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		if (score <= 0.01) continue;
 		if (m_governance != nullptr && !m_governance->may_go_to(person, going.type, who.went_out_on_day == today)) continue;
 
-		int found = somewhere_to_go(going.type, x, y, minute_of_day, day, places);
-		if (found == NOWHERE) continue;
+		shortlist& found = ideas[undecided].places;
+		look_around(going.type, x, y, minute_of_day, day, places, found);
+		if (found.count == 0) continue;
 
-		scores.push_back(score * worth_the_trip(m_routes->how_far(x, y, places.at((size_t)found).x, places.at((size_t)found).y)));
-		where.push_back(found);
+		ideas[undecided].which = scores.size();
+		ideas[undecided++].appeal = score;
+		scores.push_back(score * worth_the_trip(found.choices[found.likeliest].at_least));
+		where.push_back(NOWHERE);
 		hours.push_back(going.hours);
 	}
 
@@ -739,12 +776,19 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		{
 			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
 			if (feels_ill) score *= 1.0 - who.traits.caution;
-			score *= worth_the_trip(m_routes->how_far(x, y, places.at((size_t)their_house).x,
-				places.at((size_t)their_house).y));
-			if (score > 0.01)
+			const Places::building& theirs = places.at((size_t)their_house);
+			double at_least = m_routes->at_least(x, y, theirs.x, theirs.y);
+			if (score * worth_the_trip(at_least) > HARDLY_WORTH_IT)
 			{
-				scores.push_back(score);
+				idea& visit = ideas[undecided++];
+				visit.which = scores.size();
+				visit.appeal = score;
+				visit.places.choices[0] = { their_house, at_least };
+				visit.places.count = 1;
+				visit.places.likeliest = 0;
+				scores.push_back(score * worth_the_trip(at_least));
 				where.push_back(their_house);
+				friends_house = their_house;
 				hours.push_back(VISITS_LAST);
 			}
 		}
@@ -753,12 +797,32 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	//Whether to go out at all is decided against the best thing on offer, not against all of them at once. Weighing
 	//home against every kind of place in the town separately would mean that the more a town had to offer, the less
 	//of their lives its people spent at home, which is not how people live.
+	auto decide = [&](size_t i) //which place it would be, and how appealing now that they know the way
+	{
+		double distance = 0;
+		where[ideas[i].which] = nearest_of(ideas[i].places, x, y, places, distance);
+		double score = ideas[i].appeal * worth_the_trip(distance);
+		bool a_friend = where[ideas[i].which] == friends_house;
+		scores[ideas[i].which] = a_friend && score <= HARDLY_WORTH_IT ? 0 : score;
+		ideas[i] = ideas[--undecided];
+	};
 	double best = 0;
-	for (size_t i = 1; i < scores.size(); i++) best = std::max(best, scores[i]);
+	while (true)
+	{
+		size_t top = 1;
+		for (size_t i = 2; i < scores.size(); i++) if (scores[i] > scores[top]) top = i;
+		if (top >= scores.size()) break;
+		best = std::max(0.0, scores[top]);
+		size_t i = 0;
+		while (i < undecided && ideas[i].which != top) i++;
+		if (i == undecided) break; //certain of this one, and no other could be better
+		decide(i);
+	}
 	if (best <= 0 || !rng::Chance(WONDERS_ABOUT_GOING_OUT * best / (best + home_score)))
 	{
 		return who.plan.house;
 	}
+	while (undecided > 0) decide(0);
 	scores[0] = 0; //staying in has had its say
 	who.went_out_on_day = today;
 	size_t pick = (size_t)rng::Discrete_distribution(scores);

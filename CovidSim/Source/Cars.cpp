@@ -101,7 +101,8 @@ int Cars::car_to_hand(size_t person, const Agent& agent, const Places& places) c
 
 bool Cars::would_ask_for_a_lift(uint32_t x, uint32_t y, const Places::building& there) const
 {
-	return !m_cars.empty() && m_routes->walk_at_a_glance(x, y, there.x, there.y) > m_settings.furthest_walk;
+	return !m_cars.empty() && (m_routes->walk_at_least(x, y, there.x, there.y) > m_settings.furthest_walk //which saves finding the way
+		|| m_routes->walk_at_a_glance(x, y, there.x, there.y) > m_settings.furthest_walk);
 }
 
 double Cars::minutes_with_the_car(size_t person, const Places::building& from, const Places::building& to) const
