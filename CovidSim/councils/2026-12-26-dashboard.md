@@ -48,7 +48,15 @@ Seven members, three rounds, all agreed.
 5. Infector records and honest R (fix calibrate's R0 before the single refit).
 6. Other panels, follow-a-person, hotspots, truth versus government knowledge.
 7. Side-by-side and many-seed runs.
-8. Port the scenario editor.
+8. Port the scenario editor (deferred, see below).
+
+## Editor: later, but hooks now (owner, 26 Dec)
+The editor is worked on much later. Until then every feature keeps its hooks ready:
+- Anything the editor would place or change (buildings, roads, doors, zones, settings) has a public function to add,
+  remove, list and edit it, which validates and gives a reason on failure, and round-trips through the scenario file.
+  Text commands use the same functions.
+- The renderer is usable by the editor: camera, screen-to-world picking, shape drawing and ImGui, with nothing
+  dashboard-specific in it.
 
 ## Unverified
 Whether the CI machines' software drivers offer OpenGL 4.6 (and WSL). Step 1 must prove it first; try a newer pinned
