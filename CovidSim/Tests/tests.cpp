@@ -4,6 +4,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -575,6 +576,27 @@ TEST("an option the program does not know is refused")
 	std::string command = std::string("\"") + COVIDSIM_EXE + "\" --sede 7";
 	CHECK(std::system(command.c_str()) != 0);
 }
+
+#ifdef COVIDSIM_MAKE_FOLDER
+//A tool left as it was when a class it uses changes size reads the wrong memory, and falls over as soon as it is run.
+//Asks make what it would do if Behaviour.h had just been edited, without doing it. Only make sets COVIDSIM_MAKE_FOLDER,
+//as CMake and Visual Studio work this out for themselves.
+TEST("everything that uses a header is built again when the header changes")
+{
+	std::string plan = (std::filesystem::temp_directory_path() / "covidsim_make_plan.txt").string();
+	for (std::string program : { "calibrate", "covidsim_tests" })
+	{
+		std::string command = std::string("MAKEFLAGS= make -n -C \"") + COVIDSIM_MAKE_FOLDER + "\" BUILD=" + COVIDSIM_BUILD
+			+ " -W Source/Behaviour.h " + COVIDSIM_BUILD + "/" + program + " > \"" + plan + "\" 2>&1";
+		CHECK_EQUAL(std::system(command.c_str()), 0);
+		std::ifstream in(plan);
+		std::string said((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		std::string source = program == "calibrate" ? "Tools/calibrate.cpp" : "Tests/meetup_tests.cpp";
+		CHECK(said.find("-c \"" + source) != std::string::npos);
+	}
+	std::filesystem::remove(plan);
+}
+#endif
 
 int main()
 {

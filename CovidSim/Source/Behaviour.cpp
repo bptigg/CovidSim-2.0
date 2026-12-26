@@ -173,11 +173,6 @@ namespace
 		return open_to_the_sky(type) ? 0.3 + 1.4 * weather : 1.2 - 0.4 * weather;
 	}
 
-	double distance_fit(double distance)
-	{
-		return 1.0 / (1.0 + distance / 15.0); // somewhere twice as far is roughly half as appealing
-	}
-
 	double distance_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
 	{
 		double across = (double)x1 - x2, up = (double)y1 - y2;
@@ -187,9 +182,34 @@ namespace
 	const int TRIES_FOR_SOMEWHERE = 4; //how many places of a kind a person looks at before giving up on it
 }
 
+double Behaviour::worth_the_trip(double distance)
+{
+	return 1.0 / (1.0 + distance / 15.0); // somewhere twice as far is roughly half as appealing
+}
+
+//The sums here and in wants_to_stay_in are done in this order on purpose: any other can differ in the last digit, and
+//then the same seed gives another run.
+double Behaviour::how_it_suits(double wanted, building_type type, uint32_t age, int minute_of_day,
+	CONSTANTS::DAY_OF_THE_WEEK day, double weather)
+{
+	when_and_who fits = suits(type);
+	bool age_limit = false;
+	for (const outing& going : OUTINGS) age_limit = age_limit || (going.type == type && going.age_limit);
+	return wanted * time_fit(minute_of_day, fits.hours) * day_fit(day, fits.days) * age_fit(age, fits.ages, age_limit)
+		* weather_fit(type, weather);
+}
+
+double Behaviour::wants_to_stay_in(const resident& who, bool feels_ill, bool night)
+{
+	double wants = 0.4 + who.traits.routine * 0.6 + who.needs.tiredness * 2.0 + (night ? 6.0 : 0.0);
+	if (feels_ill) wants += who.traits.caution * 4.0;
+	return wants;
+}
+
 Behaviour::Behaviour(const scenario& town, const Places& places, const population_plan& population)
 {
 	m_model = town.behaviour;
+	m_asks_friends = town.meet_ups;
 	m_by_type.resize((size_t)building_type::COUNT);
 	for (size_t i = 0; i < places.count(); i++)
 	{
@@ -385,6 +405,8 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		return who.plan.house;
 	}
 
+	if (m_model == behaviour_model::RULES) answer_friends(person, minute_count, day, weather, places, agent);
+
 	//School and work come first, unless feeling ill keeps them in
 	bool due_at_work = who.plan.daily_place != NOWHERE && !who.plan.rests_on(day)
 		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends);
@@ -420,6 +442,12 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		return who.plan.house;
 	}
 
+	//Then whatever they have arranged with friends, which breaks off anything else they were doing
+	if (off_to_meet(person, minute_count, minute_of_day, day, weather, places, agent))
+	{
+		return who.going_to;
+	}
+
 	//Carry on with the outing, as long as the place will still have them
 	if (who.going_to != NOWHERE && places.serving((size_t)who.going_to, minute_of_day, day))
 	{
@@ -429,6 +457,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		}
 	}
 	give_up(person);
+	if (about_to_meet(who, minute_count)) return who.plan.house; //not worth going out again before then
 	return choose(person, minute_count, minute_of_day, day, weather, places, feels_ill);
 }
 
@@ -520,8 +549,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 
 	//Staying in is always an option, and a strong one at night or when tired
 	bool night = minute_of_day >= NIGHT_STARTS || minute_of_day < NIGHT_ENDS;
-	double home_score = 0.4 + who.traits.routine * 0.6 + who.needs.tiredness * 2.0 + (night ? 6.0 : 0.0);
-	if (feels_ill) home_score += who.traits.caution * 4.0;
+	double home_score = wants_to_stay_in(who, feels_ill, night);
 
 	std::vector<double> scores{ home_score };
 	std::vector<int> where{ who.plan.house };
@@ -530,18 +558,13 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	for (const outing& going : OUTINGS)
 	{
 		if (night) break; //the small hours are for sleeping, whatever else is open
-		when_and_who fits = suits(going.type);
 		double wanted = 0;
 		if (going.for_company) wanted += (0.1 + who.needs.company) * who.traits.sociability;
 		if (going.for_food) wanted += who.needs.hunger;
 		if (going.for_shopping) wanted += who.needs.supplies;
 		if (wanted <= 0) continue;
 
-		double score = wanted
-			* time_fit(minute_of_day, fits.hours)
-			* day_fit(day, fits.days)
-			* age_fit(who.plan.age, fits.ages, going.age_limit)
-			* weather_fit(going.type, weather);
+		double score = how_it_suits(wanted, going.type, who.plan.age, minute_of_day, day, weather);
 		if (feels_ill) score *= 1.0 - who.traits.caution;
 		//a garden of their own will do instead of the park
 		if (open_to_the_sky(going.type) && who.plan.house != NOWHERE && places.at((size_t)who.plan.house).garden)
@@ -553,7 +576,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		int found = somewhere_to_go(going.type, x, y, minute_of_day, day, places);
 		if (found == NOWHERE) continue;
 
-		scores.push_back(score * distance_fit(distance_between(x, y, places.at((size_t)found).x, places.at((size_t)found).y)));
+		scores.push_back(score * worth_the_trip(distance_between(x, y, places.at((size_t)found).x, places.at((size_t)found).y)));
 		where.push_back(found);
 		hours.push_back(going.hours);
 	}
@@ -568,7 +591,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		{
 			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
 			if (feels_ill) score *= 1.0 - who.traits.caution;
-			score *= distance_fit(distance_between(x, y, places.at((size_t)their_house).x,
+			score *= worth_the_trip(distance_between(x, y, places.at((size_t)their_house).x,
 				places.at((size_t)their_house).y));
 			if (score > 0.01)
 			{
@@ -595,16 +618,29 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		return who.plan.house;
 	}
 
-	who.going_to = where[pick];
+	//Going with friends beats going alone, if there is anyone to ask; then they go when everyone has said they can
+	if (ask_friends_along(person, where[pick], hours[pick], minute_count, minute_of_day, day, weather, places, feels_ill))
+	{
+		return who.plan.house;
+	}
+	set_off(who, where[pick], hours[pick], minute_count, 0, places);
+	return who.going_to;
+}
+
+//Begins an outing. Someone going to meet friends allows for the time it takes to get there; anyone else counts it as
+//part of the outing.
+void Behaviour::set_off(resident& who, int where, double hours, uint32_t minute_count, int getting_there,
+	const Places& places)
+{
+	who.going_to = where;
 	//How long they mean to stay. Visits of the same kind vary a great deal, and lopsidedly: most are around the
 	//usual length and a few run on all evening. People of settled habits vary less than others.
-	double spread = how_much_visits_vary(places.at((size_t)where[pick]).type) * (1.4 - 0.8 * who.traits.routine);
-	double length = rng::Around(hours[pick] * 60, spread);
+	double spread = how_much_visits_vary(places.at((size_t)where).type) * (1.4 - 0.8 * who.traits.routine);
+	double length = rng::Around(hours * 60, spread);
 	who.meant_to_stay = std::max(10, (int)length);
-	who.outing_ends = (int)minute_count + who.meant_to_stay;
-	who.think_again_at = (int)minute_count + THINKS_ABOUT_LEAVING_EVERY;
+	who.outing_ends = (int)minute_count + getting_there + who.meant_to_stay;
+	who.think_again_at = (int)minute_count + getting_there + THINKS_ABOUT_LEAVING_EVERY;
 	who.stayed_on = 0;
-	return who.going_to;
 }
 
 void Behaviour::pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places)

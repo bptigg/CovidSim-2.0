@@ -91,6 +91,7 @@ void Simulation::step()
 
 	transport.run_vehicles(places, *world);
 	cars.run_cars(places, *world, behaviour, agents, minute);
+	behaviour.clear_away_meet_ups(m_minute_count);
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{

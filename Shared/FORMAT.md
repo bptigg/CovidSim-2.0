@@ -35,6 +35,7 @@ it does not know, and uses the default values for any section that is missing.
 | `BHVR` | u8 behaviour model |
 | `HLTH` | u8 number of age bands, then that many reals for the chance of needing a hospital bed, that many for the chance of dying, then real death multiplier without a bed, real how much less a patient in a bed spreads it, real how far through the illness someone is admitted |
 | `GRDN` | u32 number of buildings, then one bit for each, least significant bit first, saying whether that house has a garden |
+| `MEET` | real chance that the most sociable person asks friends along. Left out when it is 0, and a file without it is a town where nobody does |
 
 Times are in minutes. The numbers for each building, size and transport type are listed in `Scenario.h`. Places that are
 open to the sky (parks, playgrounds, sports grounds and nature reserves) use the outdoor multiplier rather than the

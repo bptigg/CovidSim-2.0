@@ -188,6 +188,7 @@ struct scenario
 	age_bands ages;
 	car_settings cars;
 	behaviour_model behaviour = behaviour_model::RULES;
+	double meet_ups = 0; // the chance that the most sociable person, about to go out, asks friends along; 0 for never
 
 	// Names of the data files chosen in the editor
 	std::string population_pyramid;
