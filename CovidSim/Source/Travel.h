@@ -24,6 +24,9 @@ public:
 	// The same from anywhere, for someone without a car.
 	double minutes_without_a_car(uint32_t x, uint32_t y, int where) const;
 
+	// And from one place to another, for later on: by car only if they have one out with them now.
+	double minutes_between(size_t person, int from, int where) const;
+
 private:
 	const Places& m_places;
 	const Transport& m_transport;

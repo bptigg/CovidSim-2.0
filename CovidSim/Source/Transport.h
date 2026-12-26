@@ -52,6 +52,7 @@ private:
 		uint32_t headway = 10;      // minutes between vehicles
 		uint32_t vehicle_capacity = 100;
 		uint32_t longest_wait = 0;  // the longest gap between one vehicle and the next
+		uint32_t usual_wait() const { return longest_wait / 2; }
 	};
 
 	struct vehicle
@@ -84,6 +85,7 @@ private:
 	};
 
 	walking_pace m_pace;
+	bool m_reckons = false; // whether people count the wait and the real walk, and look which way a bus is going
 	std::vector<line> m_lines;
 	std::vector<vehicle> m_vehicles;
 	std::vector<size_t> m_vehicle_places;
@@ -109,5 +111,6 @@ private:
 	route best_route(uint32_t x, uint32_t y, int wanted, const Places& places) const;
 	void plan(size_t person, int wanted, const Agent& agent, const Places& places);
 	void set_down(size_t vehicle, size_t station, Places& places, Enviroment& world);
+	bool goes_to(const vehicle& one, size_t station) const; // before it turns round
 	void take_up(size_t vehicle, size_t station, Places& places);
 };

@@ -69,7 +69,8 @@ namespace
 }
 
 Transport::Transport(const scenario& town, Places& places)
-	: m_pace{ town.travel.walk_with_purpose, town.travel.pause_every }
+	: m_pace{ town.travel.walk_with_purpose, town.travel.pause_every },
+	m_reckons(town.travel.leave_in_time || town.travel.leave_early_for_work)
 {
 	m_station_number.assign(places.count(), -1);
 	for (size_t i = 0; i < places.count(); i++)
@@ -207,6 +208,31 @@ void Transport::work_out_routes()
 	for (size_t which = 0; which < m_lines.size(); which++)
 	{
 		const line& along = m_lines[which];
+		if (m_reckons)
+		{
+			//Each ride is one hop, however many stops it passes, and costs the usual wait for it as well.
+			auto ride = [&](size_t start, size_t step)
+			{
+				uint32_t minutes = along.usual_wait();
+				size_t count_of = along.stops.size(), here = start;
+				int from = m_station_number[along.stops[start].station];
+				while (true)
+				{
+					size_t next = (here + step) % count_of;
+					if (next == start || (!along.loop && (step == 1 ? here + 1 == count_of : here == 0))) return;
+					minutes += along.stops[step == 1 ? here : next].minutes_to_next + DWELL;
+					int to = m_station_number[along.stops[next].station];
+					if (from >= 0 && to >= 0) hops[from].push_back({ (size_t)to, minutes, which });
+					here = next;
+				}
+			};
+			for (size_t i = 0; i < along.stops.size(); i++)
+			{
+				ride(i, 1);
+				if (!along.loop) ride(i, along.stops.size() - 1);
+			}
+			continue;
+		}
 		for (size_t i = 0; i < along.stops.size(); i++)
 		{
 			size_t next = (i + 1) % along.stops.size();
@@ -275,7 +301,11 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 	if (m_stations.empty() || wanted == NOWHERE) return best;
 
 	const Places::building& destination = places.at((size_t)wanted);
-	double on_foot = distance_between(x, y, destination.x, destination.y) / WALKING_SQUARES_A_MINUTE;
+	auto walk_between = [this](uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
+	{
+		return m_reckons ? m_pace.minutes(x1, y1, x2, y2) : distance_between(x1, y1, x2, y2) / WALKING_SQUARES_A_MINUTE;
+	};
+	double on_foot = walk_between(x, y, destination.x, destination.y);
 
 	//The nearest station worth walking to
 	int start_station = -1;
@@ -295,6 +325,8 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 	//And the station to get off at: the one that makes the whole journey quickest
 	int finish_station = -1;
 	double best_total = on_foot;
+	const Places::building& start = places.at(m_stations[(size_t)start_station]);
+	double walk_on = walk_between(x, y, start.x, start.y);
 	for (size_t i = 0; i < m_stations.size(); i++)
 	{
 		uint32_t ride = minutes_from((size_t)start_station, i);
@@ -302,7 +334,7 @@ Transport::route Transport::best_route(uint32_t x, uint32_t y, int wanted, const
 		const Places::building& stop = places.at(m_stations[i]);
 		double walk_off = distance_between(stop.x, stop.y, destination.x, destination.y);
 		if (walk_off > FURTHEST_WALK_TO_A_STOP) continue;
-		double total = walk_to_start + ride + walk_off / WALKING_SQUARES_A_MINUTE;
+		double total = walk_on + ride + walk_between(stop.x, stop.y, destination.x, destination.y);
 		if (total < best_total)
 		{
 			best_total = total;
@@ -331,7 +363,9 @@ double Transport::minutes_by(uint32_t x, uint32_t y, int where, const Places& pl
 		int next = m_next_station[step * m_stations.size() + (size_t)going.to];
 		int by = line_for_hop(step, (size_t)going.to);
 		if (next < 0 || by < 0) return -1;
-		if (by != aboard) minutes += m_lines[(size_t)by].longest_wait;
+		const line& along = m_lines[(size_t)by];
+		if (m_reckons) minutes += along.longest_wait - along.usual_wait(); //half of it is in the ride already
+		else if (by != aboard) minutes += along.longest_wait;
 		aboard = by;
 		step = (size_t)next;
 	}
@@ -407,6 +441,17 @@ void Transport::set_down(size_t which_vehicle, size_t station, Places& places, E
 	}
 }
 
+bool Transport::goes_to(const vehicle& one, size_t station) const
+{
+	const line& along = m_lines[one.which_line];
+	if (along.loop) return true;
+	for (size_t i = 0; i < along.stops.size(); i++)
+	{
+		if (along.stops[i].station == station && (one.forwards ? i > one.leg : i < one.leg)) return true;
+	}
+	return false;
+}
+
 void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
 {
 	const vehicle& one = m_vehicles[which_vehicle];
@@ -415,6 +460,7 @@ void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
 	{
 		journey& going = m_journeys[rider->number()];
 		if (going.aboard || going.catch_it_at != (int)station || going.on_line != (int)one.which_line) continue;
+		if (m_reckons && !goes_to(one, (size_t)going.get_off_at)) continue;
 		if (!places.enter(one.place, *rider, false)) break; //full, so the rest wait for the next one
 		going.aboard = true;
 	}

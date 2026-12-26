@@ -8,6 +8,7 @@ Simulation::Simulation(const simulation_options& options)
 	int people = options.town.people;
 	int size = options.town.grid_size;
 
+	m_leave_early_for_work = options.town.travel.leave_early_for_work;
 	places = Places(options.town);
 	population = plan_population(options.town, places);
 	for (int i = 0; i < people; i++)
@@ -146,7 +147,8 @@ void Simulation::step()
 		if (agent.get_inside() == wanted)
 		{
 			const Places::building& here = places.at((size_t)wanted);
-			if (here.type == building_type::HOSPITAL && !here.station && !here.vehicle && agent.working_here() != working_here)
+			bool can_change = here.type == building_type::HOSPITAL || m_leave_early_for_work;
+			if (can_change && !here.station && !here.vehicle && agent.working_here() != working_here)
 			{
 				places.leave(agent);
 				places.enter((size_t)wanted, agent, working_here); //there is room: they were in it
@@ -166,7 +168,7 @@ void Simulation::step()
 			places.leave(agent);
 			if (!welcome || !places.enter((size_t)wanted, agent, working_here))
 			{
-				behaviour.give_up(i); //full or shut, so they will think again
+				behaviour.turned_away(i, m_minute_count, !welcome); //full or shut, so they will think again
 			}
 			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;

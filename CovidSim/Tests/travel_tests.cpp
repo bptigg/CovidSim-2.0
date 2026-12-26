@@ -352,3 +352,154 @@ TEST("transport: at real speeds nobody waits longer than the line promises")
 		CHECK(longest > 0 && longest <= (int)one.promised);
 	}
 }
+
+namespace
+{
+	double share_on_time(const Punctuality::tally& all) { return all.journeys == 0 ? 0 : 1 - (double)all.late / all.journeys; }
+
+	// The travel test: of those who left when a clear-headed estimate said to, how many were there within five minutes.
+	double travel_test(const Punctuality::tally& all)
+	{
+		return all.left_in_time == 0 ? 0 : 1 - (double)all.left_in_time_and_late / all.left_in_time;
+	}
+
+	// Two estates and a town centre, with a bus and a tram between them, cars, clubs and friends asking friends along.
+	scenario busy_town()
+	{
+		scenario town = town_from({ "set grid_size 60", "fill house 0 0 11 7", "fill house 45 45 56 52",
+			"place work 28 28 staff=250 capacity=250 hours=09:00-17:00", "place primary-school 10 14 staff=8 capacity=120",
+			"place primary-school 48 42 staff=8 capacity=120", "place supermarket 30 26 staff=12 capacity=120 hours=08:00-20:00",
+			"place cafe 27 26 staff=8 capacity=120 hours=08:00-18:00", "place pub 26 30 staff=10 capacity=200 hours=11:00-23:00",
+			"place restaurant 31 30 staff=10 capacity=120 hours=11:00-23:00", "place place-of-worship 25 27", "place park 20 20", "place sports-ground 36 36",
+			"station 6 9 bus staff=0 capacity=300", "station 28 30 bus,light-rail staff=0 capacity=300", "station 50 44 light-rail staff=0 capacity=300",
+			"station 15 20 bus staff=0 capacity=300", "station 40 38 light-rail staff=0 capacity=300",
+			"line One bus", "stop One 6 9", "stop One 15 20", "stop One 28 30",
+			"line Two light-rail", "stop Two 28 30", "stop Two 40 38", "stop Two 50 44" }, 700);
+		town.meet_ups = 1;
+		town.cars.owned = 0.5;
+		return town;
+	}
+}
+
+TEST("on time: people who leave early for work get there on time, and not absurdly early")
+{
+	for (bool by_bus : { false, true })
+	{
+		Simulation simulation(options_for(all_on(by_bus ? bus_to_work() : walk_to_work()), 809));
+		run_for(simulation, 5);
+		const Punctuality::tally& work = simulation.punctuality.of(What::WORK);
+		std::cout << "    " << (by_bus ? "by bus: " : "on foot: ") << work.journeys << " journeys, " << 100 * share_on_time(work) << "% on time, "
+			<< work.minutes_early / work.journeys << " minutes early on average\n";
+		CHECK(work.journeys > 300);
+		CHECK_EQUAL(work.left_in_time, work.journeys);
+		CHECK(share_on_time(work) >= 0.9);
+		CHECK(work.minutes_early / work.journeys < 25);
+		CHECK(work.minutes_early / work.journeys > 1); // most have a little to spare
+	}
+}
+
+TEST("on time: of those who leave when they should, nine in ten are there within five minutes, whatever it is for")
+{
+	Simulation simulation(options_for(all_on(busy_town()), 810));
+	run_for(simulation, 21);
+	for (What kind : { What::WORK, What::SCHOOL, What::CLUB, What::MEET_UP })
+	{
+		const Punctuality::tally& all = simulation.punctuality.of(kind);
+		std::cout << "    kind " << (int)kind << ": " << all.journeys << " journeys, " << 100 * share_on_time(all) << "% on time; "
+			<< all.left_in_time << " left in time, " << 100 * travel_test(all) << "% of them on time\n";
+		CHECK(all.left_in_time > 30);
+		CHECK(travel_test(all) >= 0.9);
+		CHECK(all.never_there * 30 < all.journeys); // nobody sets off for work on a day off and thinks better of it a minute later
+	}
+}
+
+TEST("on time: leaving early for work and leaving in time for the rest are switched on apart")
+{
+	auto shares = [](bool the_rest, bool work)
+	{
+		scenario town = busy_town();
+		town.travel = { the_rest, work, true, 10, true };
+		Simulation simulation(options_for(town, 811));
+		run_for(simulation, 14);
+		return std::pair{ share_on_time(simulation.punctuality.of(What::WORK)), share_on_time(simulation.punctuality.of(What::CLUB)) };
+	};
+	auto [rest_work, rest_clubs] = shares(true, false);
+	auto [work_work, work_clubs] = shares(false, true);
+	std::cout << "    leaving in time for the rest: " << 100 * rest_work << "% on time for work, " << 100 * rest_clubs << "% for clubs\n"
+		<< "    leaving early for work: " << 100 * work_work << "% on time for work, " << 100 * work_clubs << "% for clubs\n";
+	CHECK(rest_work < 0.3);
+	CHECK(rest_clubs > 0.6);
+	CHECK(work_work > 0.8);
+	CHECK(work_clubs < 0.3);
+}
+
+TEST("on time: staff who come early are let in, so a place opens when it says it does")
+{
+	auto open_at_eleven = [](bool early)
+	{
+		scenario town = busy_town();
+		town.travel.leave_early_for_work = early;
+		Simulation simulation(options_for(town, 812));
+		size_t open = 0;
+		for (int minute = 0; minute < 14 * 1440; minute++)
+		{
+			simulation.step();
+			if (minute % 1440 != 11 * 60) continue;
+			for (const Places::building& place : simulation.places.all()) open += place.type == B::PUB && !place.station && !place.vehicle && place.staff_inside > 0 ? 1 : 0;
+		}
+		return open;
+	};
+	CHECK_EQUAL(open_at_eleven(false), 0u);
+	CHECK(open_at_eleven(true) >= 11); // of fourteen days
+}
+
+TEST("on time: people turn down meet-ups they cannot get to")
+{
+	auto set_off_too_late = [](bool in_time)
+	{
+		scenario town = busy_town();
+		town.travel = { in_time, true, true, 10, true };
+		Simulation simulation(options_for(town, 813));
+		run_for(simulation, 14);
+		const Punctuality::tally& all = simulation.punctuality.of(What::MEET_UP);
+		std::cout << "    " << all.journeys << " went, " << 100.0 * all.left_late / all.journeys << "% late from home and " << 100.0 * all.stayed_on / all.journeys
+			<< "% from somewhere else\n";
+		CHECK(all.journeys > 100);
+		return (double)all.left_late / all.journeys;
+	};
+	double usual = set_off_too_late(false), reckoned = set_off_too_late(true);
+	CHECK(reckoned < 0.03);
+	CHECK(reckoned < usual / 2);
+}
+
+TEST("on time: whoever reckons their journey does not get on a bus going the wrong way")
+{
+	// People live by the middle stop, so half the buses that come are going the wrong way.
+	scenario town = town_from({ "set grid_size 120", "fill house 55 0 64 4", "place work 115 2 staff=200 capacity=200 hours=09:00-17:00",
+		"station 5 5 bus staff=0 capacity=200", "station 60 5 bus staff=0 capacity=200", "station 113 4 bus staff=0 capacity=200",
+		"line Long bus", "stop Long 5 5", "stop Long 60 5", "stop Long 113 4" }, 100);
+	change_scenario(town, "ages", "0,0,100,0,0");
+	change_scenario(town, "behaviour", "timetable");
+	town.travel.real_speeds = true; // or the buses come too seldom to be worth waiting for
+	size_t wrong_way[2] = {}, aboard[2] = {};
+	for (int reckons = 0; reckons < 2; reckons++)
+	{
+		town.travel.leave_early_for_work = reckons == 1;
+		Simulation simulation(options_for(town, 814));
+		for (int minute = 0; minute < 5 * 1440; minute++)
+		{
+			simulation.step();
+			for (size_t vehicle : simulation.transport.vehicles())
+			{
+				const Places::building& bus = simulation.places.at(vehicle);
+				aboard[reckons] += bus.inside.size();
+				if (bus.x < 58) wrong_way[reckons] += bus.inside.size(); // nobody has any business west of home
+			}
+		}
+	}
+	std::cout << "    " << wrong_way[0] << " minutes ridden the wrong way before, " << wrong_way[1] << " after\n";
+	CHECK(aboard[0] > 1000);
+	CHECK(aboard[1] > 1000);
+	CHECK(wrong_way[0] > 0);
+	CHECK_EQUAL(wrong_way[1], 0u);
+}

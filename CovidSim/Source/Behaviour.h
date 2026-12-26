@@ -119,10 +119,25 @@ public:
 	// They could not get in, so they will think again.
 	void give_up(size_t person);
 
+	// They are at the door and were not let in, because it is not open or because it is full. Someone early for their
+	// friends waits; anyone else gives up.
+	void turned_away(size_t person, uint32_t minute_count, bool not_open);
+
 	// Moves what people want along, and is called once a minute for everyone.
 	void pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places);
 
 private:
+	// How long someone thinks a journey they have coming up will take. Kept for a few minutes, or until they move, so that
+	// it is not worked out afresh for everyone every minute.
+	struct reckoning
+	{
+		int where = NOWHERE;
+		int due = -1;
+		uint32_t x = 0, y = 0;
+		int worked_out_at = 0;
+		int minutes = 0;
+	};
+
 	struct resident
 	{
 		person_traits traits;
@@ -134,6 +149,8 @@ private:
 		bool staying_in = false;
 		int went_out_on_day = -1;        // the last day they set out somewhere of their own accord
 		int meant_to_stay = 0;           // how long they meant the outing to last, in minutes
+		appointment setting_off_for;     // what they have already left for, before it was due, and will not turn back from
+		reckoning way_to_work, way_to_club, way_to_friends;
 		appointment expected;            // what they are off to or at, this minute
 		appointment meeting;             // and when the outing they are on is to meet friends, that
 		int kept_away_at = -1000000;     // the last minute count at which illness kept them from work, a club or anything else
@@ -149,6 +166,8 @@ private:
 
 	const Governance* m_governance = nullptr;
 	const Travel* m_travel = nullptr;
+	bool m_leave_in_time = false;        // for clubs and meet-ups
+	bool m_leave_early_for_work = false;
 	std::vector<resident> m_people;
 	std::vector<std::vector<size_t>> m_by_type; // which places are of each kind, for finding somewhere to go
 	behaviour_model m_model = behaviour_model::RULES;
@@ -160,6 +179,16 @@ private:
 	void arrange_meetings(const Places& places);
 	int meeting_now(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		const Places& places, int& due) const;
+
+	//Leaving in time. A person allows for the whole journey and a few minutes more, and once they are off they are off.
+	int to_spare(const resident& who) const;
+	bool time_to_go(size_t person, reckoning& way, appointment::what kind, int where, int due, uint32_t minute_count, const Agent& agent);
+	bool time_to_go_to_work(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+		const Places& places, const Agent& agent);
+	int club_to_leave_for(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+		const Places& places, const Agent& agent);
+	bool can_be_there(size_t person, int where, uint32_t starts, uint32_t minute_count, CONSTANTS::DAY_OF_THE_WEEK day,
+		const Places& places, const Agent& agent) const;
 	uint32_t minutes_to(size_t person, int where, const Agent& agent) const; // how long they reckon it takes, all told
 	void expect(resident& who, appointment::what kind, int where, int due, double reckoned = -1);
 	int shift_began(const resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
@@ -167,7 +196,7 @@ private:
 	bool could_be_friends(size_t one, size_t other) const;
 
 	int choose(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
-		double weather, const Places& places, bool feels_ill);
+		double weather, const Places& places, const Agent& agent, bool feels_ill);
 	//How well a kind of place suits someone of this age at this time, and how much a distance puts people off.
 	static double how_it_suits(double wanted, building_type type, uint32_t age, int minute_of_day,
 		CONSTANTS::DAY_OF_THE_WEEK day, double weather);
@@ -178,9 +207,9 @@ private:
 
 	//Friends asking friends along. All in Meetups.cpp.
 	bool ask_friends_along(size_t person, int where, double hours, uint32_t minute_count, int minute_of_day,
-		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places, bool feels_ill);
+		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places, const Agent& agent, bool feels_ill);
 	bool find_a_time(size_t person, meeting& plan, uint32_t minute_count, int minute_of_day,
-		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places) const;
+		CONSTANTS::DAY_OF_THE_WEEK day, double weather, const Places& places, const Agent& agent) const;
 	bool willing_to_meet(size_t person, bool feels_ill) const;
 	bool free_then(size_t person, uint32_t starts, uint32_t lasts, uint32_t minute_count,
 		CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const;

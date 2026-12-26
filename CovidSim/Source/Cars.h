@@ -70,6 +70,9 @@ public:
 	// to hand or it is near enough to walk to. Nobody counts on a lift.
 	double minutes_by_car(size_t person, int where, const Agent& agent, const Places& places) const;
 
+	// The same between two places, for someone who has a car out with them. Negative if they have none.
+	double minutes_with_the_car(size_t person, const Places::building& from, const Places::building& to) const;
+
 	// Whether someone setting off without a car would first spend a minute asking for a lift.
 	bool would_ask_for_a_lift(uint32_t x, uint32_t y, const Places::building& there) const;
 

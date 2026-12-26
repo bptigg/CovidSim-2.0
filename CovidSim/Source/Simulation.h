@@ -48,6 +48,7 @@ private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;
 	uint32_t m_minute_count = 0; //minutes since the run started
+	bool m_leave_early_for_work = false;
 	double m_weather = 0.5;      //from nothing at all to the finest day, worked out once a minute
 
 	std::unique_ptr<friendship> m_friendships;

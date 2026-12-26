@@ -35,6 +35,13 @@ namespace
 	const double CLUBS_PER_PERSON = 0.06;   // how many standing arrangements a town has, for its size
 	const size_t CLUB_SIZE = 9;
 
+	//Leaving in time. The most careful leave this much more than the journey should take, and the least careful nothing.
+	const int MOST_TO_SPARE = 10;          // minutes
+	const int THINKS_AHEAD = 4 * 60;       // minutes before they are due that anyone starts to think of going
+	const int THINKS_AGAIN_AFTER = 10;     // minutes, in case the car has gone or come back
+	const int THINKS_AGAIN_ON_THE_MOVE = 5;
+	const int WAITS_FOR_THE_DOORS = 30;    // minutes past the time, when nobody has come to open up
+
 	const double WONDERS_ABOUT_GOING_OUT = 1.0 / 14;
 
 	//Once somewhere, a person has in mind how long to stay, but they do not watch the clock: every so often they
@@ -212,6 +219,8 @@ Behaviour::Behaviour(const scenario& town, const Places& places, const populatio
 {
 	m_model = town.behaviour;
 	m_asks_friends = town.meet_ups;
+	m_leave_in_time = town.travel.leave_in_time;
+	m_leave_early_for_work = town.travel.leave_early_for_work;
 	m_by_type.resize((size_t)building_type::COUNT);
 	for (size_t i = 0; i < places.count(); i++)
 	{
@@ -346,11 +355,94 @@ int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_d
 		const meeting& arranged = m_meetings[which];
 		if (arranged.regular ? ((arranged.on_days & (1 << (int)day)) == 0) : arranged.day_arranged != today) continue;
 		if (minute_of_day < arranged.starts || minute_of_day >= arranged.starts + arranged.lasts) continue;
-		if (arranged.where == NOWHERE || !places.serving((size_t)arranged.where, minute_of_day, day)) continue;
+		if (arranged.where == NOWHERE) continue;
+		//those who came in time wait a while for whoever has the keys
+		bool may_open_yet = m_leave_in_time && minute_of_day < arranged.starts + WAITS_FOR_THE_DOORS
+			&& !places.at((size_t)arranged.where).ordered_shut && places.within_hours((size_t)arranged.where, minute_of_day, day);
+		if (!may_open_yet && !places.serving((size_t)arranged.where, minute_of_day, day)) continue;
 		due = (int)minute_count - minute_of_day + arranged.starts;
 		return arranged.where;
 	}
 	return NOWHERE;
+}
+
+int Behaviour::to_spare(const resident& who) const
+{
+	return (int)std::lround(MOST_TO_SPARE * who.traits.conscientiousness);
+}
+
+//Whether someone should be on their way by now. Says yes from then on, so that nobody turns back because the journey
+//looks shorter from the corner of the street.
+bool Behaviour::time_to_go(size_t person, reckoning& way, appointment::what kind, int where, int due, uint32_t minute_count,
+	const Agent& agent)
+{
+	resident& who = m_people[person];
+	int now = (int)minute_count;
+	if (now < due - THINKS_AHEAD) return false;
+	appointment this_one{ kind, where, due, 0, false };
+	bool already_off = who.setting_off_for.same_as(this_one);
+	if (already_off || now >= due) return true;
+
+	auto [x, y] = agent.get_location();
+	bool moved = x != way.x || y != way.y;
+	if (way.where != where || way.due != due || now >= way.worked_out_at + (moved ? THINKS_AGAIN_ON_THE_MOVE : THINKS_AGAIN_AFTER))
+	{
+		way = { where, due, x, y, now, (int)std::ceil(m_travel->minutes_to(person, where, agent)) };
+	}
+	if (now + way.minutes + to_spare(who) < due) return false;
+	who.setting_off_for = this_one;
+	return true;
+}
+
+//Whether it is time to leave for a day at work or school that has not begun yet.
+bool Behaviour::time_to_go_to_work(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+	const Places& places, const Agent& agent)
+{
+	resident& who = m_people[person];
+	if (!m_leave_early_for_work || who.plan.daily_place == NOWHERE) return false;
+	int starts = (int)who.plan.shift_starts, ends = (int)who.plan.shift_ends;
+	int until = (starts - minute_of_day + MINUTES_IN_DAY) % MINUTES_IN_DAY;
+	bool tomorrow = starts <= minute_of_day;
+	//a night shift that runs on into a working day from a day off begins at midnight
+	bool from_midnight = starts > ends && ends > 0 && who.plan.rests_on(day) && !who.plan.rests_on(next_day(day));
+	if (from_midnight)
+	{
+		until = MINUTES_IN_DAY - minute_of_day;
+		tomorrow = true;
+	}
+	if (until == 0 || until > THINKS_AHEAD || who.plan.rests_on(tomorrow ? next_day(day) : day)) return false;
+	if (m_governance != nullptr && m_governance->sent_home(person, places.at((size_t)who.plan.daily_place))) return false;
+	return time_to_go(person, who.way_to_work, who.plan.staff ? appointment::what::WORK : appointment::what::SCHOOL,
+		who.plan.daily_place, (int)minute_count + until, minute_count, agent);
+}
+
+//The club someone should be leaving for that has not begun yet, by its number, or -1.
+int Behaviour::club_to_leave_for(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
+	const Places& places, const Agent& agent)
+{
+	resident& who = m_people[person];
+	if (!m_leave_in_time || who.goes_to.empty() || !may_meet(person)) return -1;
+	int next = -1;
+	for (uint32_t which : who.goes_to)
+	{
+		const meeting& club = m_meetings[which];
+		if ((club.on_days & (1 << (int)day)) == 0 || minute_of_day >= club.starts || club.starts - minute_of_day > THINKS_AHEAD) continue;
+		if (places.at((size_t)club.where).ordered_shut || !places.within_hours((size_t)club.where, club.starts, day)) continue;
+		if (next < 0 || club.starts < m_meetings[(size_t)next].starts) next = (int)which;
+	}
+	if (next < 0) return -1;
+	const meeting& club = m_meetings[(size_t)next];
+	int due = (int)minute_count - minute_of_day + club.starts;
+	return time_to_go(person, who.way_to_club, appointment::what::CLUB, club.where, due, minute_count, agent) ? next : -1;
+}
+
+void Behaviour::turned_away(size_t person, uint32_t minute_count, bool not_open)
+{
+	const appointment& friends = m_people[person].meeting;
+	int now = (int)minute_count;
+	if (m_leave_in_time && friends.kind != appointment::what::NOTHING
+		&& (now < friends.due || (not_open && now < friends.due + WAITS_FOR_THE_DOORS))) return;
+	give_up(person);
 }
 
 bool Behaviour::could_be_friends(size_t one, size_t other) const
@@ -369,6 +461,8 @@ void Behaviour::set_caution_for_everyone(double caution)
 bool Behaviour::working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
 	const resident& who = m_people[person];
+	//staff who are early let themselves in
+	if (m_leave_early_for_work && who.expected.kind == appointment::what::WORK && who.expected.where == place) return true;
 	return who.plan.staff && place == who.plan.daily_place && !who.plan.rests_on(day)
 		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends);
 }
@@ -444,7 +538,8 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	bool due_at_work = who.plan.daily_place != NOWHERE && !who.plan.rests_on(day)
 		&& between_times(minute_of_day, who.plan.shift_starts, who.plan.shift_ends)
 		&& (m_governance == nullptr || !m_governance->sent_home(person, places.at((size_t)who.plan.daily_place)));
-	if (due_at_work)
+	bool early_for_work = !due_at_work && time_to_go_to_work(person, minute_count, minute_of_day, day, places, agent);
+	if (due_at_work || early_for_work)
 	{
 		int today = (int)(minute_count / MINUTES_IN_DAY);
 		if (who.illness_decided_on_day != today)
@@ -455,8 +550,9 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		if (!who.staying_in)
 		{
 			give_up(person);
-			expect(who, who.plan.staff ? appointment::what::WORK : appointment::what::SCHOOL, who.plan.daily_place,
-				shift_began(who, minute_count, minute_of_day, day));
+			int due = early_for_work ? who.setting_off_for.due : shift_began(who, minute_count, minute_of_day, day);
+			expect(who, who.plan.staff ? appointment::what::WORK : appointment::what::SCHOOL, who.plan.daily_place, due,
+				early_for_work ? who.way_to_work.minutes : -1);
 			return who.plan.daily_place;
 		}
 		who.kept_away_at = (int)minute_count;
@@ -468,10 +564,16 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	{
 		int due = 0;
 		int due_at = meeting_now(person, minute_count, minute_of_day, day, places, due);
+		int soon = due_at == NOWHERE ? club_to_leave_for(person, minute_count, minute_of_day, day, places, agent) : -1;
+		if (soon >= 0)
+		{
+			due_at = m_meetings[(size_t)soon].where;
+			due = who.setting_off_for.due;
+		}
 		if (due_at != NOWHERE)
 		{
 			give_up(person);
-			expect(who, appointment::what::CLUB, due_at, due);
+			expect(who, appointment::what::CLUB, due_at, due, soon >= 0 ? who.way_to_club.minutes : -1);
 			return due_at;
 		}
 	}
@@ -489,7 +591,14 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	}
 
 	//Carry on with the outing, as long as the place will still have them
-	if (who.going_to != NOWHERE && places.serving((size_t)who.going_to, minute_of_day, day))
+	bool will_have_them = who.going_to != NOWHERE && places.serving((size_t)who.going_to, minute_of_day, day);
+	if (m_leave_in_time && !will_have_them && who.going_to != NOWHERE && who.meeting.kind != appointment::what::NOTHING)
+	{
+		//on the way to meet friends at a place that has yet to open
+		will_have_them = (int)minute_count < who.meeting.due + WAITS_FOR_THE_DOORS && !places.at((size_t)who.going_to).ordered_shut
+			&& ((int)minute_count < who.meeting.due || places.within_hours((size_t)who.going_to, minute_of_day, day));
+	}
+	if (will_have_them)
 	{
 		if (staying_on(person, minute_count, minute_of_day, day, weather, places, feels_ill))
 		{
@@ -499,7 +608,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	}
 	give_up(person);
 	if (about_to_meet(who, minute_count)) return who.plan.house; //not worth going out again before then
-	return choose(person, minute_count, minute_of_day, day, weather, places, feels_ill);
+	return choose(person, minute_count, minute_of_day, day, weather, places, agent, feels_ill);
 }
 
 //Picks a place of this kind that is open and has room, looking at a few at random rather than all of them.
@@ -578,7 +687,7 @@ bool Behaviour::staying_on(size_t person, uint32_t minute_count, int minute_of_d
 }
 
 int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
-	double weather, const Places& places, bool feels_ill)
+	double weather, const Places& places, const Agent& agent, bool feels_ill)
 {
 	resident& who = m_people[person];
 	uint32_t x = 0, y = 0;
@@ -663,7 +772,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	}
 
 	//Going with friends beats going alone, if there is anyone to ask; then they go when everyone has said they can
-	if (ask_friends_along(person, where[pick], hours[pick], minute_count, minute_of_day, day, weather, places, feels_ill))
+	if (ask_friends_along(person, where[pick], hours[pick], minute_count, minute_of_day, day, weather, places, agent, feels_ill))
 	{
 		return who.plan.house;
 	}

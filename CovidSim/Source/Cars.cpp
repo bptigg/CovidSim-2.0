@@ -111,6 +111,16 @@ bool Cars::would_ask_for_a_lift(uint32_t x, uint32_t y, const Places::building& 
 	return !m_cars.empty() && distance_between(x, y, there.x, there.y) / WALKING_SQUARES_A_MINUTE > m_settings.furthest_walk;
 }
 
+double Cars::minutes_with_the_car(size_t person, const Places::building& from, const Places::building& to) const
+{
+	if (m_cars.empty() || m_people[person].house == NOWHERE) return -1;
+	for (size_t which : m_kept_at[(size_t)m_people[person].house])
+	{
+		if (m_cars[which].taken_by == (int)person) return 1 + drive(from.x, from.y, to.x, to.y);
+	}
+	return -1;
+}
+
 double Cars::minutes_by_car(size_t person, int where, const Agent& agent, const Places& places) const
 {
 	if (m_cars.empty()) return -1;
