@@ -178,6 +178,10 @@ about 0.05 a week. Friends are drawn from the whole town, so in a big one they l
 
 ## Getting there on time
 
+Every way of getting about asks one place for the way and how long it takes (`Routes.h`): walking, cars and lifts, buses
+and trains, and people choosing where to go. There are no roads, so people walk up and across the squares, vehicles go
+in a straight line, and people judge whether somewhere is near by the straight line too.
+
 Everybody who works out when to set off uses one estimate of the journey (`Travel.cpp`): at the wheel if they have a car to
 hand and it is far enough, by bus or train if that is quicker, and otherwise on foot. It counts the longest wait for each
 vehicle, but not the chance of a full one, nor of a lift. Four switches decide what people do with it. All are off unless a
