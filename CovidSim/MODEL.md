@@ -111,7 +111,7 @@ by one figure, `disease.outside_the_home`, fitted so that a town reproduces the 
 stands near thirty, which is an uncomfortable number and an honest one: it is the size of what the model leaves out,
 written down where it can be seen, and it should fall towards one as the missing contacts are added.
 
-With stage 8 merged, measured on 26 December 2026 and nothing refitted, the closed household test gives 30.3 to 30.5% at
+With stage 8 merged, measured on 26 December 2026 before meet-ups allowed for cars and buses, and nothing refitted, the closed household test gives 30.3 to 30.5% at
 an `infection_chance` of 7.5e-5. The market town, with no government, gives (shares from ten runs of 60 days started by
 five cases, R0 from 24 runs of one round started by fifty, `outside_the_home` at 28):
 
@@ -175,6 +175,63 @@ fitting again, best done once with everything else that changes how people mix, 
 
 Meet-ups die out as a town grows. With the market town laid side by side to hold 21,600 people, each person goes to
 about 0.05 a week. Friends are drawn from the whole town, so in a big one they live too far away to walk to the same pub.
+
+## Getting there on time
+
+Everybody who works out when to set off uses one estimate of the journey (`Travel.cpp`): at the wheel if they have a car to
+hand and it is far enough, by bus or train if that is quicker, and otherwise on foot. It counts the longest wait for each
+vehicle, but not the chance of a full one, nor of a lift. Four switches decide what people do with it. All are off unless a
+scenario turns them on (`set travel.leave_in_time on`), and with all of them off people travel as they did before.
+
+- **`travel.leave_in_time`**, for clubs and meet-ups. People leave with up to ten minutes to spare, more the more
+  conscientious they are, and do not turn back once they are off. They turn down a meet-up they could not reach, counting
+  from when their shift, club or earlier promise ends.
+- **`travel.leave_early_for_work`**, the same for work and school. Staff who are early let themselves in, so a place opens
+  when it says it does. Pupils wait at the gate.
+- **`travel.walk_with_purpose`**. Every step goes towards the place, and one minute in ten (`travel.pause_every`) is spent
+  standing, for kerbs and slower walkers. That is about 1.2 metres a second, against 1.1 with the old wandering walk.
+- **`travel.real_speeds`**. Between stops a bus does 20 kilometres an hour, light rail 35, rapid transit 45 and a train 80,
+  and the minute at each stop is added to that once. The old figures had the stops in them already, so a bus came to about 6.
+  Vehicles are also spread evenly along a line. Before, all those due to start on the way back began together at the far
+  end and stayed together, so on a long line with a bus every 10 minutes they could come two hours apart.
+
+With either of the first two on, people also weigh up a bus with the wait for it and do not board one going the wrong way.
+The margins and speeds are assumptions, the speeds from memory of timetables, and need checking.
+
+**The record.** `punctuality town.cvsn` says who was late and why. Late is more than five minutes, or never getting there.
+It is put down to people (they stayed on somewhere, or left home late) or to the journey (they left when they thought they
+should and it took longer). The travel test is that of those who left when a clear-headed estimate said to, at least nine in
+ten are on time. The market town over six runs of 21 days, before any of this and with all four on:
+
+| | on time before | after | travel test, after |
+| --- | --- | --- | --- |
+| work | 1.9% | 99.7% | 99.8% |
+| school | 6.9% | 99.4% | 99.7% |
+| clubs | 2.2% | 94.2% | 99.7% |
+| *with cars and meet-ups:* work | 7.8% | 97.6% | 99.8% |
+| school | 7.1% | 99.2% | 99.6% |
+| clubs | 12.6% | 92.6% | 99.7% |
+| meet-ups | 89.0% | 98.4% | 99.7% |
+
+Before, nearly all the lateness was people leaving when they should have been arriving, by half an hour on average for work.
+What is left is mostly people still at something else, such as work that ends as the club begins, and somebody else in the
+house having taken the car. People arrive about seven minutes early on average.
+
+**What it does to the disease**, with nothing refitted, from ten runs of 60 days and 24 for R0 as above:
+
+| | off | all on | cars and meet-ups, off | cars and meet-ups, all on |
+| --- | --- | --- | --- | --- |
+| R0 | 3.56 ± 0.17 | 4.10 ± 0.14 | 3.86 ± 0.21 | 4.26 ± 0.20 |
+| at home | 27% | 24% | 25% | 24% |
+| at school | 46% | 46% | 49% | 51% |
+| in hospital | 19% | 21% | 18% | 17% |
+| on public transport | 1.8% | 3.6% | 0.3% | 1.2% |
+| out of doors | 0.1% | 0.2% | 0.4% | 0.3% |
+
+R0 comes out higher both times, probably because people spend at work and school the half hour they used to spend getting
+there, and it is now above the 2 to 4 it should lie in. That is for the one refit of `outside_the_home` at the end.
+
+It costs next to nothing: a day for 21,600 people with cars and meet-ups takes 20.2 seconds of computing, against 18.8.
 
 ## How long people stay
 
