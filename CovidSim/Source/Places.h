@@ -71,6 +71,10 @@ public:
 	// Shuts a place to the public by order, whatever its hours, or lets it open again.
 	void order_shut(size_t which, bool shut) { m_buildings[which].ordered_shut = shut; }
 
+	// Keeps a list of everyone who goes in or out of anywhere, for whoever needs to know. They must empty it.
+	void note_who_moves() { m_noting = true; }
+	std::vector<Agent*>& moved() { return m_moved; }
+
 	// When the shift numbered from 0 starts and ends. Office hours are one shift covering the whole day.
 	void shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const;
 
@@ -85,6 +89,8 @@ public:
 	void leave(Agent& agent);
 
 private:
+	bool m_noting = false;
+	std::vector<Agent*> m_moved;
 	std::vector<building> m_buildings;
 };
 

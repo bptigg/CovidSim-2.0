@@ -104,8 +104,30 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 
 void Governance::pass_a_minute(uint32_t minute_count, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)
 {
-	if (minute_count % MINUTES_IN_DAY == 0) start_the_day((int)(minute_count / MINUTES_IN_DAY), places, agents);
-	dress(places, agents);
+	bool new_day = minute_count % MINUTES_IN_DAY == 0;
+	if (new_day) start_the_day((int)(minute_count / MINUTES_IN_DAY), places, agents);
+
+	//Orders, deliveries and vaccines all come at the start of a day. For the rest of it only those who have gone in or
+	//out of somewhere can have anything to put on or take off, which in a big town is few of them.
+	std::vector<Agent*>& moved = places.moved();
+	bool anything_to_wear = m_orders.has(measure::MASKS) || m_orders.has(measure::HOSPITAL_PPE) || m_doses_given > 0;
+	if (anything_to_wear || m_something_worn)
+	{
+		places.note_who_moves();
+		if (new_day)
+		{
+			for (auto& agent : agents) dress(*agent, places);
+		}
+		else
+		{
+			//in the same order as everyone, for when there is not enough equipment to go round
+			std::sort(moved.begin(), moved.end(), [](const Agent* one, const Agent* other) { return one->number() < other->number(); });
+			moved.erase(std::unique(moved.begin(), moved.end()), moved.end());
+			for (Agent* agent : moved) dress(*agent, places);
+		}
+		m_something_worn = anything_to_wear;
+	}
+	moved.clear();
 }
 
 void Governance::start_the_day(int day, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)
@@ -152,41 +174,33 @@ void Governance::vaccinate(int day, const std::vector<std::shared_ptr<Agent>>& a
 	m_doses = std::max(0.0, std::min(m_doses, 1.0)); //what is not used today is not saved up, beyond part of a dose
 }
 
-//Works out what stands between everyone and the air this minute: a mask, a set of equipment, a vaccine or nothing.
-void Governance::dress(const Places& places, const std::vector<std::shared_ptr<Agent>>& agents)
+//Works out what stands between someone and the air where they are now: a mask, a set of equipment, a vaccine or nothing.
+void Governance::dress(Agent& agent, const Places& places)
 {
 	bool masks = m_orders.has(measure::MASKS), equipment = m_orders.has(measure::HOSPITAL_PPE);
-	bool anything_to_wear = masks || equipment || m_doses_given > 0;
-	if (!anything_to_wear && !m_something_worn) return;
-	m_something_worn = anything_to_wear;
-
-	for (size_t i = 0; i < agents.size(); i++)
+	subject& who = m_people[agent.number()];
+	double out = 1, in = 1;
+	bool on_the_ward = false;
+	if (agent.get_inside() != NOWHERE)
 	{
-		Agent& agent = *agents[i];
-		subject& who = m_people[i];
-		double out = 1, in = 1;
-		bool on_the_ward = false;
-		if (agent.get_inside() != NOWHERE)
+		const Places::building& place = places.at((size_t)agent.get_inside());
+		on_the_ward = place.type == B::HOSPITAL && agent.working_here();
+		//one set does one person for one shift, and is gone when they leave
+		if (on_the_ward && equipment && !who.has_ppe && m_ppe_sets >= 1)
 		{
-			const Places::building& place = places.at((size_t)agent.get_inside());
-			on_the_ward = place.type == B::HOSPITAL && agent.working_here();
-			//one set does one person for one shift, and is gone when they leave
-			if (on_the_ward && equipment && !who.has_ppe && m_ppe_sets >= 1)
-			{
-				m_ppe_sets -= 1;
-				who.has_ppe = true;
-			}
-			if (on_the_ward && equipment && who.has_ppe) out = in = 1 - m_settings.ppe_protects;
-			else if (masks && who.complies && who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
-			{
-				out = 1 - m_settings.mask_protects_others;
-				in = 1 - m_settings.mask_protects_wearer;
-			}
+			m_ppe_sets -= 1;
+			who.has_ppe = true;
 		}
-		if (!on_the_ward) who.has_ppe = false;
-		if (who.immunised) in *= 1 - m_settings.vaccine_against_catching;
-		agent.set_protection(out, in, who.immunised ? 1 - m_settings.vaccine_against_illness : 1);
+		if (on_the_ward && equipment && who.has_ppe) out = in = 1 - m_settings.ppe_protects;
+		else if (masks && who.complies && who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
+		{
+			out = 1 - m_settings.mask_protects_others;
+			in = 1 - m_settings.mask_protects_wearer;
+		}
 	}
+	if (!on_the_ward) who.has_ppe = false;
+	if (who.immunised) in *= 1 - m_settings.vaccine_against_catching;
+	agent.set_protection(out, in, who.immunised ? 1 - m_settings.vaccine_against_illness : 1);
 }
 
 //What the government is told, before it has done anything about it. The beds and the deaths are plain to see; the cases are only the ones that testing

@@ -84,5 +84,5 @@ private:
 	void start_the_day(int day, Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
 	void take_stock(int day, const Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
 	void vaccinate(int day, const std::vector<std::shared_ptr<Agent>>& agents);
-	void dress(const Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
+	void dress(Agent& agent, const Places& places);
 };

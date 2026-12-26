@@ -3,6 +3,11 @@
 // Three kinds stand against one another: no government at all; the one the scenario describes; and a stubborn one for
 // each measure, which orders that one thing from the first day to the last whatever happens, so that what each is
 // worth can be read on its own. A trained government belongs in the same list, as one more line in contenders().
+//
+// Runs on one seed are the same epidemic only until a government first changes what somebody does. After that they drift
+// apart as any two runs would, and an epidemic of a few hundred people varies a great deal by luck. So each line gives
+// how far its average is from that of no government, and the standard error of that difference: less than about two of
+// those is no evidence that the measure did anything, and measures that close to one another are not in any order.
 
 #include <algorithm>
 #include <cmath>
@@ -58,7 +63,8 @@ namespace
 			{ "stay at home", always({ measure::STAY_AT_HOME }) },
 			{ "all of these", always({ measure::MASKS, measure::HOSPITAL_PPE, measure::SHUT_HOSPITALITY, measure::NO_MIXING,
 				measure::SHUT_SHOPS, measure::SHUT_SCHOOLS, measure::WORK_FROM_HOME, measure::STAY_AT_HOME }) },
-			{ "vaccine on day 0", always({}, true), [](government_settings& town) { town.vaccine_ready = 0; } },
+			{ "vaccine from day 0", always({}, true), [](government_settings& town) { town.vaccine_ready = 0; } },
+			{ "vaccine beforehand", always({}, true), [](government_settings& town) { town.vaccine_ready = 0; town.vaccine_a_day = 1; town.vaccine_takes = 0; } },
 		};
 	}
 
@@ -133,7 +139,7 @@ int main(int argc, char** argv)
 {
 	if (argc < 2)
 	{
-		std::cout << "Usage: governments town.cvsn [runs of each] [days] [first cases] [only those whose name contains this]\n";
+		std::cout << "Usage: governments town.cvsn [runs of each] [days] [first cases] [only those whose name contains this, beside none]\n";
 		return 1;
 	}
 	scenario town;
@@ -145,31 +151,37 @@ int main(int argc, char** argv)
 	std::string only = argc > 5 ? argv[5] : "";
 
 	std::cout << town.name << ": " << town.people << " people, " << town.days << " days, " << first_cases << " first cases, the average of "
-		<< runs << " runs\n\n" << std::left << std::setw(24) << "government" << std::right << std::setw(9) << "ever ill" << std::setw(8) << "+/-"
+		<< runs << " runs\n\n" << std::left << std::setw(24) << "government" << std::right << std::setw(9) << "ever ill" << std::setw(9) << "change" << std::setw(7) << "+/-"
 		<< std::setw(9) << "at once" << std::setw(9) << "in beds" << std::setw(7) << "died" << std::setw(9) << "days on" << std::setw(8) << "level 3" << " |";
 	for (const char* kind : KIND_NAMES) std::cout << std::setw(7) << kind;
 	std::cout << "\n" << std::fixed << std::setprecision(1);
 
+	std::vector<double> ungoverned; // how many were ever ill in each run with no government
 	for (const contender& who : contenders())
 	{
-		if (who.name.find(only) == std::string::npos) continue;
+		bool nobody = ungoverned.empty();
+		if (!nobody && who.name.find(only) == std::string::npos) continue;
 		outcome total;
-		double squares = 0;
+		double change = 0, squares = 0;
 		for (int i = 0; i < runs; i++)
 		{
 			outcome one = run(town, who, 1000 + (unsigned int)i, first_cases);
-			squares += one.ever_ill * one.ever_ill / runs;
+			if (nobody) ungoverned.push_back(one.ever_ill);
+			double saved = one.ever_ill - ungoverned[(size_t)i];
+			change += saved / runs;
+			squares += saved * saved / runs;
 			for (auto part : { &outcome::ever_ill, &outcome::infections, &outcome::most_ill, &outcome::most_in_hospital, &outcome::died,
 				&outcome::days_restricted, &outcome::days_locked_down }) total.*part += one.*part / runs;
 			for (size_t kind = 0; kind < KINDS; kind++) total.caught[kind] += one.caught[kind] / runs;
 		}
-		double spread = std::sqrt(std::max(0.0, squares - total.ever_ill * total.ever_ill)); // of the runs, not of the average
-		std::cout << std::left << std::setw(24) << who.name << std::right << std::setw(9) << total.ever_ill << std::setw(8) << spread
+		double standard_error = runs < 2 ? 0 : std::sqrt(std::max(0.0, squares - change * change) / (runs - 1));
+		std::cout << std::left << std::setw(24) << who.name << std::right << std::setw(9) << total.ever_ill << std::setw(9) << change << std::setw(7) << standard_error
 			<< std::setw(9) << total.most_ill << std::setw(9) << total.most_in_hospital << std::setw(7) << total.died
 			<< std::setw(9) << total.days_restricted << std::setw(8) << total.days_locked_down << " |";
 		for (double caught : total.caught) std::cout << std::setw(7) << caught;
 		std::cout << std::endl;
 	}
-	std::cout << "\nThe columns after the line say how many caught it in each kind of place. People can catch it more than once.\n";
+	std::cout << "\nChange is from no government, give or take its standard error; under two of those is no more than luck might do.\n"
+		<< "The columns after the line say how many caught it in each kind of place. People can catch it more than once.\n";
 	return 0;
 }
