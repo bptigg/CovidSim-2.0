@@ -31,6 +31,9 @@ Seven members, three rounds, all agreed.
 - General, not only for routes: roads and lines now; venues, news, people known to be ill and government rules later.
 - Each entry: what, where, value, when learned, source. A fixed number of entries, so memory and run time stay bounded
   at tens of thousands of people; the oldest and least trusted go first.
+- Large things, such as the road network as last heard of, are not copied per person: the memory holds a pointer
+  (or version number) to a shared, unchanging snapshot (owner). A snapshot is freed when nobody refers to it.
+  A person's own differences stay in their list.
 - Head's proposal for details, to be checked when built.
 
 ## Later and view
