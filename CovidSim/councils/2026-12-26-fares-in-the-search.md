@@ -28,3 +28,6 @@ A real A* heuristic (straight-line time) for one-off searches.
 ## Order and tests
 Whole-number costs; minutes kept apart from money; charge records; one car zone; measure cache misses; more zones, tolls, discounts, hours; transit; district overlay (per-band shortcuts in charged districts only).
 Brute force over all paths; inside, through, out-and-back, paid today, two zones; no charges gives identical output; a higher price never draws more through traffic; tiny cache; Linux equals Windows.
+
+## Owner, 14:34 26 Dec
+Zones affect different travel differently: ULEZ and congestion charges hit cars, not public transport. That is set in the editor, not decided by route finding. Each zone states which travel and vehicle types it applies to, its price, hours and discounts; route finding only reads them.
