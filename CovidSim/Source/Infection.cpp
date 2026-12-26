@@ -201,15 +201,26 @@ Infection::~Infection()
 {
 }
 
+outdoor_reach reach_outdoors(double radius, uint32_t metres_per_square)
+{
+	//The squares looked at make a block just big enough to hold the circle a breath reaches. The chance is the
+	//circle's share of the whole block, not of one square: charging everyone on nine squares for the share of one
+	//counts the same ground nine times over. Where squares are small enough to need a block, two people on the same
+	//one are charged as if they were anywhere in it: right on average, though too little for that pair.
+	//A person near the edge of town is charged the same, and simply has fewer people around them.
+	double across = (double)std::max(1u, metres_per_square);
+	int squares = (int)std::lround(radius / across);
+	double block = (2.0 * squares + 1) * across;
+	return { squares, 3.14159265 * radius * radius / (block * block) };
+}
+
 void Infection::spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 {
 	//Out in the town there is no room to fill: a breath goes up and away. All that is left is the chance of being
 	//close enough to someone, for long enough, to breathe their air before it thins. Two people somewhere on the
 	//same square of the grid are only that close for a small part of a minute, and the bigger the square the
-	//smaller that part is. Getting this wrong was what once put three quarters of all infection in the street:
-	//the model charged a full minute of face to face for two people passing in a second and a half.
-	double across = (double)std::max(1u, m_metres_per_square);
-	double within_reach = std::min(1.0, 3.14159265 * m_disease.infection_radius * m_disease.infection_radius / (across * across));
+	//smaller that part is. How fast they are walking is not asked.
+	const outdoor_reach reach = reach_outdoors(m_disease.infection_radius, m_metres_per_square);
 	unsigned int num_infected = (unsigned int)infected_agents.size();
 	for (unsigned int i = 0; i < num_infected; i++)
 	{
@@ -219,11 +230,11 @@ void Infection::spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 			continue;
 		}
 		double chance = m_disease.infection_chance * m_disease.outdoor_multiplier * m_disease.outside_the_home
-			* infected_agents[i]->gives_off() * within_reach;
-		const std::vector<Agent*>& sample = get_sample(*infected_agents[i]);
+			* infected_agents[i]->gives_off() * reach.share;
+		const std::vector<Agent*>& sample = get_sample(*infected_agents[i], reach.squares);
 		for (size_t e = 0; e < sample.size(); e++)
 		{
-			if (rng::Chance(chance * sample[e]->takes_in()))
+			if (rng::Chance(std::min(1.0, chance * sample[e]->takes_in())))
 			{
 				caught_it.push_back(sample[e]->shared_from_this());
 			}
@@ -326,13 +337,12 @@ void Infection::run_infection(Infection::infection_type type)
 	m_infected_current = update_latent_vector(caught_it);
 }
 
-const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent)
+const std::vector<Agent*>& Infection::get_sample(const Agent& target_agent, int reach)
 {
 	std::vector<Agent*>& sample = m_sample; //reused, to save making a new list every time
 	sample.clear();
 	std::pair<unsigned int, unsigned int> centre_point = target_agent.get_location();
 
-	int reach = (int)std::ceil(m_disease.infection_radius / (double)std::max(1u, m_metres_per_square));
 	int min_x = (int)centre_point.first - reach;
 	int max_x = (int)centre_point.first + reach + 1;
 	int min_y = (int)centre_point.second - reach;

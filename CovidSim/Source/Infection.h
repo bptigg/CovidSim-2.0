@@ -9,6 +9,15 @@
 #include "Places.h"
 #include "Scenario.h"
 
+//How far a breath carries out of doors, told in squares of the grid: how many squares away to look each way from
+//someone, and how likely it is that a person somewhere on one of those squares is within the infection radius of them.
+struct outdoor_reach
+{
+	int squares = 0;
+	double share = 0;
+};
+outdoor_reach reach_outdoors(double radius, uint32_t metres_per_square);
+
 class Infection
 {
 private:
@@ -68,8 +77,8 @@ private:
 	size_t band_for(const Agent& agent) const;
 	void update_recovered_vector();
 
-	//Everyone who could catch it from this agent: susceptible and closer than the infection radius
-	const std::vector<Agent*>& get_sample(const Agent& target_agent); 
+	//Everyone who could catch it from this agent: susceptible, outdoors, and no more than this many squares away
+	const std::vector<Agent*>& get_sample(const Agent& target_agent, int reach);
 
 };
 

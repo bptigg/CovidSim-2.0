@@ -42,17 +42,19 @@ rather than running past certainty.
 ## Outdoors
 
 Out in the town the air is unbounded: there is no room to fill, so only the second term exists. The one thing that
-matters is how long two people are actually near each other, and this is where the model used to go badly wrong. Two
-people walking towards each other are within two metres for about a second and a half, but a simulation that steps a
-minute at a time charged them a full minute of exposure - some forty times too much. Each pair's dose is now weighted
-by how much of the minute they genuinely share:
+matters is how long two people are actually near each other. The grid only says which square someone is on, and a square
+is far wider than a breath carries, so two people on the same one are usually nowhere near each other. Each pair's dose
+is weighted by the chance that they are:
 
-    overlap = 2 x radius / (how fast they are closing on each other x 60), at most 1
+    share = pi x radius^2 / (the area of the squares looked at)
 
-People standing still - waiting, loitering, in a queue - share the whole minute, and two people walking the same way at
-the same speed do too. People passing in opposite directions share almost none of it. This is why a park is close to
-harmless while the walk to it is not, and why a crowd standing outside a closed pub is a real risk and an empty street
-is not.
+The squares looked at are the person's own when it is wider than twice the radius, and otherwise a block just big enough
+to hold the circle. With a 2 metre radius and 80 metre squares the share is about 0.002. Over everyone nearby this comes
+to how thickly people stand times the area of the circle, whatever size the squares are.
+
+What the model does not do is ask how fast people are moving. Someone standing in a queue and someone hurrying past are
+charged alike, so a crowd waiting outside a closed pub is safer here than it would really be. If people really were
+scattered at random over the square, speed would not change the average: walkers pass more people, for less time each.
 
 ## Where the figures come from
 

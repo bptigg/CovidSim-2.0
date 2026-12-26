@@ -91,6 +91,53 @@ TEST("someone outside the infection radius does not catch it")
 	CHECK(world.agents[1]->get_infection_state() == State::SUCEPTIBLE);
 }
 
+TEST("outdoors, a breath reaches the same ground however the town is cut into squares")
+{
+	// With people anywhere on their squares, the number within reach of someone is how thickly they stand times the
+	// area of a circle, pi r squared. The squares looked at, times the chance charged on each, has to come to that.
+	for (double radius : { 0.5, 1.0, 2.0, 3.0, 7.5 })
+	{
+		for (uint32_t metres : { 1u, 2u, 3u, 5u, 10u, 50u, 80u, 1000u })
+		{
+			outdoor_reach reach = reach_outdoors(radius, metres);
+			double squares = (2.0 * reach.squares + 1) * (2.0 * reach.squares + 1);
+			double ground = squares * reach.share * metres * metres;
+			double circle = 3.14159265 * radius * radius;
+			if (std::abs(ground / circle - 1) > 1e-6)
+			{
+				std::cout << "    a radius of " << radius << " m on squares of " << metres << " m is charged as "
+					<< ground / circle << " times the ground it covers\n";
+			}
+			CHECK(std::abs(ground / circle - 1) < 1e-6);
+			CHECK(reach.share <= 1);
+		}
+	}
+	CHECK_EQUAL(reach_outdoors(0, 80).share, 0.0);
+}
+
+TEST("outdoors, as many people catch it as are within reach, in the middle of town or at its edge")
+{
+	// The same thing through the model itself: 1,000 people on every square around one infectious person.
+	for (int middle : { 10, 0 })
+	{
+		std::vector<std::pair<int, int>> crowd{ { middle, middle } };
+		for (int x = std::max(0, middle - 1); x <= middle + 1; x++)
+			for (int y = std::max(0, middle - 1); y <= middle + 1; y++)
+				crowd.insert(crowd.end(), 1000, { x, y });
+		World world(crowd, 1);
+		disease_profile disease = certain();
+		disease.outdoor_multiplier = 1;
+		disease.outside_the_home = 50; // a square of 80 m has 0.00196 of itself within 2 m, so about 98 catch it
+		world.infection->set_disease(disease);
+		world.infection->set_square_size(80);
+		world.step(1);
+		unsigned int caught = world.infection->num_latent();
+		std::cout << "    " << caught << " caught it, where 98 are expected\n";
+		CHECK(caught > 98 - 60); // luck moves it by about nine
+		CHECK(caught < 98 + 60);
+	}
+}
+
 TEST("someone exposed to several infected people is counted once")
 {
 	std::vector<std::pair<int, int>> crowd(41, { 5, 5 });
@@ -454,6 +501,8 @@ TEST("the simulation uses the disease in the scenario")
 	options.town.disease.death_chance = by_age(); // this test is about the timings, so nobody dies of it
 	options.town.disease.infection_chance = 1;
 	options.town.disease.infection_radius = 4000; // metres: the whole town, whatever its grid
+	options.town.disease.outdoor_multiplier = 1000; // and catching enough that nobody in reach is spared, however
+	options.town.disease.outside_the_home = 1000;   // little the first case happens to give off
 	Simulation simulation(options);
 	auto run = [&](int minutes) { for (int i = 0; i < minutes; i++) simulation.step(); };
 	run(1);
