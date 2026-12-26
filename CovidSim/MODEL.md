@@ -174,6 +174,20 @@ symptoms are comes later.
 social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the
 model. A trained network would have access to the same hooks. Which flags to offer is settled once the model is built.
 
+**Approval (TBC).** Each person has an approval score made of five parts, in place of the fixed 80% who do as they are
+told. It decides how closely they follow the rules and whether they accept a vaccine. The town average is what the rules
+read as `public_anger`. Money and patience could also feed body stress.
+
+| Part | Goes down when | Goes up when |
+|---|---|---|
+| Trust | U-turns, leaks, short notice | rules are consistent and clear |
+| Worry | cases fall | cases rise, or someone they know is ill |
+| Patience | restrictions drag on | restrictions ease |
+| Money | work is lost with no furlough | wages are covered |
+| Fairness | rules hit their group hardest | rules apply evenly |
+
+Furlough could be a setting of its own, 0 to 100% of wages covered: more costs the budget more but keeps more at home.
+
 ### Example rules (TBC: the language does not exist yet and every name is made up)
 
 Later rules beat earlier ones. No free-form loops. Chance uses the run's seed, so a run can be replayed.
