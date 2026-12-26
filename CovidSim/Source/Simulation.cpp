@@ -62,7 +62,7 @@ Simulation::Simulation(const simulation_options& options)
 		if (m_located[i].house != NOWHERE) places.enter((size_t)m_located[i].house, *agents[i], false);
 	}
 
-	behaviour = Behaviour(options.town, places, population);
+	behaviour = Behaviour(options.town, places, population, routes);
 	transport = Transport(options.town, places, routes);
 	cars = Cars(options.town, places, population, routes);
 	travel = std::make_unique<Travel>(places, transport, cars, routes);

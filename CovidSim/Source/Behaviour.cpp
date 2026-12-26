@@ -6,6 +6,7 @@
 
 #include "Governance.h"
 #include "Random.h"
+#include "Routes.h"
 #include "Travel.h"
 
 namespace
@@ -182,12 +183,6 @@ namespace
 		return open_to_the_sky(type) ? 0.3 + 1.4 * weather : 1.2 - 0.4 * weather;
 	}
 
-	double distance_between(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2)
-	{
-		double across = (double)x1 - x2, up = (double)y1 - y2;
-		return std::sqrt(across * across + up * up);
-	}
-
 	const int TRIES_FOR_SOMEWHERE = 4; //how many places of a kind a person looks at before giving up on it
 }
 
@@ -215,7 +210,8 @@ double Behaviour::wants_to_stay_in(const resident& who, bool feels_ill, bool nig
 	return wants;
 }
 
-Behaviour::Behaviour(const scenario& town, const Places& places, const population_plan& population)
+Behaviour::Behaviour(const scenario& town, const Places& places, const population_plan& population, const Routes& routes)
+	: m_routes(&routes)
 {
 	m_model = town.behaviour;
 	m_asks_friends = town.meet_ups;
@@ -626,7 +622,7 @@ int Behaviour::somewhere_to_go(building_type type, uint32_t x, uint32_t y, int m
 		const Places::building& place = places.at(where);
 		if (place.inside.size() >= place.capacity) continue;
 		if (!places.serving(where, minute_of_day, day)) continue;
-		double distance = distance_between(x, y, place.x, place.y);
+		double distance = m_routes->how_far(x, y, place.x, place.y);
 		if (best == NOWHERE || distance < best_distance)
 		{
 			best = (int)where;
@@ -728,7 +724,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		int found = somewhere_to_go(going.type, x, y, minute_of_day, day, places);
 		if (found == NOWHERE) continue;
 
-		scores.push_back(score * worth_the_trip(distance_between(x, y, places.at((size_t)found).x, places.at((size_t)found).y)));
+		scores.push_back(score * worth_the_trip(m_routes->how_far(x, y, places.at((size_t)found).x, places.at((size_t)found).y)));
 		where.push_back(found);
 		hours.push_back(going.hours);
 	}
@@ -743,7 +739,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		{
 			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
 			if (feels_ill) score *= 1.0 - who.traits.caution;
-			score *= worth_the_trip(distance_between(x, y, places.at((size_t)their_house).x,
+			score *= worth_the_trip(m_routes->how_far(x, y, places.at((size_t)their_house).x,
 				places.at((size_t)their_house).y));
 			if (score > 0.01)
 			{

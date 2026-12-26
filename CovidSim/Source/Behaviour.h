@@ -35,6 +35,7 @@ struct person_needs
 };
 
 class Governance;
+class Routes;
 class Travel;
 
 // Somewhere a person is expected at a set time, and is on the way to or already at.
@@ -55,7 +56,7 @@ class Behaviour
 {
 public:
 	Behaviour() = default;
-	Behaviour(const scenario& town, const Places& places, const population_plan& population);
+	Behaviour(const scenario& town, const Places& places, const population_plan& population, const Routes& routes); // which must outlast it
 
 	const person_traits& traits(size_t person) const { return m_people[person].traits; }
 	const person_needs& needs(size_t person) const { return m_people[person].needs; }
@@ -165,6 +166,7 @@ private:
 	};
 
 	const Governance* m_governance = nullptr;
+	const Routes* m_routes = nullptr;
 	const Travel* m_travel = nullptr;
 	bool m_leave_in_time = false;        // for clubs and meet-ups
 	bool m_leave_early_for_work = false;

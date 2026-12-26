@@ -15,6 +15,7 @@
 
 #include "Governance.h"
 #include "Random.h"
+#include "Routes.h"
 #include "Travel.h"
 
 namespace
@@ -245,7 +246,7 @@ void Behaviour::answer_friends(size_t person, uint32_t minute_count, CONSTANTS::
 		if (who.plan.house != NOWHERE)
 		{
 			const Places::building& home = places.at((size_t)who.plan.house);
-			from_home = std::hypot((double)place.x - home.x, (double)place.y - home.y);
+			from_home = m_routes->how_far_to_meet(home.x, home.y, place.x, place.y);
 		}
 		bool today = starts / MINUTES_IN_DAY == minute_count / MINUTES_IN_DAY;
 		double wanted = (GLAD_TO_BE_ASKED + who.needs.company) * who.traits.sociability * ASKED_BY_A_FRIEND * worth_the_trip(from_home)
