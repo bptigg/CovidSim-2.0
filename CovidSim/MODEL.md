@@ -111,6 +111,26 @@ by one figure, `disease.outside_the_home`, fitted so that a town reproduces the 
 stands near thirty, which is an uncomfortable number and an honest one: it is the size of what the model leaves out,
 written down where it can be seen, and it should fall towards one as the missing contacts are added.
 
+With stage 8 merged, measured on 26 December 2026 and nothing refitted, the closed household test gives 30.3 to 30.5% at
+an `infection_chance` of 7.5e-5. The market town, with no government, gives (shares from ten runs of 60 days started by
+five cases, R0 from 24 runs of one round started by fifty, `outside_the_home` at 28):
+
+| | neither | cars (0.78 of households) | meet-ups | both |
+| --- | --- | --- | --- | --- |
+| R0 | 3.56 ± 0.17 | 3.95 ± 0.22 | 3.72 ± 0.18 | 4.01 ± 0.20 |
+| at home | 27% | 26% | 26% | 24% |
+| at school | 46% | 52% | 51% | 52% |
+| in hospital | 19% | 15% | 16% | 17% |
+| at work, in shops, pubs, cafes and the like | 6% | 6% | 5% | 5% |
+| on public transport | 1.8% | 0.8% | 1.5% | 0.5% |
+| in cars | none | 0.6% | none | 0.5% |
+| out of doors, all of it in parks and the like | 0.1% | 0.2% | 0.3% | 0.2% |
+
+The street gave nobody the disease in any of the forty runs. That is well under the 3 to 8% out of doors once hoped for,
+though parks are under one percent as they should be. It is reported here and not tuned away. School and hospital are too
+high and venues too low, as before, and R0 is at the top of the 2 to 4 it should lie in: `outside_the_home` waits for the
+one refit at the end.
+
 ## Meeting people on purpose
 
 Most of what carries a disease between households is not people happening to pick the same cafe. It is arrangements:
