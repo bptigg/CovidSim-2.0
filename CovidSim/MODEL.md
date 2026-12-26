@@ -125,7 +125,9 @@ they are listed with their reasons in `Shared/GovernmentSettings.h`, and each is
 what is ordered; `Governance` carries it out, whoever ordered it. What it is told is only what a real one would know:
 the cases reported in the last two weeks, which are 40% of those there were, three days late, along with the beds in
 use, the deaths, the equipment in store and the share of people vaccinated. A trained network can take the place of the
-rules by answering the same question, and `Tools/governments` runs any number of them on the same town and seeds.
+rules by answering the same question, and `Tools/governments` runs any number of them on the same town and seeds. What
+the government itself draws at random, whose case is found and who is a key worker, comes from a generator of its own,
+so one that orders nothing leaves a run exactly as it would have been.
 
 **The rules** have three levels. Each comes in the day the reported cases of the last week reach a share of the town
 (0.1%, 0.3% and 0.6%) or the hospital fills so far (10%, 25% and 50% of beds), and is eased one level at a time once the
@@ -140,7 +142,9 @@ otherwise a level would turn on one person's test.
 
 A place that is shut is shut to everyone, and its pupils and staff stay at home. The rest is up to people. The share who
 do as they are told (80%) are the most careful and conscientious ones, not a random draw, and the same order decides who
-accepts a vaccine (85%).
+accepts a vaccine (85%). A visit takes two: nobody calls on a friend who is keeping to a ban on mixing, whatever they
+think of it themselves. People sent home from work have the day to themselves, and until they are told to stay at home
+they go out in it.
 
 **A mask** stops half of what its wearer gives off and three tenths of what they would breathe in. People under eleven
 do without.
@@ -149,7 +153,8 @@ do without.
 government says so, by staff on the ward, one set for each shift. There are five sets in store for each of the staff,
 about a week's worth, and seven days after it is first declared half a set a day for each of them starts to arrive, which
 is less than the 0.7 or so they get through. When the store is empty the staff who come on shift go without. Before it is
-declared, and in a town with no government, the hospital is as dangerous as it ever was.
+declared, and in a town with no government, the hospital is as dangerous as it ever was. Staff who fall badly ill on
+shift are admitted like anyone else, and are back on the staff when they are over it.
 
 **A vaccine** exists from day 300, longer than most runs, so a scenario that wants one sets `government.vaccine_ready`.
 There are doses for 0.5% of people a day, hospital staff first and then from the oldest down to twelve. Two weeks after
@@ -160,7 +165,46 @@ Left out: people tiring of the rules, a vaccine wearing off or needing a second 
 to isolate (the careful do so already), schools staying open for key workers' children, help for those who lose their
 work, and any difference in how seriously people take the disease as it spreads.
 
-The effects of these rules have not yet been measured and written up (stage 8 is unfinished).
+**What it does.** `governments market-town.cvsn 12 30 30`: the market town of 600 people, 30 days, 30 people ill at the
+start, the average of twelve runs of each on the same twelve seeds. Each measure on its own is in force from the first
+day to the last. Measured on 26 December 2026, before cars and friends asking friends along were merged; run it again
+after that.
+
+| Government | Ever ill | Change from none, with its standard error | Most in hospital at once |
+| --- | --- | --- | --- |
+| None | 271 | | 6.0 |
+| **The rules** | 68 | -203 ± 18 | 3.7 |
+| Schools shut | 102 | -169 ± 17 | 2.8 |
+| Masks | 192 | -80 ± 16 | 4.3 |
+| Hospital equipment | 229 | -42 ± 16 | 5.0 |
+| Hospital equipment that never runs out | 227 | -45 ± 16 | 5.2 |
+| Offices for key workers only | 252 | -20 ± 13 | 5.7 |
+| Stay at home | 258 | -13 ± 20 | 5.7 |
+| No mixing | 262 | -9 ± 16 | 5.8 |
+| Hospitality shut | 263 | -8 ± 17 | 6.1 |
+| Shops shut | 264 | -8 ± 11 | 5.3 |
+| All of the above | 48 | -223 ± 21 | 2.0 |
+| Vaccine from day 0, at 0.5% of people a day | 260 | -12 ± 5 | 5.7 |
+| Everyone willing vaccinated beforehand | 126 | -146 ± 21 | 2.0 |
+
+How to read it:
+
+- Runs on one seed are the same epidemic only until a government first changes what somebody does; after that they part
+  company like any two runs. A change of less than about two standard errors is no evidence of anything. That covers
+  offices, staying at home, mixing, hospitality and shops, each on its own, and they are in no order among themselves.
+- The rules spent 27 of the 30 days at some level and 22 at level 3. With 30 people ill among 600 at the start they are
+  soon at the top, so this shows what a lockdown does and not how well the lower levels do.
+- Shutting schools does most of the work because about half of all infections in this town happen in them, and shutting
+  venues does little because they have only about one in twenty-five. That is as much a fault of the model as a
+  finding: schools and hospitals come out above the believable range given above and venues well below it, so the order
+  of these measures should not be read as advice about a real town.
+- Equipment cut infections in the hospital from 43 to 13, and to 3 when it never ran out. The total was no different
+  between those two, as far as twelve runs can tell.
+- Deaths were one or two a run, too few to compare.
+
+The levels are set by shares of the town and of its beds. In a town of a few thousand or more the least number of cases
+stops mattering, but one made bigger by raising `people` alone still has one hospital, and a few patients will trip
+`beds_for_level`.
 
 ## What is deliberately left out
 
