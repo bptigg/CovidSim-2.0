@@ -267,13 +267,14 @@ caught it, and without it 69.4: 15.1 fewer, give or take 6.8, with 24.6 infectio
 
 ## Roads
 
-**Only the first part is in, as of 26 December 2026.** A scenario can hold roads, streets and footpaths: lines through the
+**Still being built, as of 26 December 2026.** A scenario can hold roads, streets and footpaths: lines through the
 squares of the town, each open to any of people on foot, cars and buses, with a speed limit if wanted. They join only at
 squares that both go through. Every building and station has a door onto the nearest road that can be walked along,
 unless another is chosen. Text commands draw, list and check them.
 
-**Nobody follows them yet.** Journeys are still worked out as if the ground were open, so roads do not yet change who
-goes where, how long it takes or who catches what. A town with no roads is meant to stay exactly as it is once they do.
+**People follow them.** Where a town has roads, people on foot, cars and buses keep to the ones they may use, and places
+that are cut off are reported. The effect on speed and on what the disease does has not yet been measured. A town with
+no roads is meant to stay exactly as it was.
 
 ## How long people stay
 
