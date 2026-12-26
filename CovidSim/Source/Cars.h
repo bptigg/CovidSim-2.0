@@ -63,6 +63,9 @@ public:
 	// NOWHERE while they are in a car, waiting for one, or about to set off in one, and should stay as they are.
 	int where_next(size_t person, int wanted, const Agent& agent, const Places& places);
 
+	// Whether a car is on its way to pick this person up. They wait for it where they are.
+	bool waiting(size_t person) const { return !m_people.empty() && m_people[person].waiting_for != NOWHERE; }
+
 	// How long it would take someone to get somewhere from where they are: at the wheel if they have a car to hand and
 	// it is far enough to be worth it, and otherwise on foot. For working out when to set off.
 	double minutes_to(size_t person, int where, const Agent& agent, const Places& places) const;
@@ -81,6 +84,7 @@ private:
 		int asked_about = NOWHERE;  // the journey they have already looked for a car for, so as not to ask every minute
 		int waiting_for = NOWHERE;  // the car that is on its way to them
 		int going_to = NOWHERE;     // where they are being taken, once a car is waiting, coming or carrying them
+		int setting_off = NOWHERE;  // the journey they are about to drive, as a position in m_setting_off
 	};
 
 	// A journey about to begin, while lifts are being found.
@@ -110,6 +114,7 @@ private:
 	// Finding lifts, before setting off
 	std::vector<car::stop> stops_for(const trip& journey, const Places& places) const;
 	uint32_t minutes_for(const trip& journey, const Places& places) const;
+	void about_to_go(const trip& journey);
 	bool fit_in(trip& journey, const request& asked, const Agent& rider, const Places& places) const;
 	bool find_a_lift(const request& asked, const Places& places, const Behaviour& behaviour,
 		const std::vector<std::shared_ptr<Agent>>& agents, int minute_of_day);

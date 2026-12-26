@@ -149,7 +149,7 @@ int Cars::where_next(size_t person, int wanted, const Agent& agent, const Places
 	if (which != NOWHERE && (far || m_cars[(size_t)which].taken_by == (int)person))
 	{
 		m_cars[(size_t)which].taken_by = (int)person;
-		m_setting_off.push_back({ (size_t)which, person, wanted, {} });
+		about_to_go({ (size_t)which, person, wanted, {} });
 		return NOWHERE;
 	}
 	if (!far) return wanted;
@@ -205,6 +205,12 @@ bool Cars::fit_in(trip& journey, const request& asked, const Agent& rider, const
 	return true;
 }
 
+void Cars::about_to_go(const trip& journey)
+{
+	m_people[journey.driver].setting_off = (int)m_setting_off.size();
+	m_setting_off.push_back(journey);
+}
+
 //Someone at home with a car outside it, awake, and with nothing better to do, who could run somebody about.
 int Cars::free_to_drive(size_t person, const Agent& agent, const Places& places) const
 {
@@ -233,18 +239,28 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 		return !rider.keeping_apart() || on_the_way_to_hospital(rider);
 	};
 
-	for (bool household : { true, false })
+	//Only the people they could ask are looked at, not everyone setting off this minute: when the whole town starts
+	//work at nine that would be everyone against everyone.
+	auto join = [&](const auto& people, bool household)
 	{
-		for (trip& journey : m_setting_off)
+		std::vector<int> going;
+		for (size_t person : people)
 		{
-			bool same_household = home != NOWHERE && m_people[journey.driver].house == home;
-			if (same_household != household) continue;
-			if (!household && std::find(friends.begin(), friends.end(), (uint32_t)journey.driver) == friends.end()) continue;
+			bool same_household = home != NOWHERE && m_people[person].house == home;
+			if (same_household == household && m_people[person].setting_off != NOWHERE) going.push_back(m_people[person].setting_off);
+		}
+		std::sort(going.begin(), going.end()); //whoever set off first is asked first
+		for (int which : going)
+		{
+			trip& journey = m_setting_off[(size_t)which];
 			if (!would_share(journey.driver)) continue;
 			if (!household && !rng::Chance(m_settings.friend_lifts)) continue;
 			if (fit_in(journey, asked, rider, places)) return true;
 		}
-	}
+		return false;
+	};
+	if (home != NOWHERE && join(m_lives_at[(size_t)home], true)) return true;
+	if (join(friends, false)) return true;
 
 	bool sociable_hour = minute_of_day >= NO_ERRANDS_BEFORE && minute_of_day < NO_ERRANDS_AFTER;
 	if (!sociable_hour && !on_the_way_to_hospital(rider)) return false;
@@ -258,7 +274,7 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 		trip errand{ (size_t)which, driver, m_people[driver].house, {} };
 		if (!fit_in(errand, asked, rider, places)) return false;
 		m_cars[(size_t)which].taken_by = (int)driver;
-		m_setting_off.push_back(errand);
+		about_to_go(errand);
 		return true;
 	};
 	if (home != NOWHERE)
@@ -398,6 +414,7 @@ void Cars::run_cars(Places& places, Enviroment& world, const Behaviour& behaviou
 	}
 
 	//Someone may have died, or fallen ill, since they picked up the keys.
+	for (const trip& journey : m_setting_off) m_people[journey.driver].setting_off = NOWHERE;
 	std::erase_if(m_setting_off, [&](const trip& journey)
 	{
 		if (fit_to_drive(*agents[journey.driver])) return false;
@@ -405,11 +422,16 @@ void Cars::run_cars(Places& places, Enviroment& world, const Behaviour& behaviou
 		if (places.at(one.place).x == places.at(one.house).x && places.at(one.place).y == places.at(one.house).y) one.taken_by = NOWHERE;
 		return true;
 	});
+	for (size_t i = 0; i < m_setting_off.size(); i++) m_people[m_setting_off[i].driver].setting_off = (int)i;
 	for (const request& asked : m_asking)
 	{
 		if (alive(*agents[asked.rider])) find_a_lift(asked, places, behaviour, agents, minute_of_day);
 	}
-	for (const trip& journey : m_setting_off) set_off(journey, places, agents);
+	for (const trip& journey : m_setting_off)
+	{
+		m_people[journey.driver].setting_off = NOWHERE;
+		set_off(journey, places, agents);
+	}
 	m_setting_off.clear();
 	m_asking.clear();
 
