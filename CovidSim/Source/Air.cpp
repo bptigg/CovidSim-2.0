@@ -47,7 +47,7 @@ air_space air_in(building_type type)
 air_space air_in_a_vehicle() { return { 1.0, 15.0, 0.3, 1.33, 1.67, 0.33, 0.8, 0 }; }
 
 // A car is the worst air in the model: three cubic metres between five seats, with the windows shut and the fan low, and
-// everyone in it within arm's reach. Minute for minute it is about ten times as catching as the same people's own
+// everyone in it within arm's reach. Minute for minute it is several times as catching as the same people's own
 // living room. Whoever drives alone breathes nobody's air but their own, so it only matters when someone has a lift.
 // The volume is about that of a family car; the air changes run from two an hour in a shut car standing still to fifty
 // or more with the windows down at speed, and which of them is usual is an assumption that needs checking.

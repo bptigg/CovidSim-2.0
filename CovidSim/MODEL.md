@@ -41,14 +41,29 @@ rather than running past certainty.
 
 ## Cars and lifts
 
-Work in progress (stage 8). A town has no cars unless its scenario gives it some. A household with a car keeps it
-outside the house; whoever takes it keeps it until it is home again. People with a long way to go ask for a lift from
-their household or a friend.
+A town has no cars unless its scenario gives it some, with `set cars.owned 0.78` or so, and a town without them runs
+exactly as it did before there were any. A household with a car keeps it outside the house. One person has it at a time,
+and whoever takes it keeps it until it is home again. Cars are only for journeys too far to walk comfortably. Someone
+with a long way to go and no car asks for a lift: from whoever of their household is setting off that minute, then from
+a friend who is, and then from someone at home with nothing on, who makes a journey of it. Asking takes a minute, so in
+a town with cars every long journey without one starts a minute late. A lift there is not a lift back.
 
-A car is a place of its own, three cubic metres of shut-up air, so a minute in it is about ten times as catching as a
-minute with the same people in their living room. It is not scaled by `disease.outside_the_home`, as nobody in a car is
-a contact the model leaves out. Someone driving alone can neither catch nor pass the disease until they arrive. All the
-car figures are assumptions.
+A car is a place of its own, three cubic metres of shut-up air with everyone in reach of each other, so a minute in it
+is five to twenty times as catching as a minute at home with the same people, depending on the size of the house and how many
+of them there are. It is **not** scaled by `disease.outside_the_home`: that figure stands for contacts the model leaves
+out, and everyone in a car is in the model. Keeping apart from someone, which works in a house, does nothing in a car,
+so people who are keeping apart neither give lifts nor take them, except to hospital. Nothing passes between a car and
+the street, so someone driving alone can neither catch the disease nor pass it on until they arrive. Cars therefore do
+two opposite things: they take people off buses and pavements, and they shut a few of them up together.
+
+Whoever is waiting for a lift stays where they are, unless the place has shut or they work there and have finished, in
+which case they wait outside. A driver who dies or falls badly ill stops where they are and everyone gets out. A car left
+somewhere by a driver who is no longer with it is put back outside its house at four in the morning, which stands for
+somebody fetching it.
+
+Every figure here is an assumption, those for owning and driving included, and needs checking against the National
+Travel Survey. `cars.drivers` is the share of grown-ups who can drive in households that have a car, and at least one of
+them always can.
 
 ## Outdoors
 

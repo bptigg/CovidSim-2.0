@@ -163,7 +163,7 @@ struct car_settings
 {
 	double owned = 0;               // the share of households with a car; about 0.78 in England
 	double second_car = 0.4;        // of those, the share with another one as well
-	double drivers = 0.75;          // the share of grown-ups who can drive
+	double drivers = 0.75;          // the share of grown-ups who can drive, in households with a car
 	uint32_t seats = 5;             // with the driver's
 	double speed = 25;              // kilometres an hour through a town, with its corners and its traffic lights
 	uint32_t furthest_walk = 12;    // minutes; people walk anywhere nearer than this, and leave the car where it is

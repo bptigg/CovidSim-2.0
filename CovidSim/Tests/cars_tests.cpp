@@ -668,6 +668,36 @@ TEST("cars: a week of full cafes, changed minds and people dying on the way leav
 	CHECK(longest < 60);
 }
 
+TEST("cars: nobody waits for a lift inside a place that has shut, or goes on serving after their shift")
+{
+	// Nobody can get far without a lift, and most of them come from somewhere else, so there is plenty of waiting.
+	scenario town = spread_out_town(500);
+	town.cars.family_lifts = town.cars.friend_lifts = 1;
+	Simulation simulation(options_for(town, 95));
+	size_t waited = 0, in_a_shut_place = 0, still_serving = 0, wrong = 0;
+	for (int minute = 0; minute < 4 * 1440; minute++)
+	{
+		int now = simulation.minute_of_day();
+		CONSTANTS::DAY_OF_THE_WEEK today = simulation.day();
+		simulation.step();
+		wrong += things_wrong(simulation);
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			const Agent& agent = *simulation.agents[i];
+			if (!simulation.cars.waiting(i)) continue;
+			waited++;
+			if (agent.get_inside() == NOWHERE) continue;
+			in_a_shut_place += simulation.places.within_hours((size_t)agent.get_inside(), now, today) ? 0 : 1;
+			still_serving += agent.working_here() ? 1 : 0;
+		}
+	}
+	std::cout << "    " << waited << " minutes spent waiting for lifts\n";
+	CHECK(waited > 100);
+	CHECK_EQUAL(in_a_shut_place, 0u);
+	CHECK_EQUAL(still_serving, 0u);
+	CHECK_EQUAL(wrong, 0u);
+}
+
 TEST("cars: how long a journey takes depends on whether there is a car to take")
 {
 	scenario town = long_town(50, "0,0,100,0,0");
