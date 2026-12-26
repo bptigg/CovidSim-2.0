@@ -281,3 +281,74 @@ TEST("walking: people do not all pause in the same minute, and need not pause at
 		CHECK_EQUAL(standing, every == 0 ? 0u : 20u);
 	}
 }
+
+namespace
+{
+	// Four stops in a row, this many squares apart, and nobody about.
+	scenario one_line(const std::string& type, int apart)
+	{
+		std::vector<std::string> commands = { "set grid_size 200", "line L " + type };
+		for (int i = 0; i < 4; i++)
+		{
+			std::string at = std::to_string(2 + i * apart) + " 3";
+			commands.insert(commands.begin() + 1 + i, "station " + at + " " + type + " staff=0 capacity=50");
+			commands.push_back("stop L " + at);
+		}
+		return town_from(commands, 10);
+	}
+}
+
+TEST("transport: at real speeds each kind takes about as long as a real one, stops and all")
+{
+	// How far apart its stops usually are, and how fast it gets along with the time at stops counted, in km an hour.
+	struct kind { std::string type; int apart; double slowest, fastest; };
+	for (const kind& one : { kind{ "bus", 6, 10, 18 }, kind{ "light-rail", 10, 15, 25 }, kind{ "rapid-transit", 14, 22, 36 }, kind{ "train", 60, 45, 70 } })
+	{
+		scenario town = one_line(one.type, one.apart);
+		town.travel.real_speeds = true;
+		Simulation simulation(options_for(town, 807));
+		size_t vehicle = simulation.transport.vehicles()[0];
+		int left = -1, took = -1;
+		for (int minute = 0; minute < 1440 && took < 0; minute++)
+		{
+			simulation.step();
+			int x = (int)simulation.places.at(vehicle).x;
+			if (x == 2) left = minute;
+			if (x == 2 + 3 * one.apart && left >= 0) took = minute - left + 1; // three stretches, with a minute at the end of each
+		}
+		double kilometres = 3 * one.apart * town.metres_per_square / 1000.0;
+		double speed = took <= 0 ? 0 : kilometres / took * 60;
+		std::cout << "    " << one.type << ": " << kilometres << " km in " << took << " minutes, " << speed << " km an hour\n";
+		CHECK(speed >= one.slowest && speed <= one.fastest);
+	}
+}
+
+TEST("transport: at real speeds nobody waits longer than the line promises")
+{
+	struct kind { std::string type; uint32_t promised; };
+	for (const kind& one : { kind{ "bus", 10 }, kind{ "light-rail", 8 }, kind{ "rapid-transit", 5 }, kind{ "train", 30 } })
+	{
+		scenario town = one_line(one.type, 60);
+		town.travel.real_speeds = true;
+		Simulation simulation(options_for(town, 808));
+		// When a vehicle turns up at the first stop, having been away from it.
+		std::map<size_t, bool> was_there;
+		int last = -1, longest = 0;
+		for (int minute = 0; minute < 1440; minute++)
+		{
+			simulation.step();
+			bool one_came = false;
+			for (size_t vehicle : simulation.transport.vehicles())
+			{
+				bool there = simulation.places.at(vehicle).x == 2;
+				one_came = one_came || (there && !was_there[vehicle]);
+				was_there[vehicle] = there;
+			}
+			if (!one_came) continue;
+			if (last >= 0) longest = std::max(longest, minute - last);
+			last = minute;
+		}
+		std::cout << "    " << one.type << ": " << simulation.transport.vehicles().size() << " vehicles, never more than " << longest << " minutes apart\n";
+		CHECK(longest > 0 && longest <= (int)one.promised);
+	}
+}

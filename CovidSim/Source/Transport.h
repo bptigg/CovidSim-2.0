@@ -6,6 +6,7 @@
 // How fast each kind of transport goes and how often it runs are assumptions, gathered at the top of Transport.cpp.
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "Agent.h"
@@ -102,6 +103,8 @@ private:
 	static size_t next_stop(const line& along, const vehicle& one);       // the one it left, if it is about to turn round
 	static uint32_t minutes_of_leg(const line& along, const vehicle& one);
 	static uint32_t round_trip(const line& along);                        // there and back, with every stop
+	static std::pair<uint32_t, uint32_t> between_stops(size_t from_station, size_t to_station, double how_far, const Places& places);
+	std::pair<uint32_t, uint32_t> where_it_is(const vehicle& one, const Places& places) const;
 	bool drive_on(vehicle& one) const; // for a minute; true if it spent it letting people off and on
 	route best_route(uint32_t x, uint32_t y, int wanted, const Places& places) const;
 	void plan(size_t person, int wanted, const Agent& agent, const Places& places);

@@ -18,6 +18,21 @@ namespace
 		}
 	}
 
+	//The same as they really go, in kilometres an hour between one stop and the next, for a town with real_speeds on. The
+	//time spent standing at stops is not in these: it is DWELL, and the figures above count it twice. With it, over the usual
+	//distance between stops, a bus comes to about 14 kilometres an hour, light rail 24, rapid transit 22 to 34 and a
+	//train nearly 60. Written from memory of published timetables, and to be checked against them. A car does 25.
+	double kilometres_an_hour(transport_type type)
+	{
+		switch (type)
+		{
+		case transport_type::LIGHT_RAIL: return 35;
+		case transport_type::RAPID_TRANSIT: return 45;
+		case transport_type::TRAIN: return 80;
+		default: return 20;
+		}
+	}
+
 	uint32_t minutes_between_vehicles(transport_type type)
 	{
 		switch (type)
@@ -90,7 +105,10 @@ Transport::Transport(const scenario& town, Places& places)
 			const Places::building& here = places.at(along.stops[i].station);
 			const Places::building& there = places.at(along.stops[next].station);
 			double squares = distance_between(here.x, here.y, there.x, there.y);
-			along.stops[i].minutes_to_next = std::max(1u, (uint32_t)std::ceil(squares / squares_a_minute(along.type)));
+			double driving = town.travel.real_speeds
+				? std::round(squares * std::max(1u, town.metres_per_square) * 60 / 1000 / kilometres_an_hour(along.type))
+				: std::ceil(squares / squares_a_minute(along.type));
+			along.stops[i].minutes_to_next = std::max(1u, (uint32_t)driving);
 		}
 		m_lines.push_back(along);
 	}
@@ -99,6 +117,31 @@ Transport::Transport(const scenario& town, Places& places)
 	for (size_t which = 0; which < m_lines.size(); which++)
 	{
 		const line& along = m_lines[which];
+		if (town.travel.real_speeds)
+		{
+			//One vehicle runs the whole line, and each of the others starts where it would be so many minutes on.
+			uint32_t round = round_trip(along), how_many = (round + along.headway - 1) / along.headway;
+			vehicle first;
+			first.which_line = which;
+			first.waiting_at_stop = true;
+			for (uint32_t minute = 0, sent_out = 0; sent_out < how_many; minute++)
+			{
+				if (minute == (uint32_t)((uint64_t)round * sent_out / how_many))
+				{
+					vehicle one = first;
+					one.place = places.add_vehicle(along.vehicle_capacity);
+					auto [x, y] = where_it_is(one, places);
+					places.move(one.place, x, y);
+					m_vehicles.push_back(one);
+					m_vehicle_places.push_back(one.place);
+					sent_out++;
+				}
+				drive_on(first);
+			}
+			continue;
+		}
+
+		//As it was before: all those due to start on the way back begin at the far end together, and stay together.
 		uint32_t round_trip = 0;
 		for (const stop_on_line& stop : along.stops) round_trip += stop.minutes_to_next + DWELL;
 		if (!along.loop) round_trip *= 2; //out and back again
@@ -377,6 +420,23 @@ void Transport::take_up(size_t which_vehicle, size_t station, Places& places)
 	}
 }
 
+//How far along the straight line from one stop to the next, as the square it is on.
+std::pair<uint32_t, uint32_t> Transport::between_stops(size_t from_station, size_t to_station, double how_far, const Places& places)
+{
+	const Places::building& from = places.at(from_station);
+	const Places::building& to = places.at(to_station);
+	return { (uint32_t)std::lround(from.x + (double)((int)to.x - (int)from.x) * how_far),
+		(uint32_t)std::lround(from.y + (double)((int)to.y - (int)from.y) * how_far) };
+}
+
+std::pair<uint32_t, uint32_t> Transport::where_it_is(const vehicle& one, const Places& places) const
+{
+	const line& along = m_lines[one.which_line];
+	uint32_t leg_minutes = minutes_of_leg(along, one);
+	double how_far = one.waiting_at_stop || leg_minutes == 0 ? 0.0 : std::min(1.0, (double)one.minutes_along / leg_minutes);
+	return between_stops(along.stops[one.leg].station, along.stops[next_stop(along, one)].station, how_far, places);
+}
+
 size_t Transport::next_stop(const line& along, const vehicle& one)
 {
 	size_t here = one.leg;
@@ -445,12 +505,9 @@ void Transport::run_vehicles(Places& places, Enviroment& world)
 		}
 		if (next == here) continue;
 
-		const Places::building& from = places.at(along.stops[here].station);
-		const Places::building& to = places.at(along.stops[next].station);
-		double how_far = leg_minutes == 0 ? 1.0 : std::min(1.0, (double)one.minutes_along / leg_minutes);
-		places.move(one.place,
-			(uint32_t)std::lround(from.x + (double)((int)to.x - (int)from.x) * how_far),
-			(uint32_t)std::lround(from.y + (double)((int)to.y - (int)from.y) * how_far));
+		auto [x, y] = between_stops(along.stops[here].station, along.stops[next].station,
+			leg_minutes == 0 ? 1.0 : std::min(1.0, (double)one.minutes_along / leg_minutes), places);
+		places.move(one.place, x, y);
 	}
 }
 
