@@ -8,14 +8,14 @@
 #include "Cars.h"
 #include "Places.h"
 #include "Transport.h"
-#include "Walking.h"
+#include "Routes.h"
 
 class Travel
 {
 public:
 	// All of these must outlast it.
-	Travel(const Places& places, const Transport& transport, const Cars& cars, walking_pace pace)
-		: m_places(places), m_transport(transport), m_cars(cars), m_pace(pace) {}
+	Travel(const Places& places, const Transport& transport, const Cars& cars, const Routes& routes)
+		: m_places(places), m_transport(transport), m_cars(cars), m_routes(routes) {}
 
 	// From where they are now. Someone aboard something counts from where they got on, which is as well as they could
 	// judge it. It allows for the longest wait for a bus, but not for one that is full, nor for a lift.
@@ -31,5 +31,5 @@ private:
 	const Places& m_places;
 	const Transport& m_transport;
 	const Cars& m_cars;
-	walking_pace m_pace;
+	const Routes& m_routes;
 };

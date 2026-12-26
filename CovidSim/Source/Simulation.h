@@ -15,6 +15,7 @@
 #include "Places.h"
 #include "Punctuality.h"
 #include "Transport.h"
+#include "Routes.h"
 #include "Travel.h"
 #include "Population.h"
 #include "Scenario.h"
@@ -38,6 +39,7 @@ public:
 	std::shared_ptr<Infection> infection;
 	population_plan population; //who lives where, and who goes where each day
 	Places places;
+	Routes routes;                          //the way from one square to another, and how long it takes; the rest all ask it
 	Behaviour behaviour;
 	Transport transport;
 	Cars cars;

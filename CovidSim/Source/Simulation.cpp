@@ -10,6 +10,7 @@ Simulation::Simulation(const simulation_options& options)
 
 	m_leave_early_for_work = options.town.travel.leave_early_for_work;
 	places = Places(options.town);
+	routes = Routes(options.town);
 	population = plan_population(options.town, places);
 	for (int i = 0; i < people; i++)
 	{
@@ -64,12 +65,11 @@ Simulation::Simulation(const simulation_options& options)
 	behaviour = Behaviour(options.town, places, population);
 	transport = Transport(options.town, places);
 	cars = Cars(options.town, places, population);
-	walking_pace pace{ options.town.travel.walk_with_purpose, options.town.travel.pause_every };
-	travel = std::make_unique<Travel>(places, transport, cars, pace);
+	travel = std::make_unique<Travel>(places, transport, cars, routes);
 	behaviour.set_travel(travel.get());
 	punctuality = Punctuality(population);
 
-	m_movement = std::make_unique<Movement>(size, world, pace);
+	m_movement = std::make_unique<Movement>(size, world, routes);
 	infection = std::make_shared<Infection>(world, 1);
 	infection->set_disease(options.town.disease);
 	infection->set_places(&places);

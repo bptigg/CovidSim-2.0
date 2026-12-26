@@ -245,7 +245,8 @@ TEST("people wander in every direction equally often, one square at a time")
 {
 	rng::set_seed(1);
 	World world({ {10, 10} }, 0);
-	Movement movement(20, world.enviroment);
+	Routes routes;
+	Movement movement(20, world.enviroment, routes);
 	std::map<std::pair<int, int>, int> steps;
 	const int total = 40000;
 	for (int i = 0; i < total; i++)
@@ -264,7 +265,8 @@ TEST("people wander in every direction equally often, one square at a time")
 TEST("nobody walks off the edge of the town")
 {
 	World world({ {0, 0}, {19, 19} }, 0);
-	Movement movement(20, world.enviroment);
+	Routes routes;
+	Movement movement(20, world.enviroment, routes);
 	bool outside = false;
 	for (int i = 0; i < 20000; i++)
 		for (auto& agent : world.agents)

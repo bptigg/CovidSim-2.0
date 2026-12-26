@@ -11,7 +11,7 @@
 #include "Random.h"
 
 #include "Enviroment.h"
-#include "Walking.h"
+#include "Routes.h"
 
 
 struct node
@@ -42,7 +42,7 @@ class Movement
 private:
 	unsigned int m_grid_size; 
 	std::shared_ptr<Enviroment> m_world;
-	walking_pace m_pace;
+	const Routes& m_routes;
 	uint32_t m_minute = 0;
 
 	std::shared_ptr<Matrix<int>> m_transport_matrix;
@@ -53,7 +53,7 @@ private:
 	std::unordered_map<std::string, std::string> m_active_paths;
 
 public:
-	Movement(unsigned int grid, std::shared_ptr<Enviroment> world, walking_pace pace = {});
+	Movement(unsigned int grid, std::shared_ptr<Enviroment> world, const Routes& routes); //which must outlast it
 	void set_minute(uint32_t minute) { m_minute = minute; } //which decides who is pausing
 	int update_agent(const std::shared_ptr<Agent>& target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);
 	int update_agent(std::string target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);

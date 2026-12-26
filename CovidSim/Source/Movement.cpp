@@ -14,7 +14,7 @@ int Movement::update_agent(const std::shared_ptr<Agent>& target_agent, bool a_st
 	case Agent::task_state::TRANSIT:
 		if (a_star == false)
 		{
-			new_location = m_pace.with_purpose ? agent_purposeful_walk(target_agent) : agent_weighted_walk(target_agent);
+			new_location = m_routes.pace().with_purpose ? agent_purposeful_walk(target_agent) : agent_weighted_walk(target_agent);
 			std::pair<unsigned int, unsigned int> location;
 			if (start == true)
 			{
@@ -341,8 +341,8 @@ std::pair<unsigned int, unsigned int> Movement::a_star_iterate(const std::shared
 	return { 0,0 };
 }
 
-Movement::Movement(unsigned int grid, std::shared_ptr<Enviroment> world, walking_pace pace)
-	:m_grid_size(grid), m_world(world), m_pace(pace)
+Movement::Movement(unsigned int grid, std::shared_ptr<Enviroment> world, const Routes& routes)
+	:m_grid_size(grid), m_world(world), m_routes(routes)
 {
 }
 
@@ -544,8 +544,9 @@ std::pair<unsigned int, unsigned int> Movement::agent_weighted_walk(const std::s
 std::pair<unsigned int, unsigned int> Movement::agent_purposeful_walk(const std::shared_ptr<Agent>& target_agent)
 {
 	auto [x, y] = target_agent->get_location();
-	auto [to_x, to_y] = target_agent->get_target_location();
-	if (m_pace.pausing(m_minute, target_agent->number())) return { x, y };
+	auto [end_x, end_y] = target_agent->get_target_location();
+	auto [to_x, to_y] = m_routes.walk_towards(x, y, end_x, end_y);
+	if (m_routes.pace().pausing(m_minute, target_agent->number())) return { x, y };
 	unsigned int across = x < to_x ? to_x - x : x - to_x, up = y < to_y ? to_y - y : y - to_y;
 	if (across + up == 0) return { x, y };
 	bool go_across = up == 0 || (across > 0 && rng::Chance((double)across / (across + up)));
@@ -562,7 +563,8 @@ Matrix<double> Movement::generate_move_matrix(const std::shared_ptr<Agent>& targ
 
 	Matrix<double> move_matrix(1, 4, 0);
 	std::pair<unsigned int, unsigned int> location = target_agent->get_location();
-	std::pair<unsigned int, unsigned int> target = target_agent->get_target_location();
+	std::pair<unsigned int, unsigned int> end = target_agent->get_target_location();
+	std::pair<unsigned int, unsigned int> target = m_routes.walk_towards(location.first, location.second, end.first, end.second);
 
 	double to_x = (double)target.first - (double)location.first;
 	double to_y = (double)target.second - (double)location.second;
