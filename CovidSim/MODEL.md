@@ -39,6 +39,17 @@ For each susceptible person, each minute:
 The chance of catching it is then `1 - exp(-dose)`, drawn once per person per minute, so a long exposure saturates
 rather than running past certainty.
 
+## Cars and lifts
+
+Work in progress (stage 8). A town has no cars unless its scenario gives it some. A household with a car keeps it
+outside the house; whoever takes it keeps it until it is home again. People with a long way to go ask for a lift from
+their household or a friend.
+
+A car is a place of its own, three cubic metres of shut-up air, so a minute in it is about ten times as catching as a
+minute with the same people in their living room. It is not scaled by `disease.outside_the_home`, as nobody in a car is
+a contact the model leaves out. Someone driving alone can neither catch nor pass the disease until they arrive. All the
+car figures are assumptions.
+
 ## Outdoors
 
 Out in the town the air is unbounded: there is no room to fill, so only the second term exists. The one thing that
@@ -88,6 +99,11 @@ households - unless they share a house with them, which is its own kind of house
 they mix. Clubs meet weekly at a place that suits them, and how dangerous each is follows from where it meets and how
 loudly people behave there rather than from any figure of its own: a choir in a hall is the most dangerous gathering
 in the town, a running club in the park is close to harmless.
+
+**Friends ask friends along** (work in progress, stage 8). Someone going somewhere sociable may ask a few people they
+know, for within the hour or a better time in the next few days. Each answers for themselves, so illness, tiredness,
+work and distance all count. Those who accept set off early enough to walk there, may still think better of it, and go
+home when they have had enough.
 
 ## How long people stay
 
@@ -168,6 +184,10 @@ and rest about. Something coming up makes things just before it less tempting. P
 Stress, from bad sources and from good ones such as exercise, affects the chance of infection and recovery. How severe
 symptoms are comes later.
 
+**Drink, stress and fitness in more detail (TBC).** Alcohol adds to body stress as well as clouding judgement, and
+illness clouds it too. Fitness builds over weeks and helps with infection and recovery. Some symptom grades may follow,
+but are not to be built yet.
+
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
 
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
@@ -207,6 +227,21 @@ plays into both the public response and infection. It should act through things 
 generations, crowding, work and whether it can be done from home, money, health, places of worship and gatherings, access
 to care and vaccines, and trust in government. Any remaining difference between groups is a setting with a cited source,
 off by default. No group is given a tendency to riot or to break rules just for being that group.
+
+Demographics mostly act through behaviour and living conditions, and only indirectly on the chance of infection.
+
+**What the rules language could do (TBC).**
+
+| Kind | Examples |
+|---|---|
+| Logic | and, or, not, either, unless, at least 2 of, any or all districts |
+| Time | for 7 days, within the last 14, since, until, one thing then another, delays, at most twice, not again for 30 days |
+| Trends | rising or doubling, averages, forecasts, clamped sliders, weighted scores |
+| Government | named states, announcing ahead, a budget, chance of a U-turn, trials in one district |
+
+The budget is what closures cost: each uses some up every day, and when it runs low the government has to reopen unless
+there is a crisis. It could refill slowly. Flags are true or false, or sliders such as capacity (0 to 100%) and distance
+in metres. There are no free-form loops.
 
 ### Example rules (TBC: the language does not exist yet and every name is made up)
 
