@@ -30,3 +30,11 @@ it still adds no money to road costs, but it can avoid charged zones. Sizes are 
 ## Order and tests
 Charge records and saving; avoid mask; one daily car zone and the choice step; several charges, discounts, hours; transit fares; district overlay.
 No charges gives identical output. Brute force over (junction, charges paid) on small towns must pick the same journey. Also: start, end and through a zone; overlaps; charged once a day; midnight and hour edges; a higher price never switches someone from avoiding to paying; tiny cache gives the same answers.
+
+## Owner, 14:30 26 Dec (changes "Route finding" above)
+"I think we should add fare as a heuristic." Read as: fares and charges are weighed inside the search, not only afterwards.
+Head's proposal, not yet checked by the council:
+- Road cost = time + money / value of time, with three money-sensitivity bands so route tables stay shared.
+- A daily zone charge is split: half on entering, half on leaving. Costs stay the same both ways; passing through or an out-and-back trip adds up to the full charge.
+- Paid today or exempt: the zone costs nothing extra.
+- Approximate: several trips a day can count a daily charge more than once.
