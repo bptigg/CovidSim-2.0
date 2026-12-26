@@ -224,6 +224,45 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 	}
 }
 
+std::vector<road_junction> list_junctions(const scenario& town)
+{
+	std::vector<road_junction> junctions;
+	std::unordered_map<uint64_t, size_t> places;
+	for (const scenario_road& road : town.roads)
+	{
+		for (const road_point& point : road.points)
+		{
+			auto [found, is_new] = places.emplace(key_of(point.x, point.y), junctions.size());
+			if (is_new) junctions.push_back({ point, {} });
+			auto& roads = junctions[found->second].roads;
+			if (roads.empty() || roads.back() != road.name) roads.push_back(road.name); // once, if it crosses itself
+		}
+	}
+	return junctions;
+}
+
+std::vector<listed_door> list_doors(const scenario& town)
+{
+	std::vector<listed_door> doors;
+	road_map paths(town, road_user::FOOT);
+	if (paths.empty()) return doors;
+	std::unordered_map<uint64_t, const std::string*> names; // of the first road through each square
+	for (const scenario_road& road : town.roads)
+	{
+		if (road.on_foot) for_each_square(road, [&](uint32_t x, uint32_t y) { names.emplace(key_of(x, y), &road.name); });
+	}
+	std::unordered_map<uint64_t, bool> chosen;
+	for (const scenario_door& door : town.doors) chosen[key_of(door.building.x, door.building.y)] = true;
+	auto add = [&](const std::string& what, uint32_t x, uint32_t y)
+	{
+		road_point onto = paths.square_of(paths.door(x, y));
+		doors.push_back({ what, { x, y }, onto, *names[key_of(onto.x, onto.y)], chosen.count(key_of(x, y)) > 0 });
+	};
+	for (auto& building : town.buildings) add(type_name(building.type), building.x, building.y);
+	for (auto& station : town.stations) add("station", station.x, station.y);
+	return doors;
+}
+
 size_t road_map::networks() const
 {
 	size_t count = 0;

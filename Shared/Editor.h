@@ -56,7 +56,11 @@ public:
 	std::string remove_stop(const std::string& line, size_t position);
 
 	std::string add_road(const scenario_road& road); // joining it to the others wherever it crosses or touches them
-	std::string remove_road(const std::string& name); // and any door that was chosen to be on it
+	std::string remove_road(const std::string& name); // and any door that was chosen to be on it, as with change_road and move_junction
+	std::string change_road(const std::string& name, const scenario_road& road); // to this, name and all
+	std::string add_junction(const std::string& road, road_point where);  // somewhere it already goes through
+	std::string move_junction(road_point from, road_point to);            // with every road that goes through it
+	std::string remove_junction(road_point where);                        // where one road carries straight on
 	std::string choose_door(road_point building, road_point onto);
 	std::string remove_door(road_point building); // back to the nearest road
 

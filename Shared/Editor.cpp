@@ -48,6 +48,25 @@ namespace
 		return nullptr;
 	}
 
+	scenario_road* find_road(scenario& town, const std::string& name)
+	{
+		for (auto& road : town.roads) if (road.name == name) return &road;
+		return nullptr;
+	}
+
+	// Doors that were chosen on a road that has gone, moved or been closed to walkers go back to the nearest one.
+	void drop_lost_doors(scenario& town)
+	{
+		std::erase_if(town.doors, [&](auto& door) { return road_at(town, door.onto, road_user::FOOT) == nullptr; });
+	}
+
+	// Whether a square is on the straight line from one to another. Nothing is on a slanting one.
+	bool on_the_way(const road_point& from, const road_point& to, const road_point& where)
+	{
+		auto between = [](uint32_t value, uint32_t a, uint32_t b) { return value >= std::min(a, b) && value <= std::max(a, b); };
+		return (from.x == to.x || from.y == to.y) && between(where.x, from.x, to.x) && between(where.y, from.y, to.y);
+	}
+
 	scenario_building new_building(building_type type, uint32_t x, uint32_t y, const place_details& details)
 	{
 		scenario_building building;
@@ -392,7 +411,93 @@ std::string scenario_editor::remove_road(const std::string& name)
 	return apply([&](scenario& town) -> std::string
 	{
 		if (std::erase_if(town.roads, [&](auto& road) { return road.name == name; }) == 0) return "There is no road called " + name + ".";
-		std::erase_if(town.doors, [&](auto& door) { return road_at(town, door.onto, road_user::FOOT) == nullptr; });
+		drop_lost_doors(town);
+		return "";
+	});
+}
+
+std::string scenario_editor::change_road(const std::string& name, const scenario_road& road)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		scenario_road* old = find_road(town, name);
+		if (!old) return "There is no road called " + name + ".";
+		*old = road;
+		drop_lost_doors(town);
+		std::string problem = check_scenario(town); // before following it, as it could lead anywhere
+		if (problem.empty()) join_roads(town);
+		return problem;
+	});
+}
+
+std::string scenario_editor::add_junction(const std::string& name, road_point where)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		scenario_road* road = find_road(town, name);
+		if (!road) return "There is no road called " + name + ".";
+		auto& points = road->points;
+		if (std::find(points.begin(), points.end(), where) != points.end()) return name + " already has a junction at " + square(where.x, where.y) + ".";
+		for (size_t i = 1; i < points.size(); i++)
+		{
+			if (!on_the_way(points[i - 1], points[i], where)) continue;
+			points.insert(points.begin() + i, where);
+			return "";
+		}
+		return name + " does not go through " + square(where.x, where.y) + ".";
+	});
+}
+
+std::string scenario_editor::move_junction(road_point from, road_point to)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		bool found = false;
+		for (scenario_road& road : town.roads)
+		{
+			std::vector<road_point> moved;
+			// The parts of the road either side shift with it, and turn a corner at their far ends to meet the rest. Were the
+			// corner at this end they would still cross where they did.
+			auto corner = [&](const road_point& other) { return other.y == from.y ? road_point{ other.x, to.y } : road_point{ to.x, other.y }; };
+			auto add = [&](const road_point& next) { if (moved.empty() || !(moved.back() == next)) moved.push_back(next); };
+			for (size_t i = 0; i < road.points.size(); i++)
+			{
+				bool here = road.points[i] == from;
+				found = found || here;
+				if (i > 0 && here) add(corner(road.points[i - 1]));
+				if (i > 0 && !here && road.points[i - 1] == from) add(corner(road.points[i]));
+				add(here ? to : road.points[i]);
+			}
+			road.points = moved;
+		}
+		if (!found) return "There is no junction at " + square(from.x, from.y) + ".";
+		drop_lost_doors(town);
+		std::string problem = check_scenario(town);
+		if (problem.empty()) join_roads(town);
+		return problem;
+	});
+}
+
+std::string scenario_editor::remove_junction(road_point where)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		std::vector<road_point>* only = nullptr;
+		size_t place = 0;
+		for (scenario_road& road : town.roads)
+		{
+			for (size_t i = 0; i < road.points.size(); i++)
+			{
+				if (!(road.points[i] == where)) continue;
+				if (only) return "Roads join at " + square(where.x, where.y) + ", so there has to be a junction.";
+				only = &road.points;
+				place = i;
+			}
+		}
+		if (!only) return "There is no junction at " + square(where.x, where.y) + ".";
+		if (place == 0 || place + 1 == only->size()) return "A road ends at " + square(where.x, where.y) + ", so there has to be a junction.";
+		if (!on_the_way((*only)[place - 1], (*only)[place + 1], where)) return "A road turns at " + square(where.x, where.y) + ", so there has to be a junction.";
+		only->erase(only->begin() + place);
 		return "";
 	});
 }

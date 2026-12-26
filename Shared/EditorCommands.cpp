@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
+#include <functional>
 #include <map>
 #include <stdexcept>
 
@@ -180,23 +181,54 @@ namespace
 	}
 
 	// Which road each door is on, for one square or for them all.
-	void list_doors(const scenario& town, std::ostream& out, const road_point* only = nullptr)
+	void show_doors(const scenario& town, std::ostream& out, const road_point* only = nullptr)
 	{
-		road_map paths(town, road_user::FOOT);
-		if (paths.empty())
+		auto doors = list_doors(town);
+		if (doors.empty() && !only) out << "There are no doors onto a road that people can walk along.\n";
+		for (auto& door : doors)
 		{
-			if (!only) out << "There is no road that people can walk along.\n";
-			return;
+			if (only && !(*only == door.building)) continue;
+			out << door.what << " " << door.building.x << " " << door.building.y << " opens onto " << door.road << " at " << door.onto.x << " " << door.onto.y
+				<< (door.chosen ? " (chosen)" : "") << "\n";
 		}
-		auto say = [&](const std::string& what, uint32_t x, uint32_t y)
+	}
+
+	void show_junctions(const scenario& town, std::ostream& out)
+	{
+		auto junctions = list_junctions(town);
+		if (junctions.empty()) out << "There are no roads, and so no junctions.\n";
+		for (auto& junction : junctions)
 		{
-			if (only && !(*only == road_point{ x, y })) return;
-			road_point onto = paths.square_of(paths.door(x, y));
-			bool chosen = std::any_of(town.doors.begin(), town.doors.end(), [&](auto& door) { return door.building == road_point{ x, y }; });
-			out << what << " " << x << " " << y << " opens onto " << road_at(town, onto, road_user::FOOT)->name << " at " << onto.x << " " << onto.y << (chosen ? " (chosen)" : "") << "\n";
-		};
-		for (auto& building : town.buildings) say(type_name(building.type), building.x, building.y);
-		for (auto& station : town.stations) say("station", station.x, station.y);
+			out << junction.where.x << " " << junction.where.y << ": ";
+			for (size_t i = 0; i < junction.roads.size(); i++) out << (i ? ", " : "") << junction.roads[i];
+			out << "\n";
+		}
+	}
+
+	// The details that road and change-road have in common: who it is for, how fast, and where it goes, which takes the
+	// place of where it went. False if the word is none of these.
+	bool road_detail(scenario_road& road, const std::string& word, const std::function<uint32_t()>& next_number, bool& moved)
+	{
+		if (word.rfind("speed=", 0) == 0) road.speed = to_speed(word.substr(6));
+		else if (word.rfind("for=", 0) == 0)
+		{
+			std::string list = word.substr(4) + ",";
+			road.on_foot = road.by_car = road.by_bus = false;
+			for (size_t from = 0, comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1)
+			{
+				road_user who = to_type<road_user>(list.substr(from, comma - from));
+				(who == road_user::FOOT ? road.on_foot : who == road_user::CAR ? road.by_car : road.by_bus) = true;
+			}
+		}
+		else if (word.find('=') != std::string::npos) return false;
+		else
+		{
+			if (!moved) road.points.clear();
+			moved = true;
+			uint32_t x = to_number(word);
+			road.points.push_back({ x, next_number() });
+		}
+		return true;
 	}
 
 	void look(const scenario& town, uint32_t x, uint32_t y, std::ostream& out)
@@ -318,7 +350,12 @@ namespace
 			{ "rename-line", "rename-line <line> <new name>" },
 			{ "loop", "loop <line> on|off" },
 			{ "road", "road <name> road|street|footpath <x1> <y1> <x2> <y2> [x3 y3 ...] [for=foot,car,bus] [speed=30]" },
+			{ "change-road", "change-road <road> [name=...] [type=street] [for=foot,car,bus] [speed=30] [x1 y1 x2 y2 ...]" },
 			{ "remove-road", "remove-road <road>" },
+			{ "junctions", "junctions" },
+			{ "add-junction", "add-junction <road> <x> <y>" },
+			{ "move-junction", "move-junction <x> <y> <new x> <new y>" },
+			{ "remove-junction", "remove-junction <x> <y>" },
 			{ "roads", "roads" },
 			{ "door", "door <x> <y> <road x> <road y>" },
 			{ "remove-door", "remove-door <x> <y>" },
@@ -455,27 +492,53 @@ namespace
 			std::string name = in.word();
 			scenario_road road = usual_road(to_type<road_type>(in.word()));
 			road.name = name;
+			bool moved = false;
+			while (in.more())
+			{
+				if (!road_detail(road, in.word(), [&] { return in.number(); }, moved)) return "Use: " + usage->second;
+			}
+			return editor.add_road(road);
+		}
+		if (command == "change-road")
+		{
+			std::string name = in.word();
+			auto old = std::find_if(town.roads.begin(), town.roads.end(), [&](auto& road) { return road.name == name; });
+			if (old == town.roads.end()) return "There is no road called " + name + ".";
+			scenario_road road = *old;
+			bool moved = false;
+			if (!in.more()) in.word();
 			while (in.more())
 			{
 				std::string word = in.word();
-				if (word.rfind("speed=", 0) == 0) road.speed = to_speed(word.substr(6));
-				else if (word.rfind("for=", 0) == 0)
-				{
-					std::string list = word.substr(4) + ",";
-					road.on_foot = road.by_car = road.by_bus = false;
-					for (size_t from = 0, comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1)
-					{
-						road_user who = to_type<road_user>(list.substr(from, comma - from));
-						(who == road_user::FOOT ? road.on_foot : who == road_user::CAR ? road.by_car : road.by_bus) = true;
-					}
-				}
-				else
-				{
-					uint32_t x = to_number(word);
-					road.points.push_back({ x, in.number() });
-				}
+				if (word.rfind("name=", 0) == 0) road.name = word.substr(5);
+				else if (word.rfind("type=", 0) == 0) road.type = to_type<road_type>(word.substr(5));
+				else if (!road_detail(road, word, [&] { return in.number(); }, moved)) return "Use: " + usage->second;
 			}
-			return editor.add_road(road);
+			return editor.change_road(name, road);
+		}
+		if (command == "add-junction")
+		{
+			std::string road = in.word();
+			road_point where;
+			where.x = in.number();
+			where.y = in.number();
+			in.done();
+			return editor.add_junction(road, where);
+		}
+		if (command == "move-junction")
+		{
+			road_point from, to;
+			for (auto* part : { &from.x, &from.y, &to.x, &to.y }) *part = in.number();
+			in.done();
+			return editor.move_junction(from, to);
+		}
+		if (command == "remove-junction")
+		{
+			road_point where;
+			where.x = in.number();
+			where.y = in.number();
+			in.done();
+			return editor.remove_junction(where);
 		}
 		if (command == "remove-road")
 		{
@@ -538,7 +601,7 @@ namespace
 			if (x >= town.grid_size || y >= town.grid_size) return "That square is outside the town.";
 			look(town, x, y, out);
 			road_point here{ x, y };
-			list_doors(town, out, &here);
+			show_doors(town, out, &here);
 			return "";
 		}
 		if (command == "save")
@@ -554,8 +617,9 @@ namespace
 		in.done();
 		if (command == "key") out << map_key();
 		if (command == "lines") list_lines(town, out);
+		if (command == "junctions") show_junctions(town, out);
 		if (command == "roads") list_roads(town, out);
-		if (command == "doors") list_doors(town, out);
+		if (command == "doors") show_doors(town, out);
 		if (command == "cut-off")
 		{
 			auto problems = cut_off_places(town);

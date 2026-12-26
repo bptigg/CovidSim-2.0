@@ -17,6 +17,24 @@ void join_roads(scenario& town);
 // A road through this square that this user may go along, or null.
 const scenario_road* road_at(const scenario& town, road_point where, road_user who);
 
+// Every square where a road begins, ends, turns, joins another or was given a junction, and the roads that go through it.
+struct road_junction
+{
+	road_point where;
+	std::vector<std::string> roads;
+};
+std::vector<road_junction> list_junctions(const scenario& town);
+
+// The door of every building and then of every station. None if there is no road that people can walk along.
+struct listed_door
+{
+	std::string what; // "house", "pub", "station"
+	road_point building, onto;
+	std::string road;
+	bool chosen = false; // or on the nearest road, because nobody has chosen
+};
+std::vector<listed_door> list_doors(const scenario& town);
+
 // Which places cannot be reached by road from most of the others, on foot and (if anyone has one) by car, and which bus
 // lines have stops that no road joins. A sentence about each, naming no more places than asked; none if all is well.
 // People still get to such places, but over open ground.
