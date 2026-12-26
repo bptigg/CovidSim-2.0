@@ -95,9 +95,15 @@ at home as well.
 
 **Anywhere else.** A driver makes for the nearest space that they may use, in a straight line, within 10 minutes' walk (`parking.furthest_walk`),
 and only finds out whether it is full when they get there. Whoever else was going there gets out, and the driver tries
-the next. After three full ones (`parking.tries`), or with none left to try, they take the car home, go some other way,
-and do not try to drive there again until four the next morning. Letting people in and out needs no space. The time that a journey
+the next. After three full ones (`parking.tries`), or with none left to try, they make for the nearest one that really is free, however
+far off, as if somebody had told them. If it would be as well to walk from home, or others keep getting there first, they take the car home, go some
+other way, and do not try to drive there again until four the next morning. A driver remembers the last three places they found
+full, and keeps away from them until four too. Letting people in and out needs no space. The time that a journey
 is reckoned to take has the walks to and from the car in it, but not the chance of finding places full.
+
+**Choosing the number.** `car-park 12 30 spaces=40` says how many cars can stand on one square (`remove-car-park`, `car-parks`; `set_car_park` in
+`Shared/Editor.h`). Where there is a building it takes the place of the usual number, for the same people: at a house that is its drive, so 0 means it has none. Anywhere
+else it is a car park for anyone, in place of any kerb there.
 
 No place ever has more cars in it than it has spaces. The one exception is a car whose driver dies or is taken ill at the wheel, or
 that closed roads leave nowhere to go: if there is no space where it stops, it stands there without, is counted, and is

@@ -380,6 +380,9 @@ namespace
 			{ "door", "door <x> <y> <road x> <road y>" },
 			{ "remove-door", "remove-door <x> <y>" },
 			{ "doors", "doors" },
+			{ "car-park", "car-park <x> <y> spaces=N" },
+			{ "remove-car-park", "remove-car-park <x> <y>" },
+			{ "car-parks", "car-parks" },
 			{ "cut-off", "cut-off" },
 			{ "set", "set <setting> <value>" },
 			{ "disease", "disease covid|flu" },
@@ -583,6 +586,24 @@ namespace
 			in.done();
 			return editor.remove_change(position);
 		}
+		if (command == "car-park")
+		{
+			road_point where;
+			where.x = in.number();
+			where.y = in.number();
+			std::string spaces = in.word();
+			if (spaces.rfind("spaces=", 0) != 0) throw mistake("Say how many cars it is for, such as spaces=20.");
+			in.done();
+			return editor.set_car_park(where, to_number(spaces.substr(7)));
+		}
+		if (command == "remove-car-park")
+		{
+			road_point where;
+			where.x = in.number();
+			where.y = in.number();
+			in.done();
+			return editor.remove_car_park(where);
+		}
 		if (command == "door")
 		{
 			road_point building, onto;
@@ -658,6 +679,11 @@ namespace
 		if (command == "roads") list_roads(town, out);
 		if (command == "doors") show_doors(town, out);
 		if (command == "changes") list_changes(town, out);
+		if (command == "car-parks")
+		{
+			for (auto& park : town.car_parks) out << park.where.x << " " << park.where.y << ": " << park.spaces << (park.spaces == 1 ? " space\n" : " spaces\n");
+			if (town.car_parks.empty()) out << "Every place has the usual number of parking spaces.\n";
+		}
 		if (command == "cut-off")
 		{
 			auto problems = cut_off_places(town);
@@ -763,6 +789,7 @@ std::string write_script(const scenario& town)
 	{
 		say("door " + std::to_string(door.building.x) + " " + std::to_string(door.building.y) + " " + std::to_string(door.onto.x) + " " + std::to_string(door.onto.y));
 	}
+	for (auto& park : town.car_parks) say("car-park " + std::to_string(park.where.x) + " " + std::to_string(park.where.y) + " spaces=" + std::to_string(park.spaces));
 	for (auto& change : town.changes) say(command_for(change.type) + (" " + quote(change.road)) + " " + moment(change.minute));
 	return script;
 }

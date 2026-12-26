@@ -302,6 +302,7 @@ std::string scenario_editor::clear(area where)
 			if (!inside(station)) kept.push_back(station);
 		}
 		std::erase_if(town.doors, [&](auto& door) { return inside(door.building); });
+		cleared += std::erase_if(town.car_parks, [&](auto& park) { return inside(park.where); });
 		cleared += town.stations.size() - kept.size();
 		town.stations = kept;
 		for (auto& line : town.lines)
@@ -501,6 +502,25 @@ std::string scenario_editor::remove_junction(road_point where)
 		if (!on_the_way((*only)[place - 1], (*only)[place + 1], where)) return "A road turns at " + square(where.x, where.y) + ", so there has to be a junction.";
 		only->erase(only->begin() + place);
 		return "";
+	});
+}
+
+std::string scenario_editor::set_car_park(road_point where, uint32_t spaces)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		std::erase_if(town.car_parks, [&](auto& park) { return park.where == where; });
+		town.car_parks.push_back({ where, spaces });
+		return "";
+	});
+}
+
+std::string scenario_editor::remove_car_park(road_point where)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		return std::erase_if(town.car_parks, [&](auto& park) { return park.where == where; }) ? ""
+			: "Nobody has chosen how many cars can park at " + square(where.x, where.y) + ".";
 	});
 }
 

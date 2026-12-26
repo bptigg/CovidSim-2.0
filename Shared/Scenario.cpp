@@ -563,6 +563,22 @@ namespace
 		}
 	}
 
+	void write_car_parks(writer& out, const scenario& town)
+	{
+		if (town.car_parks.empty()) return;
+		out.number((uint32_t)town.car_parks.size());
+		for (auto& park : town.car_parks) for (uint32_t value : { park.where.x, park.where.y, park.spaces }) out.number(value);
+	}
+	void read_car_parks(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_car_park park;
+			for (uint32_t* value : { &park.where.x, &park.where.y, &park.spaces }) *value = in.number<uint32_t>();
+			town.car_parks.push_back(park);
+		}
+	}
+
 	void write_changes(writer& out, const scenario& town)
 	{
 		if (town.changes.empty()) return;
@@ -607,6 +623,7 @@ namespace
 		{ "ROAD", write_roads, read_roads },
 		{ "DOOR", write_doors, read_doors },
 		{ "CHNG", write_changes, read_changes },
+		{ "CPRK", write_car_parks, read_car_parks },
 	};
 
 	// The settings that can be read and changed by name.
@@ -986,6 +1003,13 @@ std::string check_scenario(const scenario& town)
 		if (!used.count(key)) return "There is a door with no building or station.";
 		if (!with_doors.insert(key).second) return "A building has two doors.";
 		if (road_at(town, door.onto, road_user::FOOT) == nullptr) return "A door needs to open onto a road that people can walk along.";
+	}
+	std::set<std::pair<uint32_t, uint32_t>> parks;
+	for (auto& park : town.car_parks)
+	{
+		if (!on_grid(park.where.x, park.where.y)) return "A car park is outside the town.";
+		if (!parks.insert({ park.where.x, park.where.y }).second) return "There are two car parks on the same square.";
+		if (!between(park.spaces, 0, 100000)) return "A car park needs to have 100,000 spaces or fewer.";
 	}
 	std::set<std::pair<std::string, uint32_t>> changed;
 	for (auto& change : town.changes)

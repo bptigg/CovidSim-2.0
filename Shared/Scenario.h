@@ -99,6 +99,16 @@ struct scenario_door
 	bool operator==(const scenario_door&) const = default;
 };
 
+// How many cars can stand on one square, when that is not to be what it usually would. If there is a building there it is for
+// whoever may use the spaces of that building: at a house, its own cars. Anywhere else it is a car park for anyone.
+struct scenario_car_park
+{
+	road_point where;
+	uint32_t spaces = 0;
+
+	bool operator==(const scenario_car_park&) const = default;
+};
+
 // Something that happens to the town while a run is going on. A road that closes takes nobody along it, by any means, until
 // it reopens, though people on foot can step across it. It stays on the map, and the doors on it stay where they are.
 // The number of each kind is saved in scenario files. Add new kinds at the end, and never renumber.
@@ -291,6 +301,7 @@ struct scenario
 	std::vector<scenario_line> lines;
 	std::vector<scenario_road> roads; // none, unless some are laid, and then everyone crosses open ground
 	std::vector<scenario_door> doors; // only those that somebody chose
+	std::vector<scenario_car_park> car_parks; // none, unless somebody lays them out
 	std::vector<scenario_change> changes; // in any order; none, unless some are planned
 
 	bool operator==(const scenario&) const = default;

@@ -116,7 +116,7 @@ int main(int argc, char* argv[])
 	if (parking.limited() && options.town.cars.owned > 0)
 	{
 		const Cars::parking_troubles& troubles = cars.troubles();
-		const char* const KINDS[] = { "On drives", "At the kerb", "For staff", "For visitors" };
+		const char* const KINDS[] = { "On drives", "At the kerb", "For staff", "For visitors", "In car parks" };
 		for (size_t kind = 0; kind < (size_t)parking_kind::COUNT; kind++)
 		{
 			const Parking::tally& all = parking.all_of((parking_kind)kind);

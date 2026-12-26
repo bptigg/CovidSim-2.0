@@ -130,6 +130,7 @@ public:
 	};
 	const parking_troubles& troubles() const { return m_troubles; }
 	const Parking& parking() const { return m_parking; }
+	std::vector<int> knows_to_be_full(size_t person) const; // groups of spaces, and three at most
 
 	// For tests, where there are no limits: makes every car stop at the square this gives, rather than at the door.
 	using parking_rule = std::function<grid_square(const Places::building& there)>;
@@ -152,6 +153,7 @@ private:
 		uint32_t errand_x = 0, errand_y = 0; // and where that is
 		int works_at = NOWHERE;
 		int not_by_car = NOWHERE;   // where they found nowhere to park, and will not try again to drive to today
+		int found_full[3] = { NOWHERE, NOWHERE, NOWHERE }; // the last few spaces they were turned away from today
 		bool on_the_way_without = false; // to there, having gone home
 	};
 

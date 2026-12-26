@@ -258,7 +258,7 @@ TEST("parking: somebody who finds nowhere takes the car home and goes some other
 	simulation_options options;
 	options.seed = 2;
 	options.town = commuters();
-	options.town.parking.at_work = 0.0625; // one space, and no more within reach
+	options.town.parking.at_work = 0.0625; // one space, and no more anywhere
 	options.town.parking.kerb = 0;
 	watched town(options);
 	town.run_to(1, 12 * 60);
@@ -274,6 +274,109 @@ TEST("parking: somebody who finds nowhere takes the car home and goes some other
 	town.run_to(2, 12 * 60);
 	CHECK(town.simulation.cars.troubles().gone_home > gone_home); // a new day, and they are hopeful again
 	CHECK_EQUAL(town.too_many + town.wrong + town.driving_nowhere, 0u);
+}
+
+TEST("parking: with nothing free within reach, people take the nearest space there is, unless they may as well walk from home")
+{
+	simulation_options options;
+	options.seed = 2;
+	options.town = commuters();
+	options.town.parking.at_work = 0.0625;
+	options.town.parking.kerb = 0;
+	options.town.car_parks = { { { 50, 9 }, 4 }, { { 40, 9 }, 20 } }; // twenty minutes' walk away, and thirty
+	watched town(options);
+	town.run_to(1, 12 * 60);
+	size_t left_home = 8 - town.cars_at_home();
+	CHECK(left_home > 5);
+	CHECK_EQUAL(town.simulation.cars.troubles().gone_home, 0u);
+	CHECK_EQUAL(town.taken(parking_kind::STAFF), 1u);
+	CHECK_EQUAL(town.taken(parking_kind::CAR_PARK), left_home - 1);
+	uint32_t nearer = town.simulation.cars.parking().parked_at(50, 9), further = town.simulation.cars.parking().parked_at(40, 9);
+	CHECK_EQUAL(nearer, 4u);
+	CHECK(further > 0);
+	CHECK(town.at(8) >= 14);
+	town.run_to(1, 23 * 60);
+	CHECK_EQUAL(town.cars_at_home(), 8u);
+	CHECK_EQUAL(town.too_many + town.wrong + town.driving_nowhere, 0u);
+
+	options.town.car_parks = { { { 2, 1 }, 20 } }; // the wrong side of home
+	watched too_far(options);
+	too_far.run_to(1, 12 * 60);
+	CHECK(too_far.simulation.cars.troubles().gone_home > 0);
+	CHECK_EQUAL(too_far.taken(parking_kind::CAR_PARK), 0u);
+	CHECK_EQUAL(too_far.cars_at_home(), 7u);
+}
+
+TEST("parking: drivers remember the last three places they found full until four in the morning, and keep away from them")
+{
+	simulation_options options;
+	options.seed = 2;
+	options.town = commuters();
+	options.town.parking.at_work = 0.0625;
+	options.town.parking.kerb = 0.4; // one on each square
+	options.town.parking.tries = 6;
+	options.town.cars.second_car = 1;
+	watched town(options);
+	size_t most = 0, some = 0;
+	for (int minute = 1; minute <= 1440 + 4 * 60 + 1; minute++)
+	{
+		town.run_to(1, minute);
+		for (size_t person = 0; person < town.simulation.agents.size(); person++)
+		{
+			std::vector<int> known = town.simulation.cars.knows_to_be_full(person);
+			most = std::max(most, known.size());
+			some += minute == 1440 && !known.empty();
+			CHECK_EQUAL(std::set<int>(known.begin(), known.end()).size(), known.size()); // or they would have gone back to one
+			if (minute == 1440 + 4 * 60 + 1) CHECK_EQUAL(known.size(), 0u);
+		}
+	}
+	CHECK_EQUAL(most, 3u);
+	CHECK(some > 0);
+}
+
+TEST("parking: the number of spaces on a square can be chosen, whatever is there")
+{
+	scenario_editor editor;
+	scenario town = commuters();
+	editor.start(town);
+	std::string said;
+	run(editor, "car-parks", &said);
+	CHECK(said.find("usual") != std::string::npos);
+	for (std::string command : { "car-park 71 10 spaces=3", "car-park 3 6 spaces=2", "car-park 3 7 spaces=0", "car-park 4 5 spaces=1", "car-park 30 30 spaces=1", "car-park 30 30 spaces=50" }) CHECK_EQUAL(run(editor, command), "");
+	CHECK_EQUAL(editor.town().car_parks.size(), 5u);
+	run(editor, "car-parks", &said);
+	CHECK(said.find("30 30: 50 spaces") != std::string::npos && said.find("4 5: 1 space\n") != std::string::npos);
+	for (std::string mistake : { "car-park 71 10", "car-park 71 10 5", "car-park 80 80 spaces=3", "car-park 1 1 spaces=-4", "remove-car-park 9 9" }) if (run(editor, mistake).empty()) CHECK_EQUAL(mistake, "refused");
+
+	std::string path = harness::temp_file("covidsim_car_parks.cvsn");
+	CHECK_EQUAL(save_scenario(editor.town(), path), "");
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, path), "");
+	CHECK(loaded == editor.town());
+	scenario_editor copy;
+	copy.start(scenario());
+	std::istringstream script(write_script(editor.town()));
+	for (std::string line; std::getline(script, line);) CHECK_EQUAL(run(copy, line), "");
+	CHECK(copy.town() == editor.town());
+
+	simulation_options options;
+	options.seed = 2;
+	options.town = editor.town();
+	options.town.cars.second_car = 1;
+	watched watching(options);
+	auto of = [&](uint32_t x, uint32_t y) { const Parking::group* found = nullptr; for (auto& one : watching.simulation.cars.parking().groups()) if (one.x == x && one.y == y) found = &one; return found; };
+	CHECK(of(71, 10)->spaces == 3 && of(71, 10)->kind == parking_kind::STAFF);
+	CHECK(of(3, 6)->spaces == 2 && of(3, 6)->reserved == 2);  // both of the household's cars
+	CHECK(of(3, 7)->spaces == 0 && of(3, 7)->reserved == 0);
+	CHECK(of(4, 5)->spaces == 1 && of(4, 5)->kind == parking_kind::CAR_PARK);
+	CHECK(of(30, 30)->spaces == 50);
+
+	CHECK_EQUAL(run(editor, "remove-car-park 30 30"), "");
+	CHECK_EQUAL(run(editor, "clear 71 10"), "");
+	CHECK_EQUAL(editor.town().car_parks.size(), 3u);
+	CHECK_EQUAL(run(editor, "undo"), "");
+	CHECK_EQUAL(run(editor, "undo"), "");
+	CHECK(editor.town() == loaded);
 }
 
 TEST("parking: a car kept down the street is walked to, by whoever drives it, whoever goes with them and whoever gives a lift")

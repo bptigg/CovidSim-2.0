@@ -20,10 +20,18 @@ namespace
 Parking::Parking(const scenario& town, const Places& places) : m_settings(town.parking)
 {
 	if (!m_settings.limits) return;
+	m_width = town.grid_size;
+	std::map<std::pair<uint32_t, uint32_t>, uint32_t> elsewhere;
+	for (const scenario_car_park& park : town.car_parks)
+	{
+		m_chosen[square(park.where.x, park.where.y)] = park.spaces;
+		elsewhere[{ park.where.x, park.where.y }] = park.spaces;
+	}
 	for (size_t i = 0; i < places.count(); i++)
 	{
 		const Places::building& place = places.at(i);
 		if (place.station || place.vehicle || place.type == building_type::WALKING) continue;
+		elsewhere.erase({ place.x, place.y });
 		if (town.roads.empty()) add(place.x, place.y, parking_kind::KERB, NOWHERE, m_settings.kerb_without_roads);
 		if (place.type == building_type::HOUSE) continue;
 		if (place.type == building_type::GENERIC_WORK) add(place.x, place.y, parking_kind::STAFF, (int)i, m_settings.at_work * place.staff_needed / std::max(1u, place.shifts));
@@ -52,12 +60,15 @@ Parking::Parking(const scenario& town, const Places& places) : m_settings(town.p
 			}
 		}
 	}
-	for (auto& [where, spaces] : kerbs) add(where.first, where.second, parking_kind::KERB, NOWHERE, spaces);
+	for (auto& [where, spaces] : kerbs) if (!elsewhere.count(where)) add(where.first, where.second, parking_kind::KERB, NOWHERE, spaces);
+	for (auto& [where, spaces] : elsewhere) add(where.first, where.second, parking_kind::CAR_PARK, NOWHERE, spaces);
 }
 
 uint32_t Parking::add(uint32_t x, uint32_t y, parking_kind kind, int place, double spaces)
 {
 	//A small place has one space rather than none, as long as it is meant to have any
+	auto chosen = m_chosen.find(square(x, y));
+	if (chosen != m_chosen.end() && kind != parking_kind::KERB) spaces = chosen->second;
 	group one{ x, y, kind, place, (uint32_t)std::ceil(spaces - 0.001) };
 	m_groups.push_back(one);
 	m_tallies[(size_t)kind].spaces += one.spaces;
@@ -86,6 +97,41 @@ const std::vector<uint32_t>& Parking::close_to(size_t place, const Places& place
 	return nearest;
 }
 
+int Parking::nearest_free(uint32_t x, uint32_t y, double furthest, const std::function<bool(uint32_t)>& suits) const
+{
+	int64_t reach = (int64_t)std::min<double>(furthest, m_width);
+	std::vector<std::pair<int64_t, uint32_t>> found; //how far, squared, of those in the squares so far that may yet be the nearest
+	auto look = [&](int64_t across, int64_t up)
+	{
+		if (x + across < 0 || y + up < 0 || x + across >= m_width || y + up >= m_width) return;
+		auto here = m_public.find(square((uint32_t)(x + across), (uint32_t)(y + up)));
+		if (here == m_public.end()) return;
+		for (uint32_t which : here->second)
+		{
+			const group& one = m_groups[which];
+			if ((one.kind == parking_kind::KERB || one.kind == parking_kind::CAR_PARK) && !one.full()) found.push_back({ across * across + up * up, which });
+		}
+	};
+	//round and round in bigger and bigger squares, which only ever have further corners than sides
+	for (int64_t ring = 0; ring <= reach; ring++)
+	{
+		for (int64_t along = -ring; along <= ring; along++)
+		{
+			look(along, -ring);
+			if (ring == 0) break;
+			look(along, ring);
+			if (std::abs(along) == ring) continue;
+			look(-ring, along);
+			look(ring, along);
+		}
+		std::sort(found.begin(), found.end());
+		size_t sure = 0;
+		for (; sure < found.size() && (found[sure].first <= ring * ring || ring == reach); sure++) if (suits(found[sure].second)) return (int)found[sure].second;
+		found.erase(found.begin(), found.begin() + sure);
+	}
+	return NOWHERE;
+}
+
 int Parking::reserve_near(size_t house, bool has_drive, const Places& places, const Routes& routes)
 {
 	const Places::building& home = places.at(house);
@@ -95,7 +141,7 @@ int Parking::reserve_near(size_t house, bool has_drive, const Places& places, co
 		m_groups[which].reserved++;
 		return true;
 	};
-	if (has_drive)
+	if (has_drive || m_chosen.count(square(home.x, home.y)))
 	{
 		auto drive = m_drives.find(house);
 		if (drive == m_drives.end()) drive = m_drives.emplace(house, add(home.x, home.y, parking_kind::DRIVE, (int)house, m_settings.drive_spaces)).first;
@@ -145,7 +191,7 @@ int Parking::any_free_on(uint32_t x, uint32_t y) const
 {
 	auto here = m_public.find(square(x, y));
 	if (here == m_public.end()) return NOWHERE;
-	for (uint32_t which : here->second) if (m_groups[which].kind == parking_kind::KERB && !m_groups[which].full()) return (int)which;
+	for (uint32_t which : here->second) if ((m_groups[which].kind == parking_kind::KERB || m_groups[which].kind == parking_kind::CAR_PARK) && !m_groups[which].full()) return (int)which;
 	return NOWHERE;
 }
 

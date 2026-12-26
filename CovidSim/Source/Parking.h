@@ -4,13 +4,14 @@
 //
 // Every car has a space of its own for the whole run: on the drive of its house, or at a kerb near by, where nobody else may
 // then stand whether it is there or not. Everything else goes to whoever gets there first. Workplaces, schools and hospitals
-// keep their spaces for their staff, and shops, pubs and the like for whoever is going there. Kerbs are for anyone. People
-// getting in or out need no space.
+// keep their spaces for their staff, and shops, pubs and the like for whoever is going there. Kerbs and car parks are for
+// anyone. People getting in or out need no space.
 //
 // All the numbers are settings in the scenario, and none of them has a source. A town whose scenario sets no limits keeps
 // no spaces here at all, only a count of the cars on each square.
 
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -18,7 +19,7 @@
 #include "Routes.h"
 #include "Scenario.h"
 
-enum class parking_kind { DRIVE, KERB, STAFF, VISITORS, COUNT };
+enum class parking_kind { DRIVE, KERB, STAFF, VISITORS, CAR_PARK, COUNT };
 
 class Parking
 {
@@ -52,6 +53,10 @@ public:
 	// Every group near enough to a place to be worth walking from, nearest first in a straight line, whoever may use it.
 	const std::vector<uint32_t>& close_to(size_t place, const Places& places) const;
 
+	// The nearest space to a place in a straight line, however far off, that anybody may use, is free now, and that suits:
+	// suits(which). None is further than so many squares. NOWHERE if there is none.
+	int nearest_free(uint32_t x, uint32_t y, double furthest, const std::function<bool(uint32_t)>& suits) const;
+
 	// Takes a space for a car on this square, and gives it up again. The group is NOWHERE where there are no limits, or
 	// for a car that has stopped where it may not. False, and nothing taken, if it is full. A car's own space never is.
 	bool claim(uint32_t x, uint32_t y, int which, bool own);
@@ -68,6 +73,8 @@ private:
 	std::unordered_map<uint64_t, uint32_t> m_parked;              // cars on each square
 	std::unordered_map<uint64_t, std::vector<uint32_t>> m_public; // groups on each square, but for drives
 	std::unordered_map<size_t, uint32_t> m_drives;                // house to group
+	std::unordered_map<uint64_t, uint32_t> m_chosen;              // spaces on squares where the scenario says how many
+	uint32_t m_width = 0;
 	mutable std::unordered_map<size_t, std::vector<uint32_t>> m_near;
 
 	static uint64_t square(uint32_t x, uint32_t y) { return (uint64_t)x << 32 | y; }

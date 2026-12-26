@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 
 #include "Random.h"
@@ -113,7 +114,8 @@ Cars::parking_place Cars::set_down_at(uint32_t x, uint32_t y, const Places::buil
 }
 
 //Where its driver leaves a car that is here to go there. This is the only place that decides it. At home that is the car's
-//own space. Elsewhere it is the nearest that they may use and do not know to be full. They find that out when they get there.
+//own space. Elsewhere it is the nearest within reach that they may use and do not know to be full, which they find out when they
+//get there. Failing that it is the nearest that really is free, however far, unless it would be as well to walk from home.
 Cars::parking_place Cars::space_for(uint32_t x, uint32_t y, int where, const car& one, size_t driver, const Places& places) const
 {
 	const Places::building& there = places.at((size_t)where);
@@ -121,20 +123,44 @@ Cars::parking_place Cars::space_for(uint32_t x, uint32_t y, int where, const car
 	const traveller& who = m_people[driver];
 	auto in = [&](int which, uint32_t to_x, uint32_t to_y) { return parking_place{ true, to_x, to_y, to_x != there.x || to_y != there.y, false, which }; };
 	if (where == (int)one.house && drive(x, y, one.own_x, one.own_y) != Routes::NO_WAY) return in(one.own_space, one.own_x, one.own_y);
-	if (who.not_by_car == where || one.full.size() >= m_parking.settings().tries) return {};
+	if (who.not_by_car == where) return {};
 	bool closed_off = drive(x, y, there.x, there.y) == Routes::NO_WAY;
-	for (uint32_t which : m_parking.close_to((size_t)where, places))
+	auto tried = [&](int which)
+	{
+		return std::find(one.full.begin(), one.full.end(), which) != one.full.end()
+			|| std::find(std::begin(who.found_full), std::end(who.found_full), which) != std::end(who.found_full);
+	};
+	size_t tries = m_parking.settings().tries;
+	if (one.full.size() < tries) for (uint32_t which : m_parking.close_to((size_t)where, places))
 	{
 		const Parking::group& here = m_parking.groups()[which];
-		bool may = here.kind == parking_kind::KERB || (here.place == where && (here.kind == parking_kind::VISITORS || who.works_at == where));
-		if (!may || here.reserved >= here.spaces || std::find(one.full.begin(), one.full.end(), (int)which) != one.full.end()) continue;
+		bool may = here.kind == parking_kind::KERB || here.kind == parking_kind::CAR_PARK || (here.place == where && (here.kind == parking_kind::VISITORS || who.works_at == where));
+		if (!may || here.reserved >= here.spaces || tried((int)which)) continue;
 		if (drive(x, y, here.x, here.y) == Routes::NO_WAY) continue;
 		if (m_routes->walk_minutes(here.x, here.y, there.x, there.y) > m_parking.settings().furthest_walk) continue;
 		parking_place found = in((int)which, here.x, here.y);
 		found.closed_off = closed_off;
 		return found;
 	}
-	return {};
+	if (one.full.size() >= 2 * tries) return {}; //however often somebody else gets there first
+	const Places::building& house = places.at(one.house);
+	double from_home = where == (int)one.house ? std::numeric_limits<double>::infinity() : m_routes->walk_minutes(house.x, house.y, there.x, there.y);
+	int which = m_parking.nearest_free(there.x, there.y, from_home, [&](uint32_t which)
+	{
+		const Parking::group& here = m_parking.groups()[which];
+		return !tried((int)which) && drive(x, y, here.x, here.y) != Routes::NO_WAY && m_routes->walk_minutes(here.x, here.y, there.x, there.y) < from_home;
+	});
+	if (which == NOWHERE) return {};
+	parking_place found = in(which, m_parking.groups()[(size_t)which].x, m_parking.groups()[(size_t)which].y);
+	found.closed_off = closed_off;
+	return found;
+}
+
+std::vector<int> Cars::knows_to_be_full(size_t person) const
+{
+	std::vector<int> known;
+	for (int which : m_people[person].found_full) if (which != NOWHERE) known.push_back(which);
+	return known;
 }
 
 //Minutes from where the car is to where somebody is going, with any walk at the end. Negative if it cannot get nearer, or
@@ -865,6 +891,9 @@ void Cars::found_it_full(size_t which, Places& places, Enviroment& world)
 	const car::stop& stop = one.route.front();
 	m_parking.turn_away(stop.space);
 	one.full.push_back(stop.space);
+	int (&known)[3] = m_people[(size_t)one.taken_by].found_full; //the newest first, and the oldest is forgotten
+	std::copy_backward(std::begin(known), std::end(known) - 1, std::end(known));
+	known[0] = stop.space;
 	std::vector<Agent*> aboard = here.inside;
 	for (Agent* agent : aboard)
 	{
@@ -1029,6 +1058,7 @@ void Cars::clear_the_streets(Places& places, const std::vector<std::shared_ptr<A
 	{
 		who.not_by_car = NOWHERE;
 		who.on_the_way_without = false;
+		std::fill(std::begin(who.found_full), std::end(who.found_full), NOWHERE);
 	}
 	for (car& one : m_cars)
 	{

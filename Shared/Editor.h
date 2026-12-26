@@ -64,6 +64,9 @@ public:
 	std::string choose_door(road_point building, road_point onto);
 	std::string remove_door(road_point building); // back to the nearest road
 
+	std::string set_car_park(road_point where, uint32_t spaces); // in place of whatever would be there; 0 for none
+	std::string remove_car_park(road_point where);               // back to the usual number
+
 	std::string add_change(const scenario_change& change); // kept in order of time
 	std::string remove_change(size_t position);            // the first is 1
 
