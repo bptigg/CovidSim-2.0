@@ -22,6 +22,6 @@ double Travel::minutes_between(size_t person, int from, int where) const
 	const Places::building& here = m_places.at((size_t)from);
 	const Places::building& there = m_places.at((size_t)where);
 	if (here.x == there.x && here.y == there.y) return 0;
-	double driving = m_cars.minutes_with_the_car(person, here, there);
+	double driving = m_cars.minutes_with_the_car(person, here, there, m_places);
 	return driving >= 0 ? driving : minutes_without_a_car(here.x, here.y, where);
 }

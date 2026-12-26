@@ -304,13 +304,23 @@ same squares.
 or not they have seen the closure. That is not realistic, and it stands until people have beliefs of their own (see "Planned").
 
 - **On foot.** Whoever is part of the way along a stretch of road finishes it to the next junction, then goes another way.
-  People can step across a closed road but not walk along it. If no open road leads to the door, they cross open ground the
-  whole way, beside the closed road and not on it, and each such walk is counted. One exception: somebody hemmed in by closed roads, at a
-  crossroads of two for instance, takes the fewest steps along one that will get them out. The estimate of such a walk is the plain distance, which can be a step or two short. It can
-  also be shorter than the way by road was, so someone who lives on a closed street may get about faster than before.
-- **By car.** A car on the move finishes its stretch and goes round. If there is no way round it stops at the junction, and
-  everyone in it goes on without it. Nobody sets out by car where closed roads leave no way: they walk, or catch a bus. A car
-  left behind is home again by four in the morning, as before.
+  People can step across a closed road but not walk along it. If no open road leads to the door, they follow open roads to
+  the point nearest the door and cross open ground only from there, beside the closed road and not on it. If it is where they start
+  that is cut off, they first cross to an open road, and from then on it is the same. They go straight over open ground only when that is no
+  more of it than going by road would be, as next door on the same closed street. No walk is ever given up, and each that has to
+  leave the roads is counted. One exception: somebody hemmed in by closed roads, at a crossroads of two for instance, takes the
+  fewest steps along one that will get them out. The estimate of such a walk can be a few steps short, for going round a closed road.
+- **By car.** A driver who cannot get all the way parks at the junction, on a road that is open, that leaves the least to walk,
+  walks the rest, and walks back to the car when they next want it, wherever they are, if that is quicker than walking the whole
+  way (or up to `cars.out_of_their_way` minutes slower, when they are going home and bringing it with them). If parking short would be no
+  quicker than walking, they walk. Passengers do as the driver does, and anyone who sets out from the same place at about
+  the same time walks back to the car with them. A car on the move finishes its stretch, then goes round, or parks short.
+  A car really is where it was left, day and night. If it is shut in, it stays there and its driver goes without until a road opens.
+  It is its driver's until it is home again, so nobody else at home can use it until then. The time a journey is reckoned to take has
+  the walks at both ends in it. Only a car whose driver has died or is too ill to fetch it is home by four in the morning, as
+  before, and then only once an open road leads there. Nobody makes a special trip to fetch a car they have no use for yet, and
+  a lift is never given to somebody waiting where the car cannot reach.
+  Limits on parking spaces are still to be built: any number of cars can stand at one junction, or outside one building.
 - **By bus.** Buses go round by other roads, never across country because of a closure. Stops on a closed road, or cut off by
   one, are missed out; where a line is cut in pieces it keeps the piece with the most stops. With fewer than two stops left
   it stops running. Riders who can no longer reach their stop get off at the next one, or where the bus has to stop, and
@@ -318,11 +328,11 @@ or not they have seen the closure. That is not realistic, and it stands until pe
   is worked out again from where they are. Stops that no road ever joined are still reached in a straight line. Trains, light
   rail and rapid transit are not affected.
 
-The program prints how often each of these happened at the end of a run with changes in it. 160 runs of four versions of the
-market town, with up to six closures each at random, left nobody stuck and no bus out of service once every road had
-reopened. With none planned, 56 runs of 29 towns came out the same to the last digit as before closures were built. In the
-town of 10,000, two long roads closed for a day added about 8% to the running time over four runs, on a computer whose timings
-vary by more than that. What closures do to the disease has not been measured.
+The program prints how often each of these happened at the end of a run with changes in it. Before people and cars went as
+near as they could by road, 160 runs of four versions of the market town, with up to six closures each at random, left nobody stuck
+and no bus out of service once every road had reopened. Since then, four runs of ten days of a small town with 24 closures in each lost no car, left nobody stuck
+and had every car home again at the end, after about a thousand journeys parked short. With none planned, 182 runs of 91 versions of seven towns, with and without roads and cars, came out the same to the last digit as before.
+In the town of 10,000, two long roads closed for a day made no difference to the running time that could be told from chance. What closures do to the disease has not been measured.
 
 ## How long people stay
 

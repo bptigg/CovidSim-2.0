@@ -62,7 +62,7 @@ public:
 	//Call it when a road closes or reopens: whoever is part of the way along a stretch of road finishes it, and everyone
 	//else thinks again about the way from where they are.
 	void roads_changed(const std::vector<std::shared_ptr<Agent>>& agents);
-	size_t walks_over_open_ground() const { return m_left_the_roads; } //because a road was closed, since the run began
+	size_t walks_over_open_ground() const { return m_left_the_roads; } //for some or all of the way, because a road was closed
 
 	int update_agent(const std::shared_ptr<Agent>& target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);
 	int update_agent(std::string target_agent, bool a_star = false, bool new_path = false, bool start = false, bool end = false);

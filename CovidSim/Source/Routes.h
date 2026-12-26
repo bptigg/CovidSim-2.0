@@ -38,7 +38,7 @@ public:
 	explicit Routes(const scenario& town, size_t most_remembered = route_memory::USUAL_MOST);
 
 	// Closes these roads, numbered as in the scenario, and opens all the others. Nobody goes along a closed road, but people
-	// on foot step across it, and go over open ground where no road that is open leads to the door.
+	// on foot step across it, and cross open ground for the last bit of the way where no road that is open leads to the door.
 	void close_roads(const std::vector<bool>& closed);
 
 	// The roads as they are for one kind of user, or null if there are none for them. They never change: closing one makes
@@ -99,6 +99,10 @@ public:
 	// the way, from 0 to 1.
 	uint32_t drive_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
 	square along_the_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const;
+
+	// Where someone driving from here would leave the car if closed roads keep it from there: the junction on an open road
+	// that leaves the least to walk, and of those as good the quickest to drive to. False if the car is shut in where it is.
+	bool nearest_parking(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, square& where) const;
 
 	// From one stop to the next, without the time spent standing at either, and where the vehicle is on the way.
 	uint32_t ride_minutes(transport_type type, uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;

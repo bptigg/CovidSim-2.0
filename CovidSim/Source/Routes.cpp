@@ -1,6 +1,7 @@
 #include "Routes.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace
 {
@@ -115,6 +116,21 @@ uint32_t Routes::drive_minutes(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y
 	if (std::isinf(by_road)) return NO_WAY;
 	if (by_road >= 0) return (uint32_t)std::ceil(by_road - TOO_SMALL_TO_MATTER);
 	return (uint32_t)std::ceil(straight_line(x1, y1, x2, y2) / m_car_squares_a_minute);
+}
+
+bool Routes::nearest_parking(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, square& where) const
+{
+	if (!m_by_car.roads) return false;
+	double least = std::numeric_limits<double>::infinity();
+	auto walk = [&](uint32_t x, uint32_t y) { return m_on_foot.roads ? squares_by_road(x, y, x2, y2) : walking_pace::squares(x, y, x2, y2); };
+	for (const square& junction : m_by_car.roads->to_park(x1, y1, x2, y2, walk, *m_by_car.known))
+	{
+		double minutes = std::max(0.0, m_by_car.roads->drive(x1, y1, junction.first, junction.second, *m_by_car.known)); // negative if it is there
+		if (minutes >= least) continue;
+		least = minutes;
+		where = junction;
+	}
+	return !std::isinf(least);
 }
 
 Routes::square Routes::along_the_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, double share) const

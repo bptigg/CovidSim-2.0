@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <tuple>
+#include <unordered_set>
 
 #include "Walking.h"
 
@@ -11,6 +13,9 @@ namespace
 	const double FOR_EVER = std::numeric_limits<double>::infinity(); // what going along a closed road costs
 	const uint32_t OUT_OF_THE_QUESTION = 1'000'000; // steps, for one along a closed road when crossing open ground
 	const uint8_t ACROSS = 1, UP = 2;
+
+	// Of steps that were added up with OUT_OF_THE_QUESTION among them, how many there really are.
+	double really(uint32_t steps) { return steps % OUT_OF_THE_QUESTION + steps / OUT_OF_THE_QUESTION; }
 
 	bool between(uint32_t value, uint32_t a, uint32_t b) { return value >= std::min(a, b) && value <= std::max(a, b); }
 
@@ -43,6 +48,9 @@ void route_memory::forget()
 	{
 		for (auto& costs : ways->m_from) std::vector<float>().swap(costs);
 		ways->m_over_open_ground.clear();
+		for (auto& steps : ways->m_to_piece) std::vector<uint32_t>().swap(steps);
+		ways->m_nearest_on_foot.clear();
+		ways->m_to_park.clear();
 	}
 	m_used = 0;
 }
@@ -57,6 +65,9 @@ remembered_ways::~remembered_ways()
 {
 	for (auto& costs : m_from) m_memory->m_used -= costs.size();
 	for (auto& [to, steps] : m_over_open_ground) m_memory->m_used -= steps.size();
+	for (auto& steps : m_to_piece) m_memory->m_used -= steps.size();
+	for (auto& [from, spots] : m_nearest_on_foot) m_memory->m_used -= spots.size();
+	for (auto& [from, junctions] : m_to_park) m_memory->m_used -= junctions.size();
 	std::erase(m_memory->m_all, this);
 }
 
@@ -121,7 +132,9 @@ road_network::road_network(const road_network& roads, const std::vector<bool>& c
 	}
 	work_out_costs(limits);
 	for (uint32_t i = 0; i < limits.size(); i++) if (limits[i] < 0) m_closed.push_back(i);
-	if (m_closed.empty() || !m_on_foot) return;
+	if (m_closed.empty()) return;
+	find_pieces();
+	if (!m_on_foot) return;
 	m_closed_from.assign((size_t)m_roads->width() * m_roads->width(), 0);
 	for (uint32_t which : m_closed)
 	{
@@ -132,6 +145,39 @@ road_network::road_network(const road_network& roads, const std::vector<bool>& c
 		{
 			m_closed_from[(size_t)(across ? y : y + i) * m_roads->width() + (across ? x + i : x)] |= across ? ACROSS : UP;
 		}
+	}
+}
+
+//Junctions with an open way between them are in the same piece. One with none is in no piece.
+void road_network::find_pieces()
+{
+	const route_graph& graph = m_roads->graph();
+	std::vector<uint32_t> of_junction(m_roads->junctions(), road_map::NONE), to_do;
+	for (uint32_t first = 0; first < of_junction.size(); first++)
+	{
+		if (of_junction[first] != road_map::NONE || !leads_on(first)) continue;
+		uint32_t piece = (uint32_t)m_part_of_piece.size();
+		of_junction[first] = piece;
+		to_do.push_back(first);
+		while (!to_do.empty())
+		{
+			uint32_t here = to_do.back();
+			to_do.pop_back();
+			for (const route_graph::way_out* way = graph.begin(here); way != graph.end(here); way++)
+			{
+				if (m_costs[way->along] == FOR_EVER || of_junction[way->to] != road_map::NONE) continue;
+				of_junction[way->to] = piece;
+				to_do.push_back(way->to);
+			}
+		}
+		m_part_of_piece.push_back(road_map::NONE);
+	}
+	for (uint32_t i = 0; i < m_roads->spots(); i++)
+	{
+		const road_map::spot& spot = m_roads->at(i);
+		bool open = spot.junction != road_map::NONE || m_costs[spot.along] != FOR_EVER;
+		m_piece_of.push_back(open ? of_junction[m_ends[i].junction[0]] : road_map::NONE);
+		if (m_piece_of[i] != road_map::NONE) m_part_of_piece[m_piece_of[i]] = m_ends[i].part;
 	}
 }
 
@@ -174,6 +220,16 @@ bool road_network::between_junctions(uint32_t x, uint32_t y) const
 // Whether a closed stretch goes along any side of any square in the rectangle between two corners.
 bool road_network::closed_within(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
 {
+	uint32_t low_x = std::min(x1, x2), high_x = std::max(x1, x2), low_y = std::min(y1, y2), high_y = std::max(y1, y2);
+	if ((uint64_t)(high_x - low_x + 1) * (high_y - low_y + 1) < m_closed.size()) //which is quicker, and comes to the same
+	{
+		for (uint32_t y = low_y; y <= high_y; y++) for (uint32_t x = low_x; x <= high_x; x++)
+		{
+			uint8_t closed = m_closed_from[(size_t)y * m_roads->width() + x];
+			if ((x < high_x && (closed & ACROSS)) || (y < high_y && (closed & UP))) return true;
+		}
+		return false;
+	}
 	return std::any_of(m_closed.begin(), m_closed.end(), [&](uint32_t which)
 	{
 		const road_map::spot& start = m_roads->junction(m_roads->stretches()[which].start), & end = m_roads->junction(m_roads->stretches()[which].end);
@@ -186,6 +242,102 @@ bool road_network::closed_within(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t
 	});
 }
 
+// Every square a step away, what the step costs and nothing: visit(to, cost, 0).
+template<typename Visit>
+void road_network::beside(uint32_t square, Visit visit) const
+{
+	uint32_t width = m_roads->width(), x = square % width, y = square / width;
+	auto step = [&](uint32_t to_x, uint32_t to_y) { visit(to_y * width + to_x, along_a_closed_road(x, y, to_x, to_y) ? OUT_OF_THE_QUESTION : 1u, 0u); };
+	if (x > 0) step(x - 1, y);
+	if (x + 1 < width) step(x + 1, y);
+	if (y > 0) step(x, y - 1);
+	if (y + 1 < width) step(x, y + 1);
+}
+
+// The first step of the quickest way over open ground, given how many there are from every square.
+grid_square road_network::step_nearer(const std::vector<uint32_t>& steps, uint32_t x, uint32_t y) const
+{
+	uint32_t width = m_roads->width(), here = y * width + x, next = here;
+	beside(here, [&](uint32_t to, uint32_t cost, uint32_t) { if (next == here && steps[to] + cost == steps[here]) next = to; });
+	return { next % width, next / width };
+}
+
+const std::vector<uint32_t>& road_network::steps_to_piece(uint32_t piece, remembered_ways& kept) const
+{
+	if (kept.m_to_piece.empty()) kept.m_to_piece.resize(m_part_of_piece.size());
+	std::vector<uint32_t>& steps = kept.m_to_piece[piece];
+	if (!steps.empty()) return steps;
+	uint32_t width = m_roads->width(), anywhere_on_it = width * width;
+	kept.m_memory->make_room((size_t)width * width);
+	kept.m_memory->m_used += (size_t)width * width;
+	find_quickest(anywhere_on_it, (size_t)width * width + 1, UINT32_MAX, steps, [&](uint32_t here, auto step)
+	{
+		if (here != anywhere_on_it) return beside(here, step);
+		for (uint32_t i = 0; i < m_piece_of.size(); i++) if (m_piece_of[i] == piece) step(m_ends[i].y * width + m_ends[i].x, 0u, 0u);
+	}, [](uint32_t, uint32_t, uint32_t) {});
+	steps.pop_back();
+	return steps;
+}
+
+// The squares of a piece of the roads that are the fewest steps over open ground from here, all of them if there are several.
+std::vector<uint32_t> road_network::nearest_on_foot(uint32_t x, uint32_t y, uint32_t piece, remembered_ways& kept) const
+{
+	uint32_t width = m_roads->width(), start = y * width + x;
+	uint64_t key = (uint64_t)start << 32 | piece;
+	auto known = kept.m_nearest_on_foot.find(key);
+	if (known != kept.m_nearest_on_foot.end()) return known->second;
+	const std::vector<uint32_t>& steps = steps_to_piece(piece, kept);
+	std::vector<uint32_t> found, to_do{ start };
+	std::unordered_set<uint32_t> seen{ start };
+	while (!to_do.empty())
+	{
+		uint32_t here = to_do.back();
+		to_do.pop_back();
+		if (steps[here] == 0) found.push_back(m_roads->nearest(here % width, here / width));
+		else beside(here, [&](uint32_t to, uint32_t cost, uint32_t) { if (steps[to] + cost == steps[here] && seen.insert(to).second) to_do.push_back(to); });
+	}
+	std::sort(found.begin(), found.end());
+	kept.m_memory->make_room(found.size());
+	kept.m_memory->m_used += found.size();
+	return kept.m_nearest_on_foot[key] = found;
+}
+
+std::vector<grid_square> road_network::to_park(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, const std::function<double(uint32_t, uint32_t)>& walk, remembered_ways& kept) const
+{
+	std::vector<grid_square> squares;
+	uint32_t piece = m_piece_of.empty() ? road_map::NONE : m_piece_of[m_roads->door(x1, y1)];
+	if (piece == road_map::NONE) return squares;
+	uint64_t key = ((uint64_t)y2 * m_roads->width() + x2) << 32 | piece;
+	auto known = kept.m_to_park.find(key);
+	std::vector<uint32_t> best;
+	if (known != kept.m_to_park.end()) best = known->second;
+	else
+	{
+		//No walk is shorter than the plain distance, so only junctions nearer than the best walk so far need looking at
+		std::vector<std::pair<double, uint32_t>> nearest;
+		for (uint32_t i = 0; i < m_roads->junctions(); i++)
+		{
+			const road_map::spot& spot = m_roads->junction(i);
+			if (m_piece_of[m_roads->nearest(spot.x, spot.y)] == piece) nearest.push_back({ ::apart(spot.x, spot.y, x2, y2), i });
+		}
+		std::sort(nearest.begin(), nearest.end());
+		double least = FOR_EVER;
+		for (auto [at_least, i] : nearest)
+		{
+			if (at_least > least) break;
+			double left = walk(m_roads->junction(i).x, m_roads->junction(i).y);
+			if (left < least) best.clear();
+			if (left <= least) best.push_back(i);
+			least = std::min(least, left);
+		}
+		kept.m_memory->make_room(best.size());
+		kept.m_memory->m_used += best.size();
+		kept.m_to_park[key] = best;
+	}
+	for (uint32_t junction : best) squares.push_back({ m_roads->junction(junction).x, m_roads->junction(junction).y });
+	return squares;
+}
+
 // The next square to make for on the way over open ground, stepping across closed roads but never along them, unless they
 // are so hemmed in that there is no other way out.
 grid_square road_network::over_open_ground(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
@@ -196,62 +348,131 @@ grid_square road_network::over_open_ground(uint32_t x1, uint32_t y1, uint32_t x2
 	if (!closed_within(x1, y1, x1, y2) && !closed_within(x1, y2, x2, y2)) return y1 == y2 ? grid_square{ x2, y2 } : grid_square{ x1, y2 };
 
 	uint32_t width = m_roads->width();
-	auto beside = [&](uint32_t here, auto visit)
-	{
-		uint32_t x = here % width, y = here / width;
-		auto step = [&](uint32_t to_x, uint32_t to_y) { visit(to_y * width + to_x, along_a_closed_road(x, y, to_x, to_y) ? OUT_OF_THE_QUESTION : 1u, 0u); };
-		if (x > 0) step(x - 1, y);
-		if (x + 1 < width) step(x + 1, y);
-		if (y > 0) step(x, y - 1);
-		if (y + 1 < width) step(x, y + 1);
-	};
 	std::vector<uint32_t>& steps = kept.m_over_open_ground[y2 * width + x2];
 	if (steps.empty())
 	{
 		kept.m_memory->make_room((size_t)width * width); // which may forget this one too
 		std::vector<uint32_t>& found = kept.m_over_open_ground[y2 * width + x2];
 		kept.m_memory->m_used += (size_t)width * width;
-		find_quickest(y2 * width + x2, (size_t)width * width, UINT32_MAX, found, beside, [](uint32_t, uint32_t, uint32_t) {});
+		find_quickest(y2 * width + x2, (size_t)width * width, UINT32_MAX, found, [&](uint32_t here, auto step) { beside(here, step); }, [](uint32_t, uint32_t, uint32_t) {});
 		return over_open_ground(x1, y1, x2, y2, kept);
 	}
-	uint32_t here = y1 * width + x1, next = here;
-	beside(here, [&](uint32_t to, uint32_t cost, uint32_t) { if (next == here && steps[to] + cost == steps[here]) next = to; });
-	return { next % width, next / width };
+	return step_nearer(steps, x1, y1);
+}
+
+// Follow open roads as far as they go. Someone who starts on one that is open leaves it at the point nearest the door.
+// Someone cut off from the start crosses to the roads the door is on, or if that is cut off as well, to whichever piece of
+// them leaves the least open ground to cross. They go straight there if that is no more open ground than going by road.
+road_network::walking_plan road_network::plan_walk(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
+{
+	walking_plan plan;
+	double straight = ::apart(x1, y1, x2, y2);
+	plan.squares = straight;
+	uint32_t door = m_roads->door(x2, y2), part = m_ends[door].part, near = m_roads->way_onto(part, x1, y1);
+	uint32_t begins = m_piece_of[near], ends = m_piece_of[door];
+	if (straight_there(x1, y1, x2, y2, near, door) || (near == door && ends == road_map::NONE)) return plan;
+	if (begins == ends && ends != road_map::NONE && !closed_within(x1, y1, m_ends[near].x, m_ends[near].y))
+	{
+		return { ends, door, false, apart(x1, y1, near) + cost_between(near, door, kept) + apart(x2, y2, door) };
+	}
+	plan.leaves_the_roads = true;
+	double least = straight;
+	auto consider = [&](uint32_t piece)
+	{
+		//over open ground until they are beside the road, as next_step_round_closures does it
+		uint32_t x = x1, y = y1, join;
+		double before = 0;
+		while (true)
+		{
+			join = m_roads->way_onto(part, x, y);
+			if (m_piece_of[join] == piece && !closed_within(x, y, m_ends[join].x, m_ends[join].y)) break;
+			std::tie(x, y) = step_nearer(steps_to_piece(piece, kept), x, y);
+			before++;
+		}
+		before += apart(x, y, join);
+		double after = piece == ends ? apart(x2, y2, door) : really(steps_to_piece(piece, kept)[y2 * m_roads->width() + x2]);
+		if (before + after > least || (before + after == least && plan.piece == road_map::NONE)) return;
+		walking_plan by_road{ piece, door, true, FOR_EVER };
+		for (uint32_t spot : piece == ends ? std::vector<uint32_t>{ door } : nearest_on_foot(x2, y2, piece, kept))
+		{
+			double squares = before + cost_between(join, spot, kept) + after;
+			if (squares >= by_road.squares) continue;
+			by_road.squares = squares;
+			by_road.leave_at = spot;
+		}
+		if (before + after == least && by_road.squares >= plan.squares) return;
+		least = before + after;
+		plan = by_road;
+	};
+	if (begins != road_map::NONE) consider(begins);
+	else if (ends != road_map::NONE) consider(ends);
+	else for (uint32_t piece = 0; piece < m_part_of_piece.size(); piece++) if (m_part_of_piece[piece] == part) consider(piece);
+	return plan;
 }
 
 double road_network::walk(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const
 {
+	//Any crossing of open ground is a step or two more than this says if it starts or finishes on a closed road
+	if (!all_open()) return plan_walk(x1, y1, x2, y2, kept).squares;
 	uint32_t door = m_roads->door(x2, y2), part = m_ends[door].part, near = m_roads->way_onto(part, x1, y1);
 	if (straight_there(x1, y1, x2, y2, near, door)) return ::apart(x1, y1, x2, y2);
-	double along = cost_between(near, door, kept);
-	//Closed off: over open ground, which is a step or two more than this if they start or finish on the closed road
-	if (along == FOR_EVER) return ::apart(x1, y1, x2, y2);
-	return apart(x1, y1, near) + along + apart(x2, y2, door);
+	return apart(x1, y1, near) + cost_between(near, door, kept) + apart(x2, y2, door);
 }
 
 grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, walking_heading& remembered, remembered_ways& kept) const
 {
-	auto leave_the_roads = [&]() -> grid_square
-	{
-		remembered.m_open_x = x2;
-		remembered.m_open_y = y2;
-		remembered.m_last_x = x1;
-		remembered.m_last_y = y1;
-		return over_open_ground(x1, y1, x2, y2, kept);
-	};
-	if (!all_open())
-	{
-		if (remembered.crossing_open_ground(x1, y1, x2, y2)) return leave_the_roads();
-		remembered = walking_heading();
-	}
+	if (!all_open()) return next_step_round_closures(x1, y1, x2, y2, remembered, kept);
 	uint32_t door = m_roads->door(x2, y2), part = m_ends[door].part, near = m_roads->way_onto(part, x1, y1);
-	if (straight_there(x1, y1, x2, y2, near, door)) return all_open() ? grid_square{ x2, y2 } : leave_the_roads();
-	//Closed off, or with a closed road between here and the road they would join
-	if (!all_open() && (cost_between(near, door, kept) == FOR_EVER || closed_within(x1, y1, m_ends[near].x, m_ends[near].y)))
+	if (straight_there(x1, y1, x2, y2, near, door)) return { x2, y2 };
+	return along_the_roads(x1, y1, x2, y2, near, door, remembered, kept);
+}
+
+// Over open ground to the piece of the roads they mean to use, along it to where they leave it, and over open ground from
+// there. The first of these gets shorter with every step, wherever they stand, so nobody goes to and fro.
+grid_square road_network::next_step_round_closures(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, walking_heading& remembered, remembered_ways& kept) const
+{
+	if (!remembered.keeps_to_the_plan(m_version, x1, y1, x2, y2))
 	{
-		remembered.m_just_left_the_roads = true;
-		return leave_the_roads();
+		walking_plan plan = plan_walk(x1, y1, x2, y2, kept);
+		remembered = walking_heading();
+		remembered.m_version = m_version;
+		remembered.m_plan_x = x2;
+		remembered.m_plan_y = y2;
+		remembered.m_piece = plan.piece;
+		remembered.m_leave_at = plan.leave_at;
+		remembered.m_just_left_the_roads = plan.leaves_the_roads;
 	}
+	remembered.m_end_x = UINT32_MAX; //no street to follow, until along_the_roads finds one
+	auto going_to = [&](grid_square next)
+	{
+		remembered.m_low_x = std::min(x1, next.first);
+		remembered.m_high_x = std::max(x1, next.first);
+		remembered.m_low_y = std::min(y1, next.second);
+		remembered.m_high_y = std::max(y1, next.second);
+		return next;
+	};
+	uint32_t piece = remembered.m_piece, leave_at = remembered.m_leave_at;
+	if (piece != road_map::NONE)
+	{
+		const both_ends& leaves = m_ends[leave_at];
+		uint32_t near = m_roads->way_onto(leaves.part, x1, y1);
+		bool there = leaves.x == x1 && leaves.y == y1;
+		if (m_roads->door(x2, y2) == leave_at) there = there || (::between(x1, leaves.x, x2) && ::between(y1, leaves.y, y2)); //or already past it
+		if (there) remembered.m_piece = road_map::NONE;
+		else if (m_piece_of[near] == piece && !closed_within(x1, y1, m_ends[near].x, m_ends[near].y))
+		{
+			return going_to(along_the_roads(x1, y1, x2, y2, near, leave_at, remembered, kept));
+		}
+		else return going_to(step_nearer(steps_to_piece(piece, kept), x1, y1));
+	}
+	going_to({ x1, y1 });
+	return over_open_ground(x1, y1, x2, y2, kept);
+}
+
+// Onto the road at one square of it, and along to another, on the way to somewhere.
+grid_square road_network::along_the_roads(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t near, uint32_t leave_at, walking_heading& remembered, remembered_ways& kept) const
+{
+	uint32_t part = m_ends[leave_at].part;
 	const road_map::spot& here = m_roads->at(near);
 	if (here.x != x1 || here.y != y1)
 	{
@@ -268,10 +489,10 @@ grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint3
 		}
 		return { here.x, here.y };
 	}
-	way along = between(near, door, kept);
+	way along = between(near, leave_at, kept);
 	uint32_t next = along.first;
 	if (next != road_map::NONE && next == here.junction) next = next == along.last ? road_map::NONE : onwards(next, along.last, kept).to;
-	const road_map::spot& to = next == road_map::NONE ? m_roads->at(door) : m_roads->junction(next);
+	const road_map::spot& to = next == road_map::NONE ? m_roads->at(leave_at) : m_roads->junction(next);
 	//Each step from here to there makes this way shorter by one, and no other can get shorter by more, so it stays the best
 	remembered.m_from_x = x1;
 	remembered.m_from_y = y1;
@@ -279,8 +500,8 @@ grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint3
 	remembered.m_to_y = to.y;
 	remembered.m_end_x = x2;
 	remembered.m_end_y = y2;
-	remembered.m_door_x = m_ends[door].x;
-	remembered.m_door_y = m_ends[door].y;
+	remembered.m_door_x = m_ends[leave_at].x;
+	remembered.m_door_y = m_ends[leave_at].y;
 	return { to.x, to.y };
 }
 
