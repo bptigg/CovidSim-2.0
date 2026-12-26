@@ -99,9 +99,9 @@ $(BUILD)/shared/%.o: ../Shared/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
-# The tests run the real program, so they need to know where it is.
+# The tests run the real program, so they need to know where it is, and ask make what it would build.
 $(TEST_OBJS): $(BUILD)/tests/%.o: Tests/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' -DCVSN_EXE='"$(abspath $(TOOL))"' $(ALL_CXXFLAGS) -c "$<" -o $@
+	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' -DCVSN_EXE='"$(abspath $(TOOL))"' -DCOVIDSIM_MAKE_FOLDER='"$(CURDIR)"' -DCOVIDSIM_BUILD='"$(BUILD)"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d) $(FIT_OBJ:.o=.d)
