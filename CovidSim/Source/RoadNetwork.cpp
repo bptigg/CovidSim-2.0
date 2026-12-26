@@ -246,7 +246,8 @@ grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint3
 	}
 	uint32_t door = m_roads->door(x2, y2), part = m_ends[door].part, near = m_roads->way_onto(part, x1, y1);
 	if (straight_there(x1, y1, x2, y2, near, door)) return all_open() ? grid_square{ x2, y2 } : leave_the_roads();
-	if (!all_open() && cost_between(near, door, kept) == FOR_EVER)
+	//Closed off, or with a closed road between here and the road they would join
+	if (!all_open() && (cost_between(near, door, kept) == FOR_EVER || closed_within(x1, y1, m_ends[near].x, m_ends[near].y)))
 	{
 		remembered.m_just_left_the_roads = true;
 		return leave_the_roads();
@@ -265,7 +266,7 @@ grid_square road_network::next_step(uint32_t x1, uint32_t y1, uint32_t x2, uint3
 			uint32_t y = y1 < here.y ? y1 + 1 : y1 - 1;
 			if (m_roads->way_onto(part, x1, y) == near) return { x1, y };
 		}
-		return all_open() ? grid_square{ here.x, here.y } : over_open_ground(x1, y1, here.x, here.y, kept);
+		return { here.x, here.y };
 	}
 	way along = between(near, door, kept);
 	uint32_t next = along.first;

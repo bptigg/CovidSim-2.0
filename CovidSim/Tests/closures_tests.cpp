@@ -186,7 +186,7 @@ TEST("closures: on any roads, with any of them closed, everyone arrives without 
 	auto pick = [&](uint32_t limit) { return (uint32_t)(random() % limit); };
 	const uint32_t SIZE = 14;
 	size_t walks = 0, over_open_ground = 0, hemmed_in = 0;
-	for (int round = 0; round < 40; round++)
+	for (int round = 0; round < 80; round++)
 	{
 		scenario town = town_with({});
 		town.grid_size = SIZE;
@@ -369,18 +369,22 @@ TEST("closures: a town with none planned, or none that ever comes, runs exactly 
 	simulation_options options;
 	options.seed = 4;
 	options.town = busy_town();
-	Simulation plain(options);
+	//one after the other, as they share the random numbers
+	auto everywhere = [&]
+	{
+		Simulation simulation(options);
+		std::vector<std::pair<unsigned int, unsigned int>> seen;
+		for (int minute = 0; minute < 1000; minute++)
+		{
+			simulation.step();
+			for (auto& agent : simulation.agents) seen.push_back(agent->get_location());
+		}
+		return seen;
+	};
+	auto plain = everywhere();
 	options.town.changes = { { change_type::ROAD_CLOSES, 100000000, "Middle" }, { change_type::ROAD_REOPENS, 300, "North" } }; // which is open already
 	CHECK_EQUAL(check_scenario(options.town), "");
-	Simulation planned(options);
-	size_t different = 0;
-	for (int minute = 0; minute < 1000; minute++)
-	{
-		plain.step();
-		planned.step();
-		for (size_t i = 0; i < plain.agents.size(); i++) different += plain.agents[i]->get_location() != planned.agents[i]->get_location();
-	}
-	CHECK_EQUAL(different, 0u);
+	CHECK(plain == everywhere());
 }
 
 TEST("closures: roads close and reopen in a running town, and nobody is stranded, jumps or breaks the rule")
@@ -467,10 +471,9 @@ TEST("closures: a line whose stops are cut off from one another stops running, a
 	CHECK(town.simulation.transport.running(0));
 	CHECK_EQUAL(town.jumps, 0u);
 	CHECK_EQUAL(town.off_the_road, 0u);
-	size_t at_work = 0;
-	town.run((1440 + 720) - 0);
-	for (auto& agent : town.simulation.agents) at_work += agent->get_inside() == 52;
-	CHECK(town.simulation.transport.record().by_line()[0].started > 0);
+	size_t riding_again = 0;
+	for (int i = 0; i < 1440; i++) { town.minute(true); riding_again += aboard(); }
+	CHECK(riding_again > 0);
 }
 
 TEST("closures: someone part of the way along a road when it closes finishes the stretch before turning")

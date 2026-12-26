@@ -279,7 +279,7 @@ Text commands draw, change, list and check them, through functions that a visual
 Where a town has roads, everyone takes the quickest way along those they may use: shortest on foot, fastest in a car or
 bus. Trains, light rail and rapid transit have tracks of their own and go straight. Places that no road joins to the rest
 are reported (`cut-off`, and at the start of a run), and people reach them over open ground. Nobody yet avoids traffic or
-a busy road, and roads cannot be closed during a run. A town with no roads runs exactly as it did before there were any:
+a busy road. A town with no roads runs exactly as it did before there were any:
 69 runs of 23 scenarios came out the same to the last digit.
 
 Measured on 26 December 2026, with a street every four squares each way:
@@ -292,6 +292,37 @@ Measured on 26 December 2026, with a street every four squares each way:
 - **Disease.** Over 12 pairs of 30-day runs of the market town, each begun by one case, 37 people had caught it on average
   against 16, a difference of 20 give or take 16. That is too uncertain to say that roads change it. Nothing has been
   fitted again.
+
+### Closing a road
+
+A scenario can close any road at a set time and reopen it at another (`close-road "High Street" 3 08:00`, `reopen-road`,
+`changes`, `remove-change`). The whole road closes, to everyone. It happens at the start of that minute, before anyone moves.
+The road stays on the map and doors stay where they are, but nothing goes along it unless another open road runs along the
+same squares.
+
+**Everybody knows at once.** From that minute everyone plans by the roads as they really are, wherever they are and whether
+or not they have seen the closure. That is not realistic, and it stands until people have beliefs of their own (see "Planned").
+
+- **On foot.** Whoever is part of the way along a stretch of road finishes it to the next junction, then goes another way.
+  People can step across a closed road but not walk along it. If no open road leads to the door, they cross open ground the
+  whole way, beside the closed road and not on it, and each such walk is counted. One exception: somebody hemmed in by closed roads, at a
+  crossroads of two for instance, takes the fewest steps along one that will get them out. The estimate of such a walk is the plain distance, which can be a step or two short. It can
+  also be shorter than the way by road was, so someone who lives on a closed street may get about faster than before.
+- **By car.** A car on the move finishes its stretch and goes round. If there is no way round it stops at the junction, and
+  everyone in it goes on without it. Nobody sets out by car where closed roads leave no way: they walk, or catch a bus. A car
+  left behind is home again by four in the morning, as before.
+- **By bus.** Buses go round by other roads, never across country because of a closure. Stops on a closed road, or cut off by
+  one, are missed out; where a line is cut in pieces it keeps the piece with the most stops. With fewer than two stops left
+  it stops running. Riders who can no longer reach their stop get off at the next one, or where the bus has to stop, and
+  people waiting think again. Buses pick up their line when the road reopens, but may be bunched, and the longest wait
+  is worked out again from where they are. Stops that no road ever joined are still reached in a straight line. Trains, light
+  rail and rapid transit are not affected.
+
+The program prints how often each of these happened at the end of a run with changes in it. 160 runs of four versions of the
+market town, with up to six closures each at random, left nobody stuck and no bus out of service once every road had
+reopened. With none planned, 56 runs of 29 towns came out the same to the last digit as before closures were built. In the
+town of 10,000, two long roads closed for a day added about 8% to the running time over four runs, on a computer whose timings
+vary by more than that. What closures do to the disease has not been measured.
 
 ## How long people stay
 
@@ -409,8 +440,11 @@ one, which overstated outdoor spread nine times. See "Outdoors" above.
 
 **Leaving in time (done in stage 8, off unless a scenario asks).** See "Getting there on time" above.
 
-**The rest of the roads (TBC).** People route along them; rivers and railways are crossed only at bridges; roads can be
-laid automatically without touching the ones drawn by hand; any road can be closed and reopened during a run. Zoning and
+**The rest of the roads (TBC).** Following roads, and closing and reopening them, are done (see "Roads"). Still to come:
+people find out about a closure by meeting it, hearing of it or reading the news, and remember it, instead of all knowing at
+once; closing only part of a road, or only to some users; adding or removing a road, and delays, during a run; roads that
+fill with traffic. Rivers and railways are crossed only at bridges, and roads can be laid automatically without touching the
+ones drawn by hand. Zoning and
 pedestrian streets are separate layers that can overlap.
 
 **More public transport (TBC).** Air that depends on the kind of vehicle and its windows, full vehicles that leave people
