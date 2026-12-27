@@ -13,6 +13,7 @@
 #include "Movement.h"
 #include "Behaviour.h"
 #include "Cars.h"
+#include "Crime.h"
 #include "Governance.h"
 #include "Places.h"
 #include "Punctuality.h"
@@ -52,6 +53,7 @@ public:
 	std::unique_ptr<Governance> governance; //nobody, unless the scenario has a government
 	std::unique_ptr<Money> money;           //the pay that households lose: only if something asks, approval or crime
 	std::unique_ptr<Approval> approval;     //what people think of the government, and how frightened they are, if asked for
+	std::unique_ptr<Crime> crime;           //offences, counted and no more; only if the scenario asks
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;

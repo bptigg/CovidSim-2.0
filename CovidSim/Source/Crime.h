@@ -4,10 +4,21 @@
 // Nothing here changes anything in the town: it gets only const views of it, and takes all its luck from Keyed.h, so a
 // run with crime counted is the same run as one without. See "Crime" in CovidSim/MODEL.md.
 
+#include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
+#include "Agent.h"
+#include "Approval.h"
+#include "Behaviour.h"
+#include "Cars.h"
+#include "Constants.h"
+#include "Enviroment.h"
+#include "Governance.h"
+#include "Money.h"
+#include "Places.h"
 #include "Population.h"
 #include "Scenario.h"
 
@@ -58,22 +69,162 @@ struct crime_traits
 };
 crime_traits traits_of(uint32_t seed, uint32_t person, double uneven);
 
+// The chances today that this adult means to commit each offence: what they would do anyway, and what they are pushed
+// to besides, by low approval, by lost pay (in days' pay) and by having seen a friend at it.
+void chances_today(const crime_settings& crime, const crime_traits& traits, double approval, double hardship,
+	const std::array<bool, crime_settings::DRAWN>& seen_friend, double (&baseline)[crime_settings::DRAWN], double (&pressed)[crime_settings::DRAWN]);
+
+struct crime_moment
+{
+	uint32_t count = 0; // minutes since the run started
+	int of_day = 0;
+	CONSTANTS::DAY_OF_THE_WEEK today = CONSTANTS::DAY_OF_THE_WEEK::MONDAY;
+};
+
+// The town, to be looked at and never changed.
+struct crime_view
+{
+	const Places& places;
+	const Enviroment& world;
+	const Cars& cars;
+	const Behaviour& behaviour;
+	const Governance* governance;
+	const Approval* approval;
+	const Money* money;
+	const std::vector<std::shared_ptr<Agent>>& agents;
+};
+
+// Whether there is anyone to report an offence to.
+inline bool anyone_to_tell(const crime_view& view) { return view.governance != nullptr; }
+
+enum class came_to : uint8_t { DONE, NO_SETTING, NO_TARGET, PUT_OFF, NOT_FOLLOWING };
+
+// What really happened: nobody in the town knows all of this.
+struct true_offence
+{
+	offence what = offence::RULE_BREAKING;
+	came_to result = came_to::DONE;
+	uint32_t minute = 0, offender = 0;
+	bool pressed = false; // or one they would have committed anyway
+	int place = NOWHERE;
+	uint32_t x = 0, y = 0;
+	int victim = NOWHERE, household = NOWHERE; // a person; the home that lost by it
+	uint32_t about = 0;                        // how many grown-ups were there to see
+	bool arson = false;
+	int rule = -1;                             // the choice that was not kept to
+	bool victim_saw = false, known = false, stranger_saw = false;
+	int discovered = -1, reported = -1, recorded = -1; // minute counts
+	bool never_found = false;
+};
+
+// What the police have written down. No offender in it, and no number from the true list, so nobody can peek.
+struct police_record
+{
+	uint32_t number = 0, reported = 0;
+	offence what = offence::RULE_BREAKING;
+	bool arson = false;
+	int place = NOWHERE;
+	uint32_t x = 0, y = 0;
+	int victim = NOWHERE;
+	bool description = false; // somebody saw who did it
+	int suspect = -1;         // only if the one who saw them knows them
+
+	bool operator==(const police_record&) const = default;
+};
+police_record record_of(const true_offence& offence, uint32_t number);
+
+// What happened on one day, for each offence.
+struct crime_day
+{
+	double usual[crime_settings::DRAWN] = {}, pushed[crime_settings::DRAWN] = {}; // chances of meaning to, added up
+	uint32_t tried[crime_settings::DRAWN] = {}, committed[crime_settings::DRAWN] = {}, discovered[crime_settings::DRAWN] = {};
+	uint32_t reported[crime_settings::DRAWN] = {}, recorded[crime_settings::DRAWN] = {};
+};
+
+// What would be expected to happen, added up while pretending.
+struct crime_expected
+{
+	double committed[crime_settings::DRAWN] = {}, discovered[crime_settings::DRAWN] = {};
+	double reported[crime_settings::DRAWN] = {}, recorded[crime_settings::DRAWN] = {};
+};
+
 class Crime
 {
 public:
 	Crime(const scenario& town, const Places& places, const population_plan& population, unsigned int seed);
 
+	// Call once a minute, after anyone has moved and the government has spoken.
+	void pass_a_minute(const crime_moment& moment, const crime_view& view);
+
+	// This person tries this now. Nothing if they are not in the setting for it, or are in no state to: otherwise what
+	// came of it, which goes on the true list too.
+	std::optional<true_offence> attempt(size_t person, offence what, const crime_moment& moment, const crime_view& view);
+
+	const std::vector<true_offence>& all() const { return m_all; }
+	const std::vector<police_record>& records() const { return m_records; }
+	const std::vector<crime_day>& days() const { return m_days; }
+	uint32_t recorded_in_week_ending(int day, offence what) const;
+
 	double willingness(size_t person) const { return m_people[person].traits.willingness; } // 0 for children
 	double baseline_of(size_t person) const { return m_people[person].traits.baseline; }
 
+	// Alive, and not asleep, which is being at home at night.
+	bool awake(const Agent& agent, int of_day) const;
+
+	// For finding base rates: every adult tries every offence every day, and each try counts by the chance they had of
+	// meaning to. Nothing goes on any list.
+	void pretend(bool on) { m_pretending = on; }
+	const crime_expected& expected() const { return m_expected; }
+
 private:
+	static const size_t DRAWN = crime_settings::DRAWN;
+
 	struct suspect_to_be
 	{
 		crime_traits traits;
 		bool adult = false;
+		int house = NOWHERE; // the place they live
+		std::optional<intention> means_to;
+		std::array<int, DRAWN> saw_a_friend{}; // the day, or -1
+		std::array<double, DRAWN> chance{};    // while pretending: of each, today
+		uint8_t still_to_try = 0;              // and one bit for each not yet tried
+		uint32_t tries_from = 0;
+	};
+
+	// One that nobody knows of yet, but somebody may.
+	struct unfound
+	{
+		true_offence what;
+		size_t where_listed = 0;
+		bool in_own_space = false; // the car was
+		double weight = 1;         // while pretending
 	};
 
 	crime_settings m_settings;
 	uint32_t m_seed;
+	uint32_t m_metres_per_square;
 	std::vector<suspect_to_be> m_people;
+	std::vector<size_t> m_homes;                  // place numbers
+	std::vector<std::vector<uint32_t>> m_living_in; // who lives at each place
+	std::vector<true_offence> m_all;
+	std::vector<police_record> m_records;
+	std::vector<crime_day> m_days;
+	std::vector<unfound> m_unfound;
+	crime_expected m_expected;
+	bool m_pretending = false;
+	double m_weight = 1; // of the try being made while pretending
+
+	void start_the_day(const crime_moment& moment, const crime_view& view);
+	crime_day& on(uint32_t minute_count);
+	bool may_offend(size_t person, const crime_moment& moment, const crime_view& view) const;
+	std::pair<uint32_t, uint32_t> where(const Agent& agent, const Places& places) const;
+	double metres(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
+	std::vector<uint32_t> company(uint32_t person, const crime_moment& moment, const crime_view& view) const;
+	std::vector<uint32_t> outdoors_on(uint32_t x, uint32_t y, const crime_view& view) const;
+	std::vector<uint32_t> about(uint32_t x, uint32_t y, uint32_t offender, const crime_moment& moment, const crime_view& view) const;
+	void see(true_offence& offence, const std::vector<uint32_t>& present, bool in_the_home, const crime_moment& moment, const crime_view& view);
+	bool found_out(const unfound& one, const crime_moment& moment, const crime_view& view) const;
+	bool can_ever_be_found(const unfound& one, const crime_view& view) const;
+	void follow_up(unfound one, const crime_moment& moment, const crime_view& view, bool seen);
+	void discovered(unfound& one, const crime_moment& moment, const crime_view& view);
 };

@@ -154,7 +154,8 @@ namespace
 		person.age = age;
 		person.house = house;
 		population.people.assign(20000, person);
-		return Crime(town, Places(), population, 5);
+		town.buildings.push_back(scenario_building()); //a house at 0,0
+		return Crime(town, Places(town), population, 5);
 	}
 }
 
@@ -273,4 +274,454 @@ TEST("crime: only a rule that someone otherwise keeps, and fear does not keep fo
 		CHECK(rule_to_break(1, person, 2, ALL, MIXING, 0) == choice::NO_MIXING);
 	}
 	CHECK(broke[(size_t)choice::MASKS] > 1300 && broke[(size_t)choice::STAY_AT_HOME] > 1300);
+}
+
+namespace
+{
+	using DAY = CONSTANTS::DAY_OF_THE_WEEK;
+	const uint32_t A_DAY = 1440, NOON = 720, NIGHT = 60;
+
+	// A town that is never stepped, in which everyone is dead until a test puts them somewhere. Places are numbered in the
+	// order below, the houses first. The first twenty people are grown-ups and the rest children; nobody lives anywhere
+	// until a test says so.
+	enum : size_t { HOME, NEXT_DOOR, ANOTHER, FAR_HOUSE, SHOP, PARK, WORK, HOSPITAL };
+	struct street
+	{
+		Simulation simulation;
+		population_plan population;
+		crime_settings settings;
+		std::unique_ptr<Crime> crime;
+		uint32_t seed = 3;
+
+		static simulation_options options(const std::vector<measure>& ordered)
+		{
+			scenario_editor editor;
+			editor.start(scenario());
+			std::ostringstream out;
+			for (const char* command : { "place house 0 0", "place house 1 0", "place house 2 0", "place house 30 30", "place shop 5 5 staff=2",
+				"place park 6 6", "place work 7 7", "place hospital 15 5 staff=9", "set cars.owned 1", "set cars.second_car 0", "set government rules" })
+			{
+				std::string problem = run_command(editor, command, out);
+				if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+			}
+			simulation_options options;
+			options.seed = 11;
+			options.town = editor.town();
+			options.town.people = 40;
+			orders what;
+			for (measure each : ordered) what.in_force[(size_t)each] = true;
+			options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
+			return options;
+		}
+
+		explicit street(const std::vector<measure>& ordered = {}) : simulation(options(ordered)), population(simulation.population)
+		{
+			for (size_t i = 0; i < population.people.size(); i++)
+			{
+				population.people[i] = person_plan();
+				population.people[i].age = i < 20 ? 40 : 8;
+				dead(i);
+			}
+			population.houses = { HOME, NEXT_DOOR, ANOTHER, FAR_HOUSE };
+			settings.offences = true;
+			settings.uneven = 0;
+			for (double& rate : settings.rates) rate = 0;
+			settings.staff_notice = settings.victim_sees = settings.other_sees = 0;
+			settings.arson = 0;
+			simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+		}
+		// After saying who lives where and changing any settings.
+		void start()
+		{
+			scenario town = options({}).town;
+			town.crime = settings;
+			crime = std::make_unique<Crime>(town, simulation.places, population, seed);
+		}
+		void lives(size_t person, size_t house) { population.people[person].house = (int)house; }
+		Agent& agent(size_t i) { return *simulation.agents[i]; }
+		void dead(size_t i)
+		{
+			simulation.places.leave(agent(i));
+			agent(i).set_infection_state(Agent::infection_state::DEAD);
+		}
+		void outside(size_t i, uint32_t x, uint32_t y)
+		{
+			agent(i).set_infection_state(Agent::infection_state::SUCEPTIBLE);
+			simulation.places.leave(agent(i));
+			simulation.world->edit_agent_location({ x, y }, agent(i));
+		}
+		void inside(size_t i, size_t place, bool as_staff = false)
+		{
+			agent(i).set_infection_state(Agent::infection_state::SUCEPTIBLE);
+			CHECK(simulation.places.enter(place, agent(i), as_staff));
+		}
+		crime_view view()
+		{
+			return { simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.governance.get(),
+				simulation.approval.get(), simulation.money.get(), simulation.agents };
+		}
+		static crime_moment at(uint32_t count) { return { count, (int)(count % A_DAY), DAY::MONDAY }; }
+		std::optional<true_offence> tries(size_t person, offence what, uint32_t count = NOON) { return crime->attempt(person, what, at(count), view()); }
+		void minute(uint32_t count) { crime->pass_a_minute(at(count), view()); }
+		true_offence last() const { return crime->all().empty() ? true_offence() : crime->all().back(); }
+		bool friends(size_t one, size_t other) const
+		{
+			const auto& list = simulation.behaviour.friends_of(one);
+			return std::find(list.begin(), list.end(), (uint32_t)other) != list.end();
+		}
+		// A grown-up whom nobody here has for a friend, so that what they do to each other is done by strangers.
+		std::vector<size_t> strangers(size_t many) const
+		{
+			std::vector<size_t> found;
+			for (size_t i = 0; i < 20 && found.size() < many; i++)
+			{
+				bool known = false;
+				for (size_t other : found) known = known || friends(i, other) || friends(other, i);
+				if (!known) found.push_back(i);
+			}
+			return found;
+		}
+	};
+}
+
+TEST("crime: each offence happens only in its setting, and needs a target")
+{
+	street town({ measure::STAY_AT_HOME });
+	std::vector<size_t> who = town.strangers(3);
+	size_t me = who[0], you = who[1], them = who[2];
+	town.lives(me, HOME);
+	town.lives(you, NEXT_DOOR);
+	town.settings.near = 1000; //anyone on a square is near
+	town.settings.gathering = 3;
+	town.settings.someone_in = 1; //so that being put off does not come into it
+	town.settings.staff_halve = 0;
+	town.start();
+	auto result = [&](offence what)
+	{
+		auto done = town.tries(me, what);
+		return done ? (int)done->result : -1; //-1 for not in the setting
+	};
+	const int DONE = (int)came_to::DONE, NOTHING = (int)came_to::NO_TARGET, NOT = -1;
+
+	//at home
+	town.inside(me, HOME);
+	CHECK_EQUAL(result(offence::BURGLARY), NOT);
+	CHECK_EQUAL(result(offence::DAMAGE), NOT);
+	CHECK_EQUAL(result(offence::CAR_THEFT), NOT);
+	CHECK_EQUAL(result(offence::SHOPLIFTING), NOT);
+	CHECK_EQUAL(result(offence::THEFT), NOT); //nobody to steal from
+	CHECK_EQUAL(result(offence::ASSAULT), NOT);
+	CHECK_EQUAL(result(offence::DISORDER), NOT);
+
+	//out, with no live neighbour
+	town.outside(me, 3, 3);
+	CHECK_EQUAL(result(offence::BURGLARY), NOTHING);
+	CHECK_EQUAL(result(offence::THEFT), NOT);
+	CHECK_EQUAL(result(offence::ASSAULT), NOT);
+	CHECK_EQUAL(result(offence::DAMAGE), DONE); //there are buildings
+	town.inside(you, NEXT_DOOR);
+	CHECK_EQUAL(result(offence::BURGLARY), DONE);
+	CHECK_EQUAL(town.last().household, (int)NEXT_DOOR);
+
+	//in company
+	town.outside(you, 3, 3);
+	CHECK_EQUAL(result(offence::THEFT), DONE);
+	CHECK_EQUAL(town.last().victim, (int)you);
+	CHECK_EQUAL(result(offence::ASSAULT), DONE);
+	CHECK_EQUAL(result(offence::DISORDER), NOT); //two of them
+	town.outside(them, 3, 3);
+	CHECK_EQUAL(result(offence::DISORDER), DONE);
+	town.lives(you, HOME);
+	town.lives(them, HOME);
+	town.start();
+	CHECK_EQUAL(result(offence::THEFT), NOT); //from their own household
+	CHECK_EQUAL(result(offence::ASSAULT), DONE);
+
+	//shoplifting wants a shop that is serving, which wants someone behind the counter
+	town.inside(me, SHOP);
+	CHECK_EQUAL(result(offence::SHOPLIFTING), NOT);
+	town.inside(them, SHOP, true);
+	CHECK_EQUAL(result(offence::SHOPLIFTING), DONE);
+	CHECK_EQUAL(town.last().place, (int)SHOP);
+
+	//no rule that they keep is in force here, or else there is one to break
+	CHECK_EQUAL(result(offence::RULE_BREAKING), town.simulation.governance->keeps_to(me, measure::STAY_AT_HOME) ? DONE : (int)came_to::NOT_FOLLOWING);
+	street free;
+	free.start();
+	free.outside(0, 3, 3);
+	CHECK(!free.tries(0, offence::RULE_BREAKING));
+}
+
+TEST("crime: a car is taken from another household that is not in it, and damaged where it stands")
+{
+	street town;
+	CHECK(!town.simulation.cars.all().empty());
+	if (town.simulation.cars.all().empty()) return;
+	const Cars::car& car = town.simulation.cars.all()[0];
+	const Places::building& parked = town.simulation.places.at(car.place);
+	uint32_t x = parked.x, y = parked.y;
+	town.settings.reach = 0; //only what is on this square
+	town.start();
+	town.outside(0, x, y);
+	auto done = town.tries(0, offence::CAR_THEFT);
+	CHECK(done && done->result == came_to::DONE);
+	if (done) CHECK_EQUAL(town.simulation.places.at((size_t)done->place).car, true);
+	CHECK(done && done->discovered < 0); //its household is not there
+	town.outside(0, 20, 20);
+	auto none = town.tries(0, offence::CAR_THEFT);
+	CHECK(none && none->result == came_to::NO_TARGET);
+}
+
+TEST("crime: someone in puts off the burglar, after the choosing")
+{
+	size_t went[2] = {};
+	for (int full : { 0, 1 })
+	{
+		street town;
+		for (size_t i = 1; i < 4; i++) town.lives(i, i - 1);
+		town.settings.someone_in = 0.3;
+		town.start();
+		town.outside(0, 3, 3);
+		for (size_t i = 1; i < 4; i++)
+		{
+			if (full) town.inside(i, i - 1);
+			else town.outside(i, 30, 20);
+		}
+		for (uint32_t day = 0; day < 4000; day++)
+		{
+			auto done = town.tries(0, offence::BURGLARY, day * A_DAY + NOON);
+			CHECK(done && (done->result == came_to::DONE || done->result == came_to::PUT_OFF));
+			went[full] += done && done->result == came_to::DONE;
+		}
+	}
+	CHECK_EQUAL(went[0], 4000u);
+	CHECK(went[1] > 1100 && went[1] < 1300);
+}
+
+TEST("crime: nobody offends while dead, asleep, at work, in a car or in hospital, and children and the dead are left alone")
+{
+	street town;
+	town.lives(0, HOME);
+	town.settings.near = 1000;
+	town.settings.other_sees = town.settings.victim_sees = 1;
+	town.start();
+	town.outside(1, 3, 3); //someone to hit
+	CHECK(!town.tries(0, offence::ASSAULT)); //dead
+	town.outside(0, 3, 3);
+	CHECK(town.tries(0, offence::ASSAULT).has_value());
+	town.inside(0, HOME);
+	town.inside(1, HOME);
+	CHECK(!town.tries(0, offence::ASSAULT, NIGHT));
+	CHECK(town.tries(0, offence::ASSAULT, NOON).has_value());
+	town.inside(1, WORK);
+	town.inside(0, WORK, true);
+	CHECK(!town.tries(0, offence::ASSAULT));
+	town.inside(1, HOSPITAL);
+	town.inside(0, HOSPITAL); //as a patient
+	CHECK(!town.tries(0, offence::ASSAULT));
+	if (!town.simulation.cars.all().empty())
+	{
+		size_t car = town.simulation.cars.all()[0].place;
+		town.inside(0, car);
+		town.inside(1, car);
+		CHECK(!town.tries(0, offence::ASSAULT));
+	}
+
+	//a child and a body on the square
+	town.outside(0, 4, 4);
+	town.outside(25, 4, 4);
+	town.outside(2, 4, 4);
+	town.dead(2);
+	town.simulation.world->edit_agent_location({ 4, 4 }, town.agent(2));
+	CHECK(!town.tries(0, offence::ASSAULT));
+	CHECK(!town.tries(0, offence::THEFT));
+	CHECK(!town.tries(25, offence::DAMAGE)); //a child
+	town.outside(3, 4, 4);
+	auto done = town.tries(0, offence::ASSAULT);
+	CHECK(done && done->victim == 3);
+	CHECK(done && done->about == 1);
+}
+
+TEST("crime: someone on a bus is where the bus is")
+{
+	street town;
+	town.settings.reach = 0;
+	town.start();
+	size_t bus = town.simulation.places.add_vehicle(transport_type::BUS, 30);
+	town.simulation.places.move(bus, 30, 30);
+	town.outside(0, 1, 1);
+	town.inside(0, bus);
+	town.lives(1, FAR_HOUSE);
+	town.start();
+	town.outside(1, 9, 9);
+	auto done = town.tries(0, offence::BURGLARY);
+	CHECK(done && done->result == came_to::DONE && done->household == (int)FAR_HOUSE);
+}
+
+TEST("crime: an offence is found out when someone who would know comes to see")
+{
+	street town;
+	town.lives(1, NEXT_DOOR);
+	town.lives(25, NEXT_DOOR);
+	for (size_t house : { HOME, ANOTHER, FAR_HOUSE }) town.lives(30 + house, house); //children only
+	town.settings.reach = 400;
+	town.settings.someone_in = 1;
+	town.start();
+	town.outside(0, 3, 0);
+	town.outside(1, 20, 20);
+	auto done = town.tries(0, offence::BURGLARY);
+	CHECK(done && done->result == came_to::DONE && done->discovered < 0);
+	if (!done) return;
+	size_t which = town.crime->all().size() - 1;
+	CHECK_EQUAL(done->household, (int)NEXT_DOOR); //the only home in reach with anyone living in it
+	town.outside(0, 25, 25);
+	town.inside(25, NEXT_DOOR); //a child
+	town.minute(NOON + 1);
+	CHECK_EQUAL(town.crime->all()[which].discovered, -1);
+	town.inside(1, NEXT_DOOR);
+	town.minute(NOON + 2);
+	CHECK_EQUAL(town.crime->all()[which].discovered, (int)NOON + 2);
+
+	//one in the night, when the household is asleep
+	town.inside(1, NEXT_DOOR);
+	town.outside(0, 3, 0);
+	auto at_night = town.tries(0, offence::BURGLARY, A_DAY + NIGHT);
+	CHECK(at_night && at_night->result == came_to::DONE && at_night->discovered < 0 && !at_night->victim_saw);
+	which = town.crime->all().size() - 1;
+	town.minute(A_DAY + 419);
+	CHECK_EQUAL(town.crime->all()[which].discovered, -1);
+	town.minute(A_DAY + 420);
+	CHECK_EQUAL(town.crime->all()[which].discovered, (int)(A_DAY + 420));
+
+	//damage in the park that nobody saw
+	street park;
+	park.settings.reach = 0;
+	park.start();
+	park.outside(0, 6, 6);
+	auto damage = park.tries(0, offence::DAMAGE);
+	CHECK(damage && damage->result == came_to::DONE && damage->place == (int)PARK && damage->never_found && damage->discovered < 0);
+}
+
+TEST("crime: each push raises only its own offences")
+{
+	crime_settings settings;
+	settings.by_approval = settings.by_hardship = settings.by_friends = 0;
+	crime_traits traits;
+	traits.baseline = traits.willingness = traits.minds_approval = traits.minds_hardship = 1;
+	std::array<bool, crime_settings::DRAWN> seen;
+	seen.fill(true);
+	auto raised = [&](const crime_settings& with)
+	{
+		double baseline[crime_settings::DRAWN], pressed[crime_settings::DRAWN];
+		chances_today(with, traits, 0, 100, seen, baseline, pressed);
+		std::string which;
+		for (size_t o = 0; o < crime_settings::DRAWN; o++)
+		{
+			CHECK_EQUAL(baseline[o], with.rates[o]);
+			which += pressed[o] > 0 ? '1' : '0';
+		}
+		return which;
+	};
+	CHECK_EQUAL(raised(settings), "00000000");
+	crime_settings one = settings;
+	one.by_hardship = 1;
+	CHECK_EQUAL(raised(one), "01111000");
+	one = settings;
+	one.by_approval = 1;
+	CHECK_EQUAL(raised(one), "10000011");
+	one = settings;
+	one.by_friends = 1;
+	CHECK_EQUAL(raised(one), "10000001");
+}
+
+TEST("crime: what is reported changes nothing that happened, and each step can only lose offences")
+{
+	std::vector<std::vector<true_offence>> lists;
+	for (double reports : { 0.0, 1.0, 0.5 })
+	{
+		street town;
+		for (size_t i = 0; i < 12; i++) town.lives(i, i % 3);
+		town.settings.near = 1000;
+		town.settings.other_sees = town.settings.victim_sees = 0.3;
+		for (size_t o = 0; o < crime_settings::DRAWN; o++) { town.settings.rates[o] = o == 0 ? 0 : 0.1; town.settings.reports[o] = reports; }
+		town.start();
+		for (size_t i = 0; i < 12; i++) town.outside(i, (uint32_t)(3 + i % 2), 3);
+		for (uint32_t count = 0; count < 20 * A_DAY; count++) town.minute(count);
+		lists.push_back(town.crime->all());
+		uint32_t committed = 0, discovered = 0, reported = 0, recorded = 0, week = 0;
+		for (const crime_day& day : town.crime->days())
+		{
+			for (size_t o = 0; o < crime_settings::DRAWN; o++)
+			{
+				committed += day.committed[o];
+				discovered += day.discovered[o];
+				reported += day.reported[o];
+				recorded += day.recorded[o];
+			}
+		}
+		for (int o = 0; o < (int)offence::COUNT; o++) week += town.crime->recorded_in_week_ending(19, (offence)o) + town.crime->recorded_in_week_ending(12, (offence)o) + town.crime->recorded_in_week_ending(5, (offence)o);
+		CHECK(committed > 100 && committed >= discovered && discovered >= reported && reported >= recorded);
+		CHECK_EQUAL((size_t)recorded, town.crime->records().size());
+		CHECK_EQUAL(week, recorded); //days 0 to 19, in weeks that do not overlap
+		CHECK_EQUAL(recorded > 0, reports > 0);
+	}
+	CHECK_EQUAL(lists[0].size(), lists[1].size());
+	for (size_t i = 0; i < std::min(lists[0].size(), lists[1].size()); i++)
+	{
+		const true_offence& a = lists[0][i];
+		const true_offence& b = lists[1][i];
+		CHECK(a.what == b.what && a.result == b.result && a.offender == b.offender && a.minute == b.minute && a.place == b.place
+			&& a.victim == b.victim && a.household == b.household && a.known == b.known && a.stranger_saw == b.stranger_saw
+			&& a.victim_saw == b.victim_saw && a.discovered == b.discovered);
+	}
+}
+
+TEST("crime: the police record of an offence that nobody saw says nothing of who did it")
+{
+	true_offence one;
+	one.what = offence::BURGLARY;
+	one.offender = 4;
+	one.reported = 100;
+	police_record record = record_of(one, 1);
+	one.offender = 9;
+	CHECK(record_of(one, 1) == record);
+	CHECK(!record.description && record.suspect == -1);
+	one.known = true;
+	CHECK_EQUAL(record_of(one, 1).suspect, 9);
+}
+
+TEST("crime: pretending expects what would really happen")
+{
+	auto run = [](bool pretending)
+	{
+		street town;
+		for (size_t i = 0; i < 6; i++) town.lives(i, i % 3);
+		town.settings.rates[(size_t)offence::BURGLARY] = 1;
+		town.settings.someone_in = 1;
+		for (double& chance : town.settings.reports) chance = 1;
+		town.start();
+		for (size_t i = 0; i < 6; i++) town.outside(i, 3, 3);
+		town.crime->pretend(pretending);
+		for (uint32_t count = 0; count < 5 * A_DAY; count++) town.minute(count);
+		//and everyone comes home, so that all that can be found is
+		for (size_t i = 0; i < 6; i++) town.inside(i, i % 3);
+		town.minute(5 * A_DAY + NOON);
+		crime_expected found = town.crime->expected();
+		if (!pretending)
+		{
+			for (const true_offence& each : town.crime->all())
+			{
+				found.committed[(size_t)each.what] += each.result == came_to::DONE && each.minute < 5 * A_DAY;
+				found.recorded[(size_t)each.what] += each.recorded >= 0;
+			}
+		}
+		else CHECK(town.crime->all().empty() && town.crime->records().empty());
+		return found;
+	};
+	crime_expected real = run(false), pretended = run(true);
+	size_t burglary = (size_t)offence::BURGLARY;
+	CHECK_EQUAL(real.committed[burglary], 30.0);
+	CHECK_EQUAL(pretended.committed[burglary], real.committed[burglary]);
+	CHECK(real.recorded[burglary] > 0);
+	CHECK_EQUAL(pretended.recorded[burglary], real.recorded[burglary]);
 }

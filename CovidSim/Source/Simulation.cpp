@@ -102,6 +102,8 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_approval(approval.get()); //with or without a government, for the frightened
 	}
 
+	if (options.town.crime.offences) crime = std::make_unique<Crime>(options.town, places, population, options.seed);
+
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
 
@@ -328,6 +330,12 @@ void Simulation::step()
 	take_the_mood(today); //before the government speaks, so that what people think today is about yesterday
 	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	else wear_masks_unasked();
+	//After the government has spoken, so that today's rules are the ones broken. It looks at the town and changes nothing.
+	if (crime != nullptr)
+	{
+		crime->pass_a_minute({ m_minute_count, minute, today },
+			{ places, *world, cars, behaviour, governance.get(), approval.get(), money.get(), agents });
+	}
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
 	world->update_world_clock();
