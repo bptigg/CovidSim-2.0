@@ -582,11 +582,18 @@ than it. A scenario is refused if the way back is too weak to stop that carrying
 **Fear** is kept apart from approval. The same things raise it as raise worry, and it does not matter what the person
 thinks of the government. A town with no government has fear too, from what people see, but nobody there is blamed.
 
-**Who keeps to each rule** is worked out from both at midnight, for masks, for not mixing and for staying at home.
+**Who keeps to each rule** is worked out from both at midnight, for masks, for not mixing, for staying at home and for taking the vaccine.
 `approval.by_approval` and `approval.by_worry` say how much each matters and `approval.mix` how far different rules are
-kept to by different people. All are 0, which gives the same people as `government.compliance` does. At `mix` 0 there is one
-list of people, at 1 a separate one for each rule, and the number who follow at usual approval never changes. **The vaccine
-does not listen yet**, although the share who would accept it is written down.
+kept to by different people. All are 0, which gives the same people as `government.compliance` does for the three rules,
+and as `government.vaccine_uptake` does for the vaccine. At `mix` 0 there is one
+list of people, at 1 a separate one for each rule, and the number who follow at usual approval never changes.
+
+**The vaccine.** Everyone of twelve and over is in line, in the usual order, and is asked once, when there is a dose for
+them. Someone ill keeps their place and is asked when they are over it. Whoever says no is never asked again, even if they
+change their mind, and their dose goes to the next in line: asking only once is an assumption. `approval.mix` does not touch
+the vaccine, and at strengths of 0 the same people have it on the same day as without approval. `vaccine` in `approval.csv`
+is the share of the living, children included, who would say yes if asked that day. It is not the share vaccinated: that
+is in the `vaccinated` file.
 
 **Fear also acts by itself.** With `approval.by_worry` above 0 the most careful of the frightened stay in, going out once
 a day for food or air, or keep apart from other households, with no order and with or without a government. An order

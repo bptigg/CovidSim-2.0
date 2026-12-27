@@ -5,8 +5,8 @@
 // government has this too: people there can still be frightened.
 //
 // Governance and Behaviour read it, to decide who keeps to the orders and who is too frightened to go out or mix without
-// them. The vaccine does not yet. Fear can also keep someone off work or school, or put a mask on them. With every strength,
-// mix, fear_absent and fear_mask at 0 nobody does anything differently.
+// them. Governance also asks it who takes the vaccine when it is their turn. Fear can also keep someone off work or school,
+// or put a mask on them. With every strength, mix, fear_absent and fear_mask at 0 nobody does anything differently.
 
 #include <array>
 #include <cstdint>
