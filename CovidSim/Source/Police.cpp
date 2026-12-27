@@ -40,8 +40,20 @@ const char* name_of(case_end end)
 	return NAMES[(size_t)end];
 }
 
+bool serious(const police_record& record)
+{
+	return record.what == offence::BURGLARY || record.arson || (record.what == offence::ASSAULT && record.injury);
+}
+
+case_end how_it_ends(double luck, double punished, double prison, bool serious, bool repeat)
+{
+	if (luck >= punished) return case_end::NO_ACTION;
+	return (serious || repeat) && luck < prison ? case_end::PRISON : case_end::FINE; //settings check: prison <= punished
+}
+
 Police::Police(const scenario& town, const Places& places, const population_plan& population, bool governed, unsigned int seed)
-	: m_settings(town.crime), m_plan(plan_for(town.crime, governed)), m_seed(seed)
+	: m_settings(town.crime), m_plan(plan_for(town.crime, governed)), m_seed(seed), m_people(population.people),
+	m_fined_before(population.people.size())
 {
 	for (size_t i = 0; i < places.count(); i++) if (places.at(i).is_a_police_station()) m_stations.push_back(i);
 	for (size_t i = 0; i < population.people.size(); i++)
@@ -139,18 +151,32 @@ void Police::arrest(size_t person, uint32_t count, const police_view& view)
 	on(count).held = (uint32_t)m_held.size();
 }
 
-//One holding ends everything that the police have against them
-void Police::release(size_t which, case_end end, uint32_t count, const police_view& view)
+//One holding ends everything that the police have against them, however far along, in one way
+void Police::release(size_t which, uint32_t count, const police_view& view)
 {
 	detainee one = m_held[which];
 	m_held.erase(m_held.begin() + (long)which);
-	std::vector<size_t> open = m_open;
-	for (size_t i : open)
+	std::vector<size_t> theirs;
+	bool grave = false;
+	for (size_t i : m_open)
 	{
-		police_case& file = m_cases[i];
-		if (file.record.suspect != (int)one.person) continue;
-		file.arrested = (int)one.since;
-		file.let_go = (int)count;
+		if (m_cases[i].record.suspect != (int)one.person) continue;
+		theirs.push_back(i);
+		grave = grave || serious(m_cases[i].record);
+	}
+	case_end end = case_end::SUSPECT_DIED;
+	if (!theirs.empty() && !dead(*view.agents[one.person]))
+	{
+		double luck = keyed::luck(m_seed, one.person, one.since, (uint32_t)keyed::purpose::CRIME_OUTCOME);
+		end = how_it_ends(luck, m_settings.punished, m_settings.prison, grave, m_fined_before[one.person]);
+		if (end == case_end::FINE && view.money != nullptr) view.money->take(one.person, m_settings.fine);
+		if (end != case_end::NO_ACTION) m_fined_before[one.person] = true;
+		//there is no prison yet, so a prison result is written down as that and they are let go
+	}
+	for (size_t i : theirs)
+	{
+		m_cases[i].arrested = (int)one.since;
+		m_cases[i].let_go = (int)count;
 		close(i, end, count);
 	}
 	Agent& agent = *view.agents[one.person];
@@ -164,12 +190,26 @@ void Police::end_what_is_over(uint32_t count, const Crime&, const police_view& v
 	for (size_t i = 0; i < m_held.size();)
 	{
 		const Agent& agent = *view.agents[m_held[i].person];
-		if (dead(agent)) release(i, case_end::SUSPECT_DIED, count, view);
-		else if (count >= m_held[i].until || (agent.needs_care() && agent.ready_for_care()) || agent.hurt_needs_bed())
+		if (dead(agent) || count >= m_held[i].until || (agent.needs_care() && agent.ready_for_care()) || agent.hurt_needs_bed())
 		{
-			release(i, case_end::NO_ACTION, count, view);
+			release(i, count, view);
 		}
 		else i++;
+	}
+}
+
+//Whoever is held as their shift begins loses that day's pay, whatever the job: everyone held does. Not those that Harm
+//counts, being hurt or burnt out, nor those the government has sent home.
+void Police::miss_shifts(const crime_moment& moment, const police_view& view)
+{
+	if (view.money == nullptr) return;
+	for (const detainee& one : m_held)
+	{
+		const person_plan& plan = m_people[one.person];
+		if (!plan.staff || plan.daily_place == NOWHERE || moment.of_day != (int)plan.shift_starts || plan.rests_on(moment.today)
+			|| view.agents[one.person]->hurt() || view.behaviour.shut_out(one.person, view.places.at((size_t)plan.daily_place))) continue;
+		view.money->take(one.person, 1);
+		on(moment.count).pay_lost += 1;
 	}
 }
 
@@ -274,6 +314,7 @@ void Police::a_minute_of(officer& who, uint32_t count, const Crime& crime)
 void Police::work(const crime_moment& moment, const Crime& crime, const police_view& view)
 {
 	take_on(moment.count, crime);
+	miss_shifts(moment, view);
 	police_day& today = on(moment.count);
 
 	//once an hour, whatever has been left too long, or can come to nothing

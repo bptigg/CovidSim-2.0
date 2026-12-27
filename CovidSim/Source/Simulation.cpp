@@ -256,7 +256,7 @@ void Simulation::step()
 	change_the_town();
 	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
 	//let go before the cars are run and anyone moves
-	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents });
+	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
 	if (harm != nullptr) cars.start_the_minute(m_minute_count, places);
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
@@ -267,7 +267,7 @@ void Simulation::step()
 	cars.run_cars(places, *world, behaviour, agents, minute);
 	behaviour.clear_away_meet_ups(m_minute_count);
 	//before anyone moves, and with the cars gone that are going
-	if (police != nullptr) police->work({ m_minute_count, minute, today }, *crime, { places, *world, cars, behaviour, agents });
+	if (police != nullptr) police->work({ m_minute_count, minute, today }, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{

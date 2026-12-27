@@ -441,7 +441,11 @@ namespace
 			return { simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.governance.get(),
 				simulation.approval.get(), simulation.money.get(), simulation.agents };
 		}
-		police_view acting() { return { simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents }; }
+		police_view acting()
+		{
+			return { simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents, simulation.money.get(),
+				simulation.approval.get(), simulation.governance.get() };
+		}
 		crime_moment moment(uint32_t count) const { return { count, (int)(count % A_DAY), today }; }
 
 		// Something done out of doors at this minute by one of the others to another: a theft, unless said.
@@ -1217,4 +1221,105 @@ TEST("police: with many arrests no cell is over full, nobody is held over a day,
 	CHECK_EQUAL(long_held, 0u);
 	CHECK_EQUAL(not_there, 0u);
 	CHECK_EQUAL(stuck, 0u);
+}
+
+TEST("police: half are let off, prison is only for the serious and the repeat, and its share never changes who is let off")
+{
+	struct row { double luck; bool serious, repeat; case_end expected; };
+	for (const row& each : { row{ 0.0, false, false, case_end::FINE }, { 0.1, false, false, case_end::FINE }, { 0.1, true, false, case_end::PRISON },
+		{ 0.1, false, true, case_end::PRISON }, { 0.3, true, true, case_end::FINE }, { 0.49, false, false, case_end::FINE },
+		{ 0.5, true, true, case_end::NO_ACTION }, { 0.99, false, false, case_end::NO_ACTION } })
+	{
+		CHECK_EQUAL((int)how_it_ends(each.luck, 0.5, 0.2, each.serious, each.repeat), (int)each.expected);
+	}
+	size_t changed = 0;
+	for (int i = 0; i < 1000; i++)
+	{
+		for (double prison : { 0.0, 0.2, 0.5 })
+		{
+			changed += (how_it_ends(i / 1000.0, 0.5, prison, true, false) == case_end::NO_ACTION) != (i >= 500);
+		}
+	}
+	CHECK_EQUAL(changed, 0u);
+	police_record record;
+	for (size_t i = 0; i < crime_settings::DRAWN; i++)
+	{
+		record.what = (offence)i;
+		record.arson = record.injury = false;
+		CHECK_EQUAL(serious(record), record.what == offence::BURGLARY);
+		record.injury = true;
+		CHECK_EQUAL(serious(record), record.what == offence::BURGLARY || record.what == offence::ASSAULT);
+		record.injury = false;
+		record.arson = record.what == offence::DAMAGE;
+		CHECK_EQUAL(serious(record), record.what == offence::BURGLARY || record.what == offence::DAMAGE);
+	}
+}
+
+namespace
+{
+	// Has the suspect at home and an officer on until they are in a cell, then lets the holding end.
+	void take_and_let_go(desk& town, uint32_t from)
+	{
+		go_home(town, town.others[0]);
+		for (uint32_t count = from; count < from + 3000 && town.police().held().empty(); count++) town.work(count, count + 1);
+		CHECK_EQUAL(town.police().held().size(), 1u);
+		if (town.police().held().empty()) return;
+		town.police().end_what_is_over(town.police().held()[0].until, *town.simulation.crime, town.acting());
+	}
+}
+
+TEST("police: one holding ends every case against them one way, and a fine is taken from the household once")
+{
+	desk town([](crime_settings& c) { quick(c); c.punished = 1; c.prison = 1; c.fine = 3; });
+	size_t who = town.others[0];
+	Money& money = *town.simulation.money;
+	for (uint32_t i = 0; i < 3; i++) town.done(EIGHT + i);
+	town.on(0);
+	town.work(EIGHT + 3, EIGHT + 60);
+	double hardship = money.hardship(who), lost = money.lost(who);
+	Money expected = money;
+	expected.take(who, 3);
+	take_and_let_go(town, EIGHT + 60);
+	for (size_t i = 0; i < 3; i++) CHECK_EQUAL((int)town.file(i).end, (int)case_end::FINE); //no prison for a first small crime
+	CHECK(money.hardship(who) > hardship);
+	CHECK_EQUAL(money.hardship(who), expected.hardship(who));
+	CHECK_EQUAL(money.lost(who), lost);
+	//but having been fined, the next one is prison's
+	town.done(EIGHT + 2000);
+	town.on(0);
+	town.work(EIGHT + 2000, EIGHT + 2060);
+	hardship = money.hardship(who);
+	take_and_let_go(town, EIGHT + 2060);
+	CHECK_EQUAL((int)town.file(3).end, (int)case_end::PRISON);
+	CHECK_EQUAL(money.hardship(who), hardship);
+	CHECK(!town.simulation.behaviour.held(who)); //there being no prison yet, they are let go
+	uint32_t fined = 0, prison = 0;
+	for (const police_day& day : town.police().days()) { fined += day.fined; prison += day.prison; }
+	CHECK_EQUAL(fined, 3u);
+	CHECK_EQUAL(prison, 1u);
+}
+
+TEST("police: a day's pay is lost by whoever is held when their shift begins")
+{
+	for (bool resting : { false, true })
+	{
+		desk town([](crime_settings& c) { c.held_from = c.held_to = 24; });
+		size_t who = 0;
+		for (size_t i : town.others) if (town.simulation.population.people[i].staff) { who = i; break; }
+		const person_plan& plan = town.simulation.population.people[who];
+		CHECK(plan.staff);
+		for (int day = 0; day < 7; day++) if (plan.rests_on((DAY)day) == resting) { town.today = (DAY)day; break; }
+		Money& money = *town.simulation.money;
+		go_home(town, who);
+		uint32_t begins = plan.shift_starts;
+		town.police().arrest(who, (begins + A_DAY - 30) % A_DAY, town.acting());
+		double before = money.hardship(who), lost = money.lost(who);
+		Money expected = money;
+		if (!resting) expected.take(who, 1);
+		uint32_t from = (begins + A_DAY - 30) % A_DAY;
+		for (uint32_t count = from; count < from + 120; count++) town.work(count, count + 1);
+		CHECK_EQUAL(money.hardship(who), expected.hardship(who));
+		CHECK_EQUAL(money.hardship(who) > before, !resting);
+		CHECK_EQUAL(money.lost(who), lost);
+	}
 }

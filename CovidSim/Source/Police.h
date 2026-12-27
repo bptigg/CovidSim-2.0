@@ -11,10 +11,13 @@
 #include <vector>
 
 #include "Agent.h"
+#include "Approval.h"
 #include "Behaviour.h"
 #include "Cars.h"
 #include "Crime.h"
 #include "Enviroment.h"
+#include "Governance.h"
+#include "Money.h"
 #include "Places.h"
 #include "Population.h"
 #include "Scenario.h"
@@ -34,6 +37,13 @@ enum class case_end : uint8_t { OPEN, NOTHING_TO_GO_ON, WITHDRAWN, NOT_IDENTIFIE
 	NO_ACTION, FINE, PRISON };
 const char* name_of(case_stage stage);
 const char* name_of(case_end end);
+
+// Burglary, arson and an assault that injured, which can mean prison the first time.
+bool serious(const police_record& record);
+
+// What becomes of whoever is held, from one draw. Prison is at the bottom of it, so changing that share never changes who
+// is let off.
+case_end how_it_ends(double luck, double punished, double prison, bool serious, bool repeat);
 
 struct police_case
 {
@@ -73,6 +83,7 @@ struct police_day
 	uint32_t nothing_to_go_on = 0, withdrawn = 0, not_identified = 0, not_caught = 0, suspect_died = 0, out_of_time = 0;
 	uint32_t arrests = 0, held = 0; // held: at the end of it
 	uint32_t no_action = 0, fined = 0, prison = 0; // cases, by how they ended
+	double pay_lost = 0;                           // days' pay missed by those held
 };
 
 // The town, which arrests change.
@@ -83,6 +94,9 @@ struct police_view
 	const Cars& cars;
 	Behaviour& behaviour;
 	const std::vector<std::shared_ptr<Agent>>& agents;
+	Money* money = nullptr;             // where fines and missed pay go
+	Approval* approval = nullptr;       // if asked for
+	Governance* governance = nullptr;   // whose rules are being broken
 };
 
 class Police
@@ -123,6 +137,8 @@ private:
 	std::vector<size_t> m_open;       // those not closed
 	std::vector<officer> m_officers;  // in person order
 	std::vector<size_t> m_stations;   // place numbers
+	std::vector<person_plan> m_people;
+	std::vector<bool> m_fined_before; // or given prison, for a crime: what makes the next one a repeat
 	std::vector<detainee> m_held;
 	std::vector<police_day> m_days;
 	size_t m_taken = 0; // records looked at
@@ -132,7 +148,8 @@ private:
 	bool on_duty(const officer& one, const crime_moment& moment, const police_view& view) const;
 	bool can_be_worked(const police_case& one, const police_view& view) const;
 	int choose(const police_view& view) const; // the case the next free officer takes, or NOWHERE
-	void release(size_t which, case_end end, uint32_t count, const police_view& view); // the one so far down those held
+	void release(size_t which, uint32_t count, const police_view& view); // the one so far down those held
+	void miss_shifts(const crime_moment& moment, const police_view& view);
 	void a_minute_of(officer& one, uint32_t count, const Crime& crime);
 	void close(size_t which, case_end end, uint32_t count);
 	void free_the_officer(police_case& one);
