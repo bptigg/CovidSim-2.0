@@ -6,6 +6,7 @@
 
 #include "harness.h"
 
+#include "Crime.h"
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Scenario.h"
@@ -138,4 +139,138 @@ TEST("crime: lost pay is counted when crime needs it, with or without approval")
 	}
 	CHECK(staff > 0);
 	CHECK(pressed > 0);
+}
+
+namespace
+{
+	// A town made for its traits only, with everybody this age and in this house or none.
+	Crime traits_town(uint32_t age, int house, double uneven)
+	{
+		scenario town;
+		town.crime.uneven = uneven;
+		population_plan population;
+		population.houses = { 0 };
+		person_plan person;
+		person.age = age;
+		person.house = house;
+		population.people.assign(20000, person);
+		return Crime(town, Places(), population, 5);
+	}
+}
+
+TEST("crime: pressure only adds to what people would have done anyway")
+{
+	double rates[crime_settings::DRAWN] = { 0.02, 0.03, 0.01, 0.01, 0.01, 0.02, 0.01, 0.01 };
+	double pushed[crime_settings::DRAWN] = { 0.05, 0.02, 0, 0.04, 0, 0, 0.03, 0.01 };
+	double none[crime_settings::DRAWN] = {};
+	size_t baseline = 0, lost = 0, added = 0, nothing = 0;
+	for (uint32_t person = 0; person < 1000; person++)
+	{
+		for (uint32_t day = 0; day < 100; day++)
+		{
+			auto alone = crime_today(rates, none, 3, person, day), both = crime_today(rates, pushed, 3, person, day);
+			nothing += crime_today(none, none, 3, person, day).has_value();
+			if (alone)
+			{
+				baseline++;
+				lost += !both || both->what != alone->what || both->minute_of_day != alone->minute_of_day || both->pressed;
+				CHECK(!alone->pressed && alone->minute_of_day < 1440);
+			}
+			else added += both.has_value() && both->pressed;
+		}
+	}
+	CHECK(baseline > 11000 && baseline < 13000);
+	CHECK(added > 12000);
+	CHECK_EQUAL(lost, 0u);
+	CHECK_EQUAL(nothing, 0u);
+}
+
+TEST("crime: who is inclined to offend comes from the seed alone, and averages out")
+{
+	for (double uneven : { 0.0, 0.5 })
+	{
+		double baseline = 0, hardship = 0;
+		size_t willing = 0;
+		for (uint32_t person = 0; person < 100000; person++)
+		{
+			crime_traits traits = traits_of(9, person, uneven);
+			baseline += traits.baseline;
+			hardship += traits.minds_hardship;
+			willing += traits.willingness > 0.67;
+			if (uneven == 0) CHECK_EQUAL(traits.baseline, 1.0);
+		}
+		CHECK(std::abs(baseline / 100000 - 1) < 0.02);
+		CHECK(std::abs(hardship / 100000 - 0.5) < 0.01);
+		CHECK(willing > 11500 && willing < 13500); //one in eight
+	}
+	Crime housed = traits_town(40, 0, 0.5), homeless = traits_town(70, NOWHERE, 0.5), children = traits_town(12, 0, 0.5);
+	for (size_t i = 0; i < 20000; i++)
+	{
+		CHECK_EQUAL(housed.willingness(i), homeless.willingness(i));
+		CHECK_EQUAL(housed.baseline_of(i), homeless.baseline_of(i));
+		CHECK_EQUAL(children.willingness(i), 0.0);
+		CHECK_EQUAL(children.baseline_of(i), 0.0);
+	}
+}
+
+TEST("crime: a burglar chooses a home first, and only then is put off by someone being in")
+{
+	auto goes = [](int occupied, int homes)
+	{
+		std::vector<crime_target> there;
+		for (uint32_t id = 0; id < (uint32_t)homes; id++) there.push_back({ id, 1, (int)id < occupied ? 0.3 : 1 });
+		double went = 0;
+		for (uint32_t offender = 0; offender < 40000; offender++)
+		{
+			auto chosen = choose_target(there, offender * 7919, 2);
+			CHECK(chosen.has_value());
+			went += chosen && goes_ahead(4, offender, 2, chosen->go);
+			//neither the order of the list nor another home leaving changes the choice
+			std::vector<crime_target> turned(there.rbegin(), there.rend());
+			CHECK_EQUAL(choose_target(turned, offender * 7919, 2)->id, chosen->id);
+			turned.erase(turned.begin() + (turned.front().id == chosen->id ? 1 : 0));
+			CHECK_EQUAL(choose_target(turned, offender * 7919, 2)->id, chosen->id);
+		}
+		return went / 40000;
+	};
+	CHECK_EQUAL(goes(0, 4), 1.0);
+	CHECK(std::abs(goes(2, 4) - 0.65) < 0.02);
+	CHECK(std::abs(goes(4, 4) - 0.3) < 0.02);
+	CHECK(!choose_target({}, 1, 1).has_value());
+	CHECK_EQUAL(put_off_by(0, 2), 1.0);
+	CHECK_EQUAL(put_off_by(2, 2), 0.5);
+	CHECK_EQUAL(put_off_by(50, 0), 1.0);
+}
+
+TEST("crime: a report is drawn once, so reporting less never adds one, and with nobody to tell it stops")
+{
+	size_t recorded = 0;
+	for (uint32_t offender = 0; offender < 10000; offender++)
+	{
+		crime_stage low = how_far(true, 1, offender, 3, 0.3, 0.8, true), high = how_far(true, 1, offender, 3, 0.6, 0.8, true);
+		CHECK(low <= high);
+		recorded += low == crime_stage::RECORDED;
+		CHECK(how_far(true, 1, offender, 3, 1, 1, false) == crime_stage::DISCOVERED);
+		CHECK(how_far(false, 1, offender, 3, 1, 1, true) == crime_stage::HIDDEN);
+	}
+	CHECK(recorded > 2200 && recorded < 2600); //0.3 x 0.8
+}
+
+TEST("crime: only a rule that someone otherwise keeps, and fear does not keep for them, can be broken")
+{
+	const uint8_t MASKS = 1 << (int)choice::MASKS, MIXING = 1 << (int)choice::NO_MIXING, HOME = 1 << (int)choice::STAY_AT_HOME;
+	const uint8_t ALL = MASKS | MIXING | HOME;
+	size_t broke[3] = {};
+	for (uint32_t person = 0; person < 3000; person++)
+	{
+		CHECK(!rule_to_break(1, person, 2, 0, ALL, 0));
+		CHECK(!rule_to_break(1, person, 2, ALL, 0, 0));
+		CHECK(!rule_to_break(1, person, 2, ALL, ALL, ALL));
+		CHECK(!rule_to_break(1, person, 2, MIXING, ALL, MIXING));
+		auto rule = rule_to_break(1, person, 2, ALL, ALL, 0);
+		CHECK(rule && *rule != choice::NO_MIXING); //they would still be at home
+		if (rule) broke[(size_t)*rule]++;
+		CHECK(rule_to_break(1, person, 2, ALL, MIXING, 0) == choice::NO_MIXING);
+	}
+	CHECK(broke[(size_t)choice::MASKS] > 1300 && broke[(size_t)choice::STAY_AT_HOME] > 1300);
 }
