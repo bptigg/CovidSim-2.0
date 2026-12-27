@@ -314,3 +314,15 @@ TEST("beds: a run writes down who had none")
 	fs::remove(path);
 	fs::remove(said);
 }
+
+TEST("beds: a new hospital has as many as it holds, until somebody says otherwise")
+{
+	scenario town = town_from({ "place hospital 9 9 large", "place hospital 12 9 capacity=30", "place hospital 15 9 beds=0", "place shop 6 6",
+		"fill hospital 20 20 21 20 capacity=8", "change 12 9 size=small" }, 40);
+	CHECK_EQUAL(town.buildings[0].beds, town.buildings[0].capacity);
+	CHECK(town.buildings[0].beds > 0);
+	CHECK_EQUAL(town.buildings[1].beds, 30u); //somebody chose how many it holds, so its size does not change that
+	CHECK_EQUAL(town.buildings[2].beds, 0u);
+	CHECK_EQUAL(town.buildings[3].beds, 0u);
+	CHECK_EQUAL(town.buildings[5].beds, 8u);
+}

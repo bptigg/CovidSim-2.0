@@ -445,6 +445,16 @@ The program prints how many cars went another way during a journey and how many 
 
 What slow roads do to the disease has not been measured, and nothing has been fitted again.
 
+## Hospital beds
+
+A hospital has `beds`, for patients only. Staff always get in, however full it is, and take up none of them. With every
+bed in the town taken, someone who needs one stays at home, and is more likely to die. They are counted once for each
+illness, in `no hospital bed.csv`. The government's figure for beds in use goes by the same beds.
+
+A hospital placed in the editor has as many beds as its capacity until somebody says otherwise (`change x y beds=N`). One
+from a file made before there were beds, or with `beds=0`, works as it always did: patients and staff share the capacity,
+and a full one turns its own staff away. The program says so when it opens one.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that

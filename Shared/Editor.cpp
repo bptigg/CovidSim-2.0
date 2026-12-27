@@ -98,7 +98,7 @@ namespace
 		building.opens = details.opens.value_or(0);
 		building.closes = details.closes.value_or(0);
 		building.garden = type == building_type::HOUSE && details.garden.value_or(false);
-		building.beds = details.beds.value_or(0);
+		building.beds = details.beds.value_or(type == building_type::HOSPITAL ? building.capacity : 0);
 		return building;
 	}
 
