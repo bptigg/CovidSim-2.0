@@ -34,6 +34,7 @@ struct person_needs
 	double supplies = 0.3; // the shopping
 };
 
+class Approval;
 class Governance;
 class Routes;
 class Travel;
@@ -67,6 +68,9 @@ public:
 	// Whose orders people follow, or nothing for nobody's. It must outlast this.
 	void set_governance(const Governance* governance) { m_governance = governance; }
 
+	// Whose fear keeps them in or apart without being told, or nothing for nobody's. It must outlast this.
+	void set_approval(const Approval* approval) { m_approval = approval; }
+
 	// How people reckon how long it takes to get anywhere. It must outlast this, and has to be set before anyone moves.
 	void set_travel(const Travel* travel) { m_travel = travel; }
 
@@ -75,8 +79,11 @@ public:
 
 	// Whether this person is free to meet people from other households on purpose: calling on a friend, going to a
 	// club, sharing a car, or anything else arranged between them. Always, with no government; otherwise as they are told, if they
-	// are the sort to do as they are told.
+	// are the sort to do as they are told. Fear can keep them apart with or without one.
 	bool may_meet(size_t person) const;
+
+	// Whether they would go to this kind of place on an outing of their own, by their orders and by their fear.
+	bool may_go_to(size_t person, building_type type, bool been_out_today) const;
 
 	// Where this person should be now, as a place number, or NOWHERE if they have nowhere to be.
 	int where_to_be(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
@@ -175,6 +182,7 @@ private:
 		std::vector<uint32_t> meeting_up; // and those they have said they will come to, and not yet set off for
 	};
 
+	const Approval* m_approval = nullptr;
 	const Governance* m_governance = nullptr;
 	const Routes* m_routes = nullptr;
 	const Travel* m_travel = nullptr;

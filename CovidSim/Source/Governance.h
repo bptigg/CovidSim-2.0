@@ -34,6 +34,9 @@ std::vector<uint32_t> most_willing_first(const Behaviour& behaviour, size_t peop
 // are eating and drinking.
 bool masks_worn_in(const Places::building& place);
 
+// Where someone who is staying at home still goes, once a day: for the shopping or some air, as England was told in March 2020.
+bool allowed_while_staying_in(building_type type, bool been_out_today);
+
 class Governance
 {
 public:

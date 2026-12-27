@@ -4,7 +4,8 @@
 // Worked out once a day at midnight, about the day that has just ended, before the government speaks. A town with no
 // government has this too: people there can still be frightened.
 //
-// So far it is only written down. Nobody does anything differently because of it.
+// Governance and Behaviour read it, to decide who keeps to the orders and who is too frightened to go out or mix without
+// them. The vaccine does not yet. With every strength and mix at 0 nobody does anything differently.
 
 #include <array>
 #include <cstdint>

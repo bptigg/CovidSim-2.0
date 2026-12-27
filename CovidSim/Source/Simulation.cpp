@@ -98,6 +98,7 @@ Simulation::Simulation(const simulation_options& options)
 		money = std::make_unique<Money>(options.town.money, population);
 		approval = std::make_unique<Approval>(options.town, behaviour, options.seed);
 		if (governance != nullptr) governance->set_approval(approval.get());
+		behaviour.set_approval(approval.get()); //with or without a government, for the frightened
 	}
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });

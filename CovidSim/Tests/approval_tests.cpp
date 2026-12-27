@@ -646,6 +646,102 @@ TEST("approval: people who stop following take their masks off, and fear puts no
 	for (const Agent* agent : other.inside) CHECK_EQUAL(agent->lets_out(), 1.0);
 }
 
+namespace
+{
+	// Where someone with this strength of fear has had a day of it, thinking nothing of the government, and Behaviour has been told.
+	approval_settings frightened_distrusters(choice what)
+	{
+		approval_settings settings = switched_on();
+		settings.worry_close = 1;
+		settings.by_worry[(size_t)what] = 0.5;
+		settings.by_approval[(size_t)what] = 1;
+		return settings;
+	}
+}
+
+TEST("approval: a frightened person who distrusts the government stays in, with nobody asking")
+{
+	for (choice what : { choice::STAY_AT_HOME, choice::NO_MIXING })
+	{
+		town_hall hall(frightened_distrusters(what));
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			hall.news[i].someone_close_ill = true;
+			for (P part : ALL_PARTS) hall.approval.nudge(i, part, -5);
+		}
+		hall.days(1);
+		Behaviour& behaviour = hall.simulation.behaviour;
+		behaviour.set_approval(&hall.approval);
+		size_t afraid = 0;
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			bool a = what == choice::STAY_AT_HOME ? hall.approval.stays_in_unasked(i) : hall.approval.keeps_apart_unasked(i);
+			bool in = a && what == choice::STAY_AT_HOME;
+			afraid += a;
+			CHECK_EQUAL(behaviour.may_go_to(i, building_type::PUB, false), !in);
+			CHECK(behaviour.may_go_to(i, building_type::SUPERMARKET, false));
+			CHECK_EQUAL(behaviour.may_go_to(i, building_type::SUPERMARKET, true), !in);
+			CHECK_EQUAL(behaviour.may_meet(i), !a);
+		}
+		CHECK_EQUAL(afraid, 100u);
+	}
+}
+
+TEST("approval: an order does not free those who would stay in anyway")
+{
+	simulation_options options = told({ measure::STAY_AT_HOME }, frightened_distrusters(choice::STAY_AT_HOME));
+	options.town.government.compliance = 0.3;
+	Simulation simulation(options);
+	simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+	a_day(*simulation.approval, 1, -5, true);
+	size_t freed_by_the_order_alone = 0;
+	for (size_t i = 0; i < PEOPLE; i++)
+	{
+		if (!simulation.approval->stays_in_unasked(i)) continue;
+		CHECK(!simulation.behaviour.may_go_to(i, building_type::PUB, false));
+		if (!simulation.approval->follows(i, choice::STAY_AT_HOME))
+		{
+			freed_by_the_order_alone++;
+			CHECK(simulation.governance->may_go_to(i, building_type::PUB, false));
+		}
+	}
+	CHECK(freed_by_the_order_alone > 0);
+}
+
+TEST("approval: in a frightened town with no government the pub is empty and the supermarket is not")
+{
+	for (double strength : { 0.0, 1.0 })
+	{
+		simulation_options options = governed_town(true);
+		options.town.government = government_settings(); //nobody governs
+		options.town.approval.worry_seen = 1;            //one day of rising illness, and everyone is as frightened as can be
+		options.town.approval.worry_at = 0.001;
+		options.town.approval.by_worry[(size_t)choice::STAY_AT_HOME] = strength;
+		Simulation simulation(options);
+		CHECK(simulation.governance == nullptr);
+		simulation.step(); //the first midnight, before anyone is ill, so that there is a rise to see
+		simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
+		size_t pub = 0, supermarket = 0;
+		for (int minute = 1; minute < 3 * 1440; minute++)
+		{
+			simulation.step();
+			if (minute < 1440 + 420) continue;
+			for (const Places::building& place : simulation.places.all())
+			{
+				if (place.station || place.vehicle) continue;
+				if (place.type == building_type::PUB) pub += place.inside.size() - place.staff_inside;
+				if (place.type == building_type::SUPERMARKET) supermarket += place.inside.size() - place.staff_inside;
+			}
+		}
+		if (strength == 0) CHECK(pub > 0);
+		else
+		{
+			CHECK_EQUAL(pub, 0u);
+			CHECK(supermarket > 0);
+		}
+	}
+}
+
 TEST("approval: with no strengths and no mix, a run with it is the same run, draw for draw")
 {
 	auto run = [](const simulation_options& options)

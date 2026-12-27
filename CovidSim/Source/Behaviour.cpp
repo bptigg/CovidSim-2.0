@@ -4,6 +4,7 @@
 #include <map>
 #include <cmath>
 
+#include "Approval.h"
 #include "Governance.h"
 #include "Random.h"
 #include "Routes.h"
@@ -464,7 +465,14 @@ bool Behaviour::working_now(size_t person, int place, int minute_of_day, CONSTAN
 
 bool Behaviour::may_meet(size_t person) const
 {
+	if (m_approval != nullptr && m_approval->keeps_apart_unasked(person)) return false; //too frightened, whatever the orders are
 	return m_governance == nullptr || m_governance->may_mix(person);
+}
+
+bool Behaviour::may_go_to(size_t person, building_type type, bool been_out_today) const
+{
+	if (m_approval != nullptr && m_approval->stays_in_unasked(person) && !allowed_while_staying_in(type, been_out_today)) return false;
+	return m_governance == nullptr || m_governance->may_go_to(person, type, been_out_today);
 }
 
 void Behaviour::give_up(size_t person)
@@ -762,7 +770,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 			score *= GARDEN_INSTEAD;
 		}
 		if (score <= 0.01) continue;
-		if (m_governance != nullptr && !m_governance->may_go_to(person, going.type, who.went_out_on_day == today)) continue;
+		if (!may_go_to(person, going.type, who.went_out_on_day == today)) continue;
 
 		shortlist& found = ideas[undecided].places;
 		look_around(going.type, x, y, minute_of_day, day, places, found);

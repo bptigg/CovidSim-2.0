@@ -52,6 +52,12 @@ bool masks_worn_in(const Places::building& place)
 	}
 }
 
+bool allowed_while_staying_in(building_type type, bool been_out_today)
+{
+	if (been_out_today) return false; //once a day
+	return type == B::SUPERMARKET || type == B::SHOP || type == B::PARK || type == B::NATURE_RESERVE;
+}
+
 std::vector<uint32_t> most_willing_first(const Behaviour& behaviour, size_t people)
 {
 	std::vector<uint32_t> line(people);
@@ -260,8 +266,7 @@ bool Governance::sent_home(size_t person, const Places::building& daily_place) c
 bool Governance::may_go_to(size_t person, building_type type, bool been_out_today) const
 {
 	if (!m_orders.has(measure::STAY_AT_HOME) || !keeps_to(person, measure::STAY_AT_HOME)) return true;
-	if (been_out_today) return false; //once a day, for the shopping or some air, as England was told in March 2020
-	return type == B::SUPERMARKET || type == B::SHOP || type == B::PARK || type == B::NATURE_RESERVE;
+	return allowed_while_staying_in(type, been_out_today);
 }
 
 bool Governance::may_mix(size_t person) const
