@@ -95,3 +95,153 @@ TEST("beds: only a hospital has any")
 	CHECK_EQUAL(run_command(editor, "change 5 5 beds=3", out), "Only a hospital has beds.");
 	CHECK_EQUAL(run_command(editor, "change 6 6 beds=3", out), "Only a hospital has beds.");
 }
+
+namespace
+{
+	size_t the_hospital(const Simulation& simulation)
+	{
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			const Places::building& place = simulation.places.at(i);
+			if (!place.station && !place.vehicle && place.type == B::HOSPITAL) return i;
+		}
+		return 0;
+	}
+
+	// Two hundred grown-ups, a hospital with forty staff and these beds, and nobody catching anything from anybody.
+	simulation_options hospital_town(const std::string& details, unsigned int seed)
+	{
+		simulation_options options;
+		options.seed = seed;
+		options.town = town_from({ "fill house 0 0 9 9 large", "place hospital 20 5 staff=40 " + details }, 200);
+		change_scenario(options.town, "ages", "0,0,100,0,0");
+		change_scenario(options.town, "disease.death_chance", "0,0,0,0,0");
+		options.town.disease.infection_chance = 0;
+		options.town.disease.infectious_mean = 6 * 1440;
+		options.town.disease.infectious_sd = 0;
+		return options;
+	}
+
+	// Ill enough to need a bed from this minute until they are over it. The illness begins now.
+	void badly_ill(Simulation& simulation, const std::vector<std::shared_ptr<Agent>>& who)
+	{
+		simulation.infection->start_them_off(who);
+		for (auto& agent : who)
+		{
+			agent->set_needs_care(true);
+			agent->set_ready_for_care(true);
+		}
+	}
+
+	// People who do not work at the hospital, or anywhere else if there is nowhere else.
+	std::vector<std::shared_ptr<Agent>> not_staff(const Simulation& simulation, size_t many)
+	{
+		std::vector<std::shared_ptr<Agent>> some;
+		for (size_t i = 0; i < simulation.agents.size() && some.size() < many; i++)
+		{
+			if (!simulation.population.people[i].staff) some.push_back(simulation.agents[i]);
+		}
+		return some;
+	}
+}
+
+TEST("beds: when every bed is taken no patient gets in, and all the staff still do")
+{
+	for (bool staff_first : { true, false })
+	{
+		Places places(town_from({ "place hospital 5 5 capacity=10 beds=10" }, 20));
+		Agent patients[11], staff[5];
+		if (staff_first) for (Agent& one : staff) CHECK(places.enter(0, one, true));
+		for (int i = 0; i < 10; i++) CHECK(places.enter(0, patients[i], false));
+		CHECK(!places.enter(0, patients[10], false)); //the eleventh has no bed
+		if (!staff_first) for (Agent& one : staff) CHECK(places.enter(0, one, true));
+		CHECK_EQUAL(places.at(0).inside.size(), 15u);
+		CHECK_EQUAL(places.at(0).staff_inside, 5u);
+		places.leave(patients[3]);
+		CHECK(places.enter(0, patients[10], false)); //and has one when somebody goes home
+	}
+}
+
+TEST("beds: a hospital with none set shares its capacity between patients and staff, as it always did")
+{
+	Places places(town_from({ "place hospital 5 5 capacity=3 beds=0" }, 20));
+	Agent one, two, three, four;
+	CHECK(places.enter(0, one, true));
+	CHECK(places.enter(0, two, false));
+	CHECK(places.enter(0, three, false));
+	CHECK(!places.enter(0, four, true));
+	CHECK(!places.enter(0, four, false));
+}
+
+TEST("beds: the government counts beds, not the room")
+{
+	simulation_options options = hospital_town("capacity=100 beds=30", 61);
+	options.town.government.model = government_model::RULES;
+	Simulation simulation(options);
+	CHECK_EQUAL(simulation.governance->what_it_knows().hospital_beds, 30u);
+	options.town.buildings.back().beds = 0;
+	Simulation before(options);
+	CHECK_EQUAL(before.governance->what_it_knows().hospital_beds, 100u);
+}
+
+TEST("beds: a full hospital keeps its staff, and never holds more patients than it has beds")
+{
+	Simulation simulation(hospital_town("capacity=6 beds=6", 62));
+	size_t hospital = the_hospital(simulation);
+	badly_ill(simulation, not_staff(simulation, 20));
+	size_t too_many = 0, most = 0, most_staff = 0, off_duty = 0;
+	for (int minute = 0; minute < 2 * 1440; minute++)
+	{
+		simulation.step();
+		const Places::building& place = simulation.places.at(hospital);
+		size_t patients = 0;
+		for (Agent* agent : place.inside)
+		{
+			patients += agent->in_hospital();
+			off_duty += agent->in_hospital() && !agent->needs_care(); //a nurse whose shift is over is not a patient
+		}
+		too_many += patients > 6;
+		most = std::max(most, patients);
+		most_staff = std::max(most_staff, (size_t)place.staff_inside);
+	}
+	CHECK_EQUAL(most, 6u);
+	CHECK_EQUAL(too_many, 0u);
+	CHECK_EQUAL(off_duty, 0u);
+	CHECK(most_staff > 6); //more than would ever have fitted in with them
+}
+
+TEST("beds: a nurse taken badly ill when every bed is taken goes home, and takes one when there is one")
+{
+	Simulation simulation(hospital_town("capacity=6 beds=6", 63));
+	size_t hospital = the_hospital(simulation);
+	std::vector<std::shared_ptr<Agent>> ill = not_staff(simulation, 6);
+	badly_ill(simulation, ill);
+	std::shared_ptr<Agent> nurse;
+	for (int minute = 0; minute < 2 * 1440 && nurse == nullptr; minute++)
+	{
+		simulation.step();
+		const Places::building& place = simulation.places.at(hospital);
+		if (place.inside.size() - place.staff_inside < 6) continue;
+		for (auto& agent : simulation.agents) if (nurse == nullptr && agent->get_inside() == (int)hospital && agent->working_here()) nurse = agent;
+	}
+	CHECK(nurse != nullptr);
+	if (nurse == nullptr) return;
+
+	ill.push_back(nurse);
+	nurse->set_infection_state(Agent::infection_state::INFECTED);
+	nurse->set_recovery_time(6 * 1440);
+	nurse->set_needs_care(true);
+	nurse->set_ready_for_care(true);
+	simulation.step();
+	CHECK(!nurse->in_hospital());
+	CHECK(!nurse->working_here());
+	int home = (int)simulation.population.houses[(size_t)simulation.population.people[nurse->number()].house];
+	for (int minute = 0; minute < 120 && nurse->get_inside() != home; minute++) simulation.step();
+	CHECK_EQUAL(nurse->get_inside(), home);
+	CHECK_EQUAL(simulation.places.at(hospital).inside.size() - simulation.places.at(hospital).staff_inside, 6u);
+
+	ill[0]->set_needs_care(false); //one of the others is over the worst
+	ill[0]->set_ready_for_care(false);
+	for (int minute = 0; minute < 240 && !nurse->in_hospital(); minute++) simulation.step();
+	CHECK(nurse->in_hospital());
+}

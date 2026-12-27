@@ -173,7 +173,9 @@ void Simulation::step()
 			if (can_change && !here.station && !here.vehicle && agent.working_here() != working_here)
 			{
 				places.leave(agent);
-				places.enter((size_t)wanted, agent, working_here); //there is room: they were in it
+				//There is room. Staff always fit where they already were, and nobody on the staff stays as a patient unless
+				//Behaviour has just found them a bed.
+				places.enter((size_t)wanted, agent, working_here);
 			}
 			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;

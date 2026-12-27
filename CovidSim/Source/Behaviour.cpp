@@ -617,7 +617,7 @@ void Behaviour::look_around(building_type type, uint32_t x, uint32_t y, int minu
 	{
 		size_t where = of_this_kind[rng::Random_number(0, (int)of_this_kind.size())];
 		const Places::building& place = places.at(where);
-		if (place.inside.size() >= place.capacity) continue;
+		if (!place.has_room(false)) continue;
 		if (!places.serving(where, minute_of_day, day)) continue;
 		double at_least = m_routes->at_least(x, y, place.x, place.y);
 		if (found.count == 0 || at_least < found.choices[found.likeliest].at_least) found.likeliest = found.count;

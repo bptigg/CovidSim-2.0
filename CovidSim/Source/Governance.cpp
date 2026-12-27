@@ -97,7 +97,7 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 	m_today.people = (uint32_t)m_people.size();
 	for (const Places::building& place : places.all())
 	{
-		if (place.type == B::HOSPITAL && !place.station && !place.vehicle) m_today.hospital_beds += place.capacity;
+		if (place.type == B::HOSPITAL && !place.station && !place.vehicle) m_today.hospital_beds += place.beds > 0 ? place.beds : place.capacity;
 	}
 }
 

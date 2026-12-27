@@ -78,6 +78,7 @@ Places::Places(const scenario& town)
 		to.closes = from.closes;
 		to.staff_needed = from.staff;
 		to.garden = from.garden;
+		to.beds = from.beds;
 		to.air = air_in(from.type);
 		to.built_for = to.capacity;
 		to.shared_air = shared_air_of(to.air, to.built_for);
@@ -177,13 +178,18 @@ void Places::shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_
 	ends = (from + length * (shift + 1) / place.shifts) % MINUTES_IN_DAY;
 }
 
+bool Places::building::has_room(bool as_staff) const
+{
+	if (beds > 0) return as_staff || inside.size() - staff_inside < beds;
+	//A house can always squeeze in a visitor or two beyond the people who live there, which is how friends call on
+	//one another. Everywhere else is full when it is full.
+	return inside.size() < (is_a_home() ? capacity + VISITORS_FIT_IN : capacity);
+}
+
 bool Places::enter(size_t which, Agent& agent, bool as_staff)
 {
 	building& place = m_buildings[which];
-	//A house can always squeeze in a visitor or two beyond the people who live there, which is how friends call on
-	//one another. Everywhere else is full when it is full.
-	uint32_t room = place.is_a_home() ? place.capacity + VISITORS_FIT_IN : place.capacity;
-	if (place.inside.size() >= room)
+	if (!place.has_room(as_staff))
 	{
 		return false;
 	}

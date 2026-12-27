@@ -50,6 +50,7 @@ public:
 		uint32_t staff_needed = 0;
 		uint32_t shifts = 1;            // how many shifts it takes to cover the hours
 		bool garden = false;            // houses only: somewhere of their own to sit outside
+		uint32_t beds = 0;              // hospitals only: for patients alone; 0 if they share the capacity with the staff
 		bool ordered_shut = false;      // the government has shut it to the public
 		air_space air{};                // how people share air here
 		double shared_air = 0;          // how much of one person's breath each person breathes a minute, worked out once
@@ -59,6 +60,9 @@ public:
 		//Stations and vehicles have a building type too, which means nothing, so asking for the type alone is a trap.
 		bool is_a_home() const { return type == building_type::HOUSE && !station && !vehicle; }
 		bool always_open() const { return opens == closes; }
+
+		//Whether one more could come in. Where there are beds, only patients take them up, and staff always get in.
+		bool has_room(bool as_staff) const;
 		work_pattern pattern() const { return station ? work_pattern::SHIFTS : pattern_for(type); }
 	};
 
