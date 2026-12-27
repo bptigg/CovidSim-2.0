@@ -95,7 +95,7 @@ private:
 	uint32_t m_hospital_staff = 0;
 	int m_ppe_ordered_on = -1;
 
-	std::vector<uint32_t> m_queue; // those still to be vaccinated, first in line first
+	std::vector<uint32_t> m_queue; // those still to be vaccinated or asked, first in line first
 	double m_doses = 0;
 	uint32_t m_doses_given = 0;
 

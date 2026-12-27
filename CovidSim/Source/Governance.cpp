@@ -78,7 +78,7 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 	: m_settings(town.government), m_luck(seed ^ 0x60F0u), m_government(std::move(government)), m_people(population.people.size())
 {
 	//Those who do as they are told are the readiest to, down to the share of people the scenario says. The same people are
-	//the first to accept a vaccine.
+	//the first to accept a vaccine, unless what they think or fear counts (Approval).
 	std::vector<uint32_t> by_willingness = most_willing_first(behaviour, m_people.size());
 	size_t comply = (size_t)std::lround(m_settings.compliance * m_people.size());
 	size_t accept = (size_t)std::lround(m_settings.vaccine_uptake * m_people.size());
@@ -92,7 +92,8 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 		who.old_enough_for_a_mask = ::old_enough_for_a_mask(plan.age);
 		who.key_worker = m_luck.Chance(m_settings.key_workers);
 		if (plan.staff && plan.daily_place != NOWHERE && places.at((size_t)plan.daily_place).type == B::HOSPITAL) m_hospital_staff++;
-		if (rank < accept && plan.age >= VACCINE_AGE) m_queue.push_back(i);
+		//With approval everyone old enough is in line, and says yes or no when their turn comes
+		if ((rank < accept || town.approval.on) && plan.age >= VACCINE_AGE) m_queue.push_back(i);
 	}
 
 	//Whoever nurses the sick is vaccinated first, and then everyone else from the oldest down
@@ -180,6 +181,7 @@ void Governance::vaccinate(int day, const std::vector<std::shared_ptr<Agent>>& a
 		if (health == Agent::infection_state::DEAD) return true;
 		if (health == Agent::infection_state::INFECTED) return false; //they keep their place until they are over it
 		if (m_doses + NEARLY < 1) return false;
+		if (m_approval != nullptr && !m_approval->follows(person, choice::VACCINE)) return true; //asked once, and that is their answer
 		m_doses -= 1;
 		m_doses_given++;
 		m_people[person].dosed_on = day;

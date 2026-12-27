@@ -520,10 +520,11 @@ namespace
 		orders decide(const situation&) override { return what; }
 	};
 
-	simulation_options told(const std::vector<measure>& measures, const approval_settings& settings)
+	simulation_options told(const std::vector<measure>& measures, const approval_settings& settings, bool vaccinate = false)
 	{
 		orders what;
 		for (measure each : measures) what.in_force[(size_t)each] = true;
+		what.vaccinate = vaccinate;
 		simulation_options options = governed_town(true);
 		options.town.approval = settings;
 		options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
@@ -540,6 +541,22 @@ namespace
 			for (P part : ALL_PARTS) approval.nudge(i, part, change);
 		}
 		approval.start_the_day(day, orders(), town_news(), news);
+	}
+
+	// Old enough for the vaccine, and not ill, so that they are asked when their turn comes.
+	bool can_be_asked(const Simulation& simulation, size_t i)
+	{
+		return simulation.population.people[i].age >= 12 && simulation.agents[i]->get_infection_state() != Agent::infection_state::INFECTED;
+	}
+
+	// Half say yes when nothing has happened, and everyone moves by exactly what they are pushed.
+	simulation_options offered_a_vaccine(approval_settings settings, double a_day)
+	{
+		settings.spread = settings.lopsided = 0;
+		simulation_options options = told({}, settings, true);
+		options.town.government.vaccine_uptake = 0.5;
+		options.town.government.vaccine_a_day = a_day;
+		return options; //there is a vaccine from day 1: see governed_town
 	}
 }
 
@@ -591,6 +608,114 @@ TEST("approval: with some mix, people keep to one rule and not another")
 		}
 		if (mixing_ordered && home_ordered) CHECK(one_and_not_the_other > 0); //about 40
 	}
+}
+
+TEST("approval: what people think and fear decides who takes the vaccine, whatever the mix")
+{
+	struct row { double change, by_approval, by_worry, worry_close; size_t say_yes; };
+	const row rows[] = {
+		{ -0.2525, 1, 0, 0, 50 },
+		{ 0, 1, 0, 0, 100 },
+		{ 0.2475, 1, 0, 0, 150 },
+		{ -1, 0, 1, 0.2475, 150 }, //frightened, and thinking nothing of the government
+	};
+	std::vector<bool> before(PEOPLE, false);
+	for (size_t r = 0; r < 4; r++)
+	{
+		std::vector<bool> at_no_mix;
+		for (double mix : { 0.0, 1.0 })
+		{
+			approval_settings settings = switched_on();
+			settings.mix = mix;
+			settings.by_approval[(size_t)choice::VACCINE] = rows[r].by_approval;
+			settings.by_worry[(size_t)choice::VACCINE] = rows[r].by_worry;
+			settings.worry_close = rows[r].worry_close;
+			Simulation simulation(offered_a_vaccine(settings, 1));
+			simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+			a_day(*simulation.approval, 1, rows[r].change, rows[r].worry_close > 0);
+			simulation.governance->pass_a_minute(1440, simulation.places, simulation.agents);
+			size_t say_yes = 0, vaccinated = 0;
+			std::vector<bool> had_it(PEOPLE);
+			for (size_t i = 0; i < PEOPLE; i++)
+			{
+				bool yes = simulation.approval->follows(i, choice::VACCINE);
+				say_yes += yes;
+				had_it[i] = simulation.governance->vaccinated(i);
+				vaccinated += had_it[i];
+				CHECK_EQUAL(had_it[i], can_be_asked(simulation, i) && yes);
+			}
+			CHECK_EQUAL(say_yes, rows[r].say_yes);
+			CHECK_EQUAL((size_t)simulation.governance->doses_given(), vaccinated); //a refusal used no dose
+			if (mix == 0) at_no_mix = had_it;
+			else CHECK(had_it == at_no_mix);
+		}
+		if (r < 3)
+		{
+			for (size_t i = 0; i < PEOPLE; i++) CHECK(!before[i] || at_no_mix[i]);
+			before = at_no_mix;
+		}
+	}
+}
+
+TEST("approval: people are asked about the vaccine once, and only when there is a dose for them")
+{
+	approval_settings settings = switched_on();
+	settings.by_approval[(size_t)choice::VACCINE] = 1;
+	Simulation simulation(offered_a_vaccine(settings, 0.05));
+	auto pass = [&](int day) { simulation.governance->pass_a_minute(day * 1440, simulation.places, simulation.agents); };
+	pass(0);
+	a_day(*simulation.approval, 1, -0.2525, false);
+	pass(1);
+	CHECK_EQUAL(simulation.governance->doses_given(), 10u); //refusals used none
+
+	auto hospital_staff = [&](size_t i)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		return plan.staff && plan.daily_place != NOWHERE && simulation.places.at((size_t)plan.daily_place).type == building_type::HOSPITAL;
+	};
+	int youngest = 1000;
+	std::vector<bool> said_yes(PEOPLE);
+	for (size_t i = 0; i < PEOPLE; i++)
+	{
+		said_yes[i] = simulation.approval->follows(i, choice::VACCINE);
+		if (simulation.governance->vaccinated(i) && !hospital_staff(i)) youngest = std::min(youngest, (int)simulation.population.people[i].age);
+	}
+	CHECK(youngest < 1000);
+
+	a_day(*simulation.approval, 2, 1, false);
+	for (size_t i = 0; i < PEOPLE; i++) CHECK(simulation.approval->follows(i, choice::VACCINE));
+	for (int day = 2; day <= 30; day++) pass(day);
+	size_t asked_later = 0;
+	for (size_t i = 0; i < PEOPLE; i++)
+	{
+		if (!can_be_asked(simulation, i) || hospital_staff(i)) continue;
+		int age = (int)simulation.population.people[i].age;
+		if (age < youngest) //no dose was left for them on day 1, so they had not been asked
+		{
+			asked_later++;
+			CHECK(simulation.governance->vaccinated(i));
+		}
+		else if (age > youngest) CHECK_EQUAL(simulation.governance->vaccinated(i), (bool)said_yes[i]);
+	}
+	CHECK(asked_later > 0);
+}
+
+TEST("approval: with nothing depending on it, the same people are vaccinated on the same day")
+{
+	approval_settings off, on = switched_on();
+	Simulation without(offered_a_vaccine(off, 0.013)), with(offered_a_vaccine(on, 0.013));
+	for (int day = 0; day <= 60; day++)
+	{
+		if (day > 0) a_day(*with.approval, day, -0.1, true);
+		without.governance->pass_a_minute(day * 1440, without.places, without.agents);
+		with.governance->pass_a_minute(day * 1440, with.places, with.agents);
+		for (size_t i = 0; i < PEOPLE; i++) CHECK_EQUAL(with.governance->vaccinated(i), without.governance->vaccinated(i));
+		CHECK_EQUAL(with.governance->doses_given(), without.governance->doses_given());
+	}
+	CHECK(without.governance->doses_given() > 0);
+	bool somebody_missed = false;
+	for (size_t i = 0; i < PEOPLE; i++) somebody_missed = somebody_missed || (can_be_asked(without, i) && !without.governance->vaccinated(i));
+	CHECK(somebody_missed);
 }
 
 TEST("approval: people who stop following take their masks off, and by_worry alone puts none on unless they are ordered")
@@ -765,9 +890,20 @@ TEST("approval: with no strengths and no mix, a run with it is the same run, dra
 	auto unafraid = [](simulation_options options) { options.town.approval.fear_absent = options.town.approval.fear_mask = 0; return options; };
 	uint64_t without = run(governed_town(false));
 	CHECK_EQUAL(run(unafraid(governed_town(true))), without);
-	simulation_options vaccine = unafraid(governed_town(true)); //the vaccine does not listen yet
-	vaccine.town.approval.by_approval[(size_t)choice::VACCINE] = vaccine.town.approval.by_worry[(size_t)choice::VACCINE] = 1;
-	CHECK_EQUAL(run(vaccine), without);
+	//a vaccine for everyone on the second day, that works at once, so that who has it shows
+	auto quick = [](simulation_options options)
+	{
+		options.town.government.vaccine_uptake = 0.5;
+		options.town.government.vaccine_a_day = 1;
+		options.town.government.vaccine_takes = 0;
+		return options;
+	};
+	uint64_t half_say_yes = run(quick(governed_town(false)));
+	CHECK_EQUAL(run(quick(unafraid(governed_town(true)))), half_say_yes);
+	simulation_options frightened = quick(unafraid(governed_town(true)));
+	frightened.town.approval.worry_close = 1;
+	frightened.town.approval.by_worry[(size_t)choice::VACCINE] = 1;
+	CHECK(run(frightened) != half_say_yes);
 	simulation_options mixed = unafraid(governed_town(true)); //but who keeps to which order does
 	mixed.town.approval.mix = 1;
 	CHECK(run(mixed) != without);
