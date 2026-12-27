@@ -956,3 +956,74 @@ TEST("crime: a damaged place is shut to everyone, whatever the government says")
 		}
 	}
 }
+
+TEST("crime: what it costs comes off a household's pay, and never counts twice")
+{
+	using DAY = CONSTANTS::DAY_OF_THE_WEEK;
+	enum : int { PUB, OFFICE, SCHOOL };
+	scenario_editor editor;
+	editor.start(scenario());
+	std::ostringstream out;
+	for (const char* command : { "place pub 5 5 staff=5", "place work 9 9 staff=5", "place primary-school 3 3 staff=2" })
+	{
+		CHECK_EQUAL(run_command(editor, command, out), "");
+	}
+	Places places(editor.town());
+	population_plan population;
+	population.houses = { 0, 1, 2, 3 }; //only how many there are matters here
+	auto person = [&](int house, int works, uint8_t rest_days = 0)
+	{
+		person_plan plan;
+		plan.age = 40;
+		plan.house = house;
+		plan.daily_place = works;
+		plan.staff = works != NOWHERE;
+		plan.rest_days = rest_days;
+		population.people.push_back(plan);
+	};
+	person(0, PUB);
+	person(0, PUB);
+	person(1, OFFICE);
+	person(2, NOWHERE);
+	person(3, SCHOOL);
+	person(NOWHERE, PUB, 1 << (int)DAY::MONDAY);
+	std::vector<std::shared_ptr<Agent>> agents;
+	for (size_t i = 0; i < population.people.size(); i++) agents.push_back(std::make_shared<Agent>());
+	money_settings settings;
+
+	Money taken(settings, population);
+	taken.take(1, 1); //one of two earners
+	taken.take(2, 1);
+	taken.take(3, 0.2); //nobody earns there, so it is a whole day's pay
+	CHECK_EQUAL(taken.hardship(0), 0.5);
+	CHECK_EQUAL(taken.hardship(2), 1.0);
+	CHECK_EQUAL(taken.hardship(3), 0.2);
+	for (size_t i = 0; i < population.people.size(); i++) CHECK_EQUAL(taken.lost(i), 0.0);
+
+	//kept from work by crime: only where they do not pay for a day not worked, and not on a day off
+	Money kept(settings, population);
+	std::vector<bool> from_work = { true, false, true, true, true, true };
+	kept.end_the_day(places, DAY::MONDAY, agents, {}, from_work);
+	CHECK_EQUAL(kept.hardship(0), 0.5); //the pub
+	CHECK_EQUAL(kept.hardship(2), 0.0); //the office works from home
+	CHECK_EQUAL(kept.hardship(4), 0.0); //and government pay goes on
+	CHECK_EQUAL(kept.hardship(5), 0.0); //a day off
+	for (size_t i = 0; i < population.people.size(); i++) CHECK_EQUAL(kept.lost(i), 0.0);
+
+	//hurt, or burnt out, and shut by order besides: the day is lost once
+	places.order_shut(PUB, true);
+	Money shut(settings, population), both(settings, population);
+	shut.end_the_day(places, DAY::TUESDAY, agents);
+	both.end_the_day(places, DAY::TUESDAY, agents, {}, from_work);
+	for (size_t i = 0; i < population.people.size(); i++)
+	{
+		CHECK_EQUAL(both.hardship(i), shut.hardship(i));
+		CHECK_EQUAL(both.lost(i), shut.lost(i));
+	}
+	CHECK_EQUAL(both.lost(0), 1.0);
+	//as when fear kept them off
+	places.order_shut(PUB, false);
+	Money afraid(settings, population);
+	afraid.end_the_day(places, DAY::TUESDAY, agents, { true }, from_work);
+	CHECK_EQUAL(afraid.hardship(0), 0.5);
+}

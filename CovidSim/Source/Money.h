@@ -23,8 +23,12 @@ public:
 	Money(const money_settings& settings, const population_plan& population);
 
 	// Call once a day at midnight, before the government speaks, with the day of the week that has just ended.
+	// Those kept from work are whom crime has hurt, or burnt out: they lose the day where it is not paid for.
 	void end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,
-		const std::vector<bool>& stayed_off = {});
+		const std::vector<bool>& stayed_off = {}, const std::vector<bool>& kept_from_work = {});
+
+	// Takes money from this person's household: this many days' pay of one of its earners, or whole ones where nobody earns.
+	void take(size_t person, double days);
 
 	// All of these are for the household this person lives in, and in days' pay for each of its earners: 1 means that
 	// everyone there who works lost the whole of the day.
