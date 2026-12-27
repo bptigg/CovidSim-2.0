@@ -51,21 +51,26 @@ bool masks_worn_in(const Places::building& place)
 	}
 }
 
-Governance::Governance(const scenario& town, const Places& places, const population_plan& population, const Behaviour& behaviour,
-	std::unique_ptr<Government> government, unsigned int seed)
-	: m_settings(town.government), m_luck(seed ^ 0x60F0u), m_government(std::move(government)), m_people(population.people.size())
+std::vector<uint32_t> most_willing_first(const Behaviour& behaviour, size_t people)
 {
-	std::vector<uint32_t> by_willingness(m_people.size());
-	std::iota(by_willingness.begin(), by_willingness.end(), 0);
-
-	//Who does as they are told is not luck: it is the careful and the conscientious, in that order, down to the share
-	//of people the scenario says. The same people are the first to accept a vaccine.
+	std::vector<uint32_t> line(people);
+	std::iota(line.begin(), line.end(), 0);
 	auto willing = [&behaviour](uint32_t person)
 	{
 		const person_traits& traits = behaviour.traits(person);
 		return traits.caution + traits.conscientiousness;
 	};
-	std::stable_sort(by_willingness.begin(), by_willingness.end(), [&](uint32_t one, uint32_t other) { return willing(one) > willing(other); });
+	std::stable_sort(line.begin(), line.end(), [&](uint32_t one, uint32_t other) { return willing(one) > willing(other); });
+	return line;
+}
+
+Governance::Governance(const scenario& town, const Places& places, const population_plan& population, const Behaviour& behaviour,
+	std::unique_ptr<Government> government, unsigned int seed)
+	: m_settings(town.government), m_luck(seed ^ 0x60F0u), m_government(std::move(government)), m_people(population.people.size())
+{
+	//Those who do as they are told are the readiest to, down to the share of people the scenario says. The same people are
+	//the first to accept a vaccine.
+	std::vector<uint32_t> by_willingness = most_willing_first(behaviour, m_people.size());
 	size_t comply = (size_t)std::lround(m_settings.compliance * m_people.size());
 	size_t accept = (size_t)std::lround(m_settings.vaccine_uptake * m_people.size());
 

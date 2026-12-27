@@ -6,9 +6,12 @@
 
 #include "harness.h"
 
+#include "Approval.h"
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Keyed.h"
 #include "Scenario.h"
+#include "Simulation.h"
 
 using harness::temp_file;
 
@@ -90,4 +93,306 @@ TEST("approval: settings that make no sense are refused")
 	CHECK(!run_command(editor, "set approval.drift 0.04", out).empty()); //too weak for how hard everything pushes
 	CHECK_EQUAL(run_command(editor, "set approval.lopsided 0.5", out), "");
 	CHECK_EQUAL(run_command(editor, "set approval.drift 0.04", out), "");
+}
+
+namespace
+{
+	const size_t PEOPLE = 200;
+
+	// A town's worth of people with opinions, and made-up news. Nobody moves: only the days pass.
+	struct town_hall
+	{
+		Simulation simulation;
+		Approval approval;
+		orders in_force;
+		town_news town;
+		std::vector<person_news> news;
+		int day = 0;
+
+		static simulation_options options(const approval_settings& settings)
+		{
+			simulation_options options;
+			options.seed = 7;
+			options.town.people = PEOPLE;
+			options.town.approval = settings;
+			return options;
+		}
+		explicit town_hall(const approval_settings& settings) : simulation(options(settings)),
+			approval(options(settings).town, simulation.behaviour, 7), news(PEOPLE)
+		{
+			town.governed = true;
+			approval.start_the_day(day++, orders(), town_news(), news);
+		}
+		void days(int many) { for (; many > 0; many--) approval.start_the_day(day++, in_force, town, news); }
+		void order(measure what, bool on) { in_force.in_force[(size_t)what] = on; }
+	};
+
+	approval_settings switched_on()
+	{
+		approval_settings settings;
+		settings.on = true;
+		return settings;
+	}
+
+	using P = approval_part;
+	const P ALL_PARTS[] = { P::TRUST, P::WORRY, P::PATIENCE, P::MONEY, P::FAIRNESS };
+	bool near(double one, double other) { return std::abs(one - other) < 1e-9; }
+}
+
+TEST("approval: keyed luck is the same on every computer, and evenly spread")
+{
+	CHECK_EQUAL(keyed::scatter(0), 16294208416658607535u); //the first number that splitmix64 gives from 0
+	CHECK(keyed::luck(1, 2, 3, 4) == keyed::luck(1, 2, 3, 4));
+	double sum = 0;
+	size_t low = 0;
+	for (uint32_t person = 0; person < 10000; person++)
+	{
+		double luck = keyed::luck(1, person, 0, 1);
+		CHECK(luck >= 0 && luck < 1);
+		sum += luck;
+		low += luck < 0.1;
+	}
+	CHECK(std::abs(sum / 10000 - 0.5) < 0.02);
+	CHECK(low > 850 && low < 1150);
+	for (auto [seed, person, day, why] : { std::array{ 2u, 2u, 3u, 4u }, { 1u, 3u, 3u, 4u }, { 1u, 2u, 4u, 4u }, { 1u, 2u, 3u, 5u } })
+	{
+		CHECK(keyed::luck(seed, person, day, why) != keyed::luck(1, 2, 3, 4));
+	}
+}
+
+TEST("approval: with nothing happening everyone thinks what they usually do, and the usual people do as they are told")
+{
+	approval_settings settings = switched_on();
+	for (double& strength : settings.by_approval) strength = 1;
+	for (double& strength : settings.by_worry) strength = 1;
+	settings.moves[(size_t)P::TRUST] = false; //which would rise while the orders stay the same
+	town_hall hall(settings);
+	hall.days(30);
+	std::vector<uint32_t> line = most_willing_first(hall.simulation.behaviour, PEOPLE);
+	for (size_t place = 0; place < PEOPLE; place++)
+	{
+		uint32_t person = line[place];
+		CHECK(near(hall.approval.of(person), hall.approval.usual(person)));
+		CHECK(hall.approval.usual(person) >= 0.3 && hall.approval.usual(person) <= 0.7);
+		for (choice what : { choice::MASKS, choice::NO_MIXING, choice::STAY_AT_HOME }) CHECK_EQUAL(hall.approval.follows(person, what), place < 160); //80%
+		CHECK_EQUAL(hall.approval.follows(person, choice::VACCINE), place < 170);
+		CHECK(!hall.approval.unasked(person, choice::STAY_AT_HOME));
+	}
+}
+
+TEST("approval: mix changes who keeps to each rule, and never how many")
+{
+	std::vector<size_t> both;
+	for (double mix : { 0.0, 0.5, 1.0 })
+	{
+		approval_settings settings = switched_on();
+		settings.mix = mix;
+		town_hall hall(settings);
+		size_t masks = 0, mixing = 0, together = 0;
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			bool one = hall.approval.follows(i, choice::MASKS), other = hall.approval.follows(i, choice::NO_MIXING);
+			masks += one;
+			mixing += other;
+			together += one && other;
+		}
+		CHECK_EQUAL(masks, 160u);
+		CHECK_EQUAL(mixing, 160u);
+		both.push_back(together);
+	}
+	CHECK_EQUAL(both[0], 160u);
+	CHECK(both[1] < 160); //about 136 and 128, but who is where in line differs between Linux and Windows
+	CHECK(both[2] < 150);
+}
+
+TEST("approval: each thing that happens moves its own part, the right way, and nothing else")
+{
+	struct happening { P part; bool up; std::function<void(town_hall&)> what; };
+	const happening HAPPENINGS[] = {
+		{ P::TRUST, true, [](town_hall& hall) { hall.days(20); } },                                       //steady orders
+		{ P::TRUST, false, [](town_hall& hall) { hall.order(measure::MASKS, true); hall.days(3); hall.order(measure::MASKS, false); hall.days(1); } },
+		{ P::TRUST, false, [](town_hall& hall) { hall.news[0].no_bed_close = true; hall.days(1); } },
+		{ P::TRUST, false, [](town_hall& hall) { hall.town.no_bed = 0.5; hall.days(1); } },
+		{ P::WORRY, true, [](town_hall& hall) { hall.town.visibly_ill = 0.02; hall.days(1); } },
+		{ P::WORRY, true, [](town_hall& hall) { hall.town.reported = 0.02; hall.days(1); } },
+		{ P::WORRY, true, [](town_hall& hall) { hall.news[0].someone_close_ill = true; hall.days(1); } },
+		{ P::PATIENCE, false, [](town_hall& hall) { hall.order(measure::NO_MIXING, true); hall.days(1); } },
+		{ P::PATIENCE, false, [](town_hall& hall) { hall.order(measure::STAY_AT_HOME, true); hall.days(1); } },
+		{ P::MONEY, false, [](town_hall& hall) { hall.news[0].pay_lost = 1; hall.days(1); } },
+		{ P::MONEY, true, [](town_hall& hall) { hall.news[0].pay_covered = 1; hall.days(1); } },
+	};
+	approval_settings settings = switched_on();
+	settings.trust_no_bed_close = settings.trust_no_bed_town = 0.05;
+	for (const happening& one : HAPPENINGS)
+	{
+		town_hall hall(settings);
+		one.what(hall);
+		double usual = hall.approval.usual(0);
+		for (P part : ALL_PARTS)
+		{
+			double moved = hall.approval.part(0, part) - usual;
+			if (part == one.part) CHECK(one.up ? moved > 0.001 : moved < -0.001);
+			else CHECK(near(moved, 0));
+		}
+		CHECK_EQUAL(hall.approval.fear(0) > 0, one.part == P::WORRY);
+	}
+
+	//work or school shut to them wears out their patience, and is unfair if it is not shut to others
+	town_hall alone(settings), everyone(settings);
+	alone.news[0].kept_away = true;
+	for (person_news& news : everyone.news) news.kept_away = true;
+	for (town_hall* hall : { &alone, &everyone })
+	{
+		hall->days(5);
+		CHECK(hall->approval.part(0, P::PATIENCE) < hall->approval.usual(0));
+		CHECK_EQUAL(hall->approval.part(0, P::FAIRNESS) < hall->approval.usual(0) - 1e-9, hall == &alone);
+		CHECK(near(hall->approval.part(0, P::MONEY), hall->approval.usual(0)));
+	}
+}
+
+TEST("approval: an order that goes back on itself costs trust within a fortnight of its last change, and not after")
+{
+	for (int days : { 1, 13, 14, 20 })
+	{
+		town_hall hall(switched_on());
+		hall.order(measure::SHUT_SHOPS, true);
+		hall.days(days);
+		double before = hall.approval.part(0, P::TRUST);
+		hall.order(measure::SHUT_SHOPS, false);
+		hall.days(1);
+		CHECK_EQUAL(hall.approval.part(0, P::TRUST) < before - 0.05, days < 14);
+	}
+	town_hall hall(switched_on()); //two different orders are not a reversal
+	hall.order(measure::SHUT_SHOPS, true);
+	hall.days(1);
+	hall.order(measure::MASKS, true);
+	hall.days(1);
+	CHECK(near(hall.approval.part(0, P::TRUST), hall.approval.usual(0)));
+}
+
+TEST("approval: with no government people are still frightened by what they see, and blame nobody")
+{
+	approval_settings settings = switched_on();
+	settings.trust_no_bed_close = settings.trust_no_bed_town = 0.05;
+	town_hall nobody(settings), governed(settings);
+	nobody.town.governed = false;
+	for (town_hall* hall : { &nobody, &governed })
+	{
+		hall->town.visibly_ill = 0.05;
+		hall->town.no_bed = 1;
+		hall->news[0].no_bed_close = true;
+	}
+	governed.town.reported = 0.02; //what the government says comes on top
+	nobody.days(3);
+	governed.days(3);
+	CHECK(nobody.approval.fear(0) > 0.01);
+	CHECK(governed.approval.fear(0) > nobody.approval.fear(0) * 1.5);
+	CHECK(near(nobody.approval.part(0, P::TRUST), nobody.approval.usual(0)));
+	CHECK(governed.approval.part(0, P::TRUST) < governed.approval.usual(0) - 0.05);
+
+	//illness that stays high but stops rising frightens nobody any further
+	double worst = 0;
+	for (int day = 0; day < 40; day++) { nobody.days(1); worst = std::max(worst, nobody.approval.fear(0)); }
+	CHECK(nobody.approval.fear(0) < worst / 2);
+}
+
+namespace
+{
+	// Sixty hard days, with something of everything in them and not the same for everybody, and then peace.
+	void hard_days(town_hall& hall, int from, int until)
+	{
+		for (int day = from; day < until; day++)
+		{
+			bool hard = day < 60;
+			hall.order(measure::NO_MIXING, hard);
+			hall.order(measure::MASKS, hard && day / 5 % 2 == 0);
+			hall.town.visibly_ill = hard ? 0.002 * day : 0;
+			hall.town.reported = hard ? 0.004 : 0;
+			for (size_t i = 0; i < PEOPLE; i++)
+			{
+				hall.news[i].kept_away = hard && i % 3 == 0;
+				hall.news[i].pay_lost = hard && i % 6 == 0 ? 1 : 0;
+				hall.news[i].someone_close_ill = hard && (i + (size_t)day) % 4 == 0;
+			}
+			hall.days(1);
+		}
+	}
+}
+
+TEST("approval: a part that is switched off never moves, and still counts")
+{
+	for (P off : ALL_PARTS)
+	{
+		approval_settings settings = switched_on();
+		settings.moves[(size_t)off] = false;
+		town_hall hall(settings);
+		hard_days(hall, 0, 40);
+		for (size_t i = 0; i < PEOPLE; i++) CHECK_EQUAL(hall.approval.part(i, off), hall.approval.usual(i));
+		double sum = 0;
+		for (P part : ALL_PARTS) sum += hall.approval.part(0, part);
+		CHECK(near(hall.approval.of(0), sum / 5));
+	}
+}
+
+TEST("approval: a push that is there never leaves anyone on the wrong side of where they would be without it")
+{
+	using S = approval_settings;
+	struct driver { P part; bool up; double S::* strength; };
+	const driver DRIVERS[] = { { P::TRUST, false, &S::trust_reversal }, { P::TRUST, true, &S::trust_steady }, { P::WORRY, true, &S::worry_seen },
+		{ P::WORRY, true, &S::worry_cases }, { P::WORRY, true, &S::worry_close }, { P::PATIENCE, false, &S::patience_restricted },
+		{ P::MONEY, false, &S::money_lost }, { P::FAIRNESS, false, &S::fairness_hit } };
+	for (const driver& one : DRIVERS)
+	{
+		approval_settings settings = switched_on();
+		for (P part : ALL_PARTS) settings.moves[(size_t)part] = part == one.part; //only this part, on the same news
+		town_hall with(settings);
+		settings.*one.strength = 0;
+		town_hall without(settings);
+		size_t wrong = 0;
+		for (int day = 0; day < 90; day++)
+		{
+			hard_days(with, day, day + 1);
+			hard_days(without, day, day + 1);
+			for (size_t i = 0; i < PEOPLE; i++)
+			{
+				double more = with.approval.of(i) - without.approval.of(i);
+				wrong += one.up ? more < -1e-9 : more > 1e-9;
+			}
+		}
+		CHECK_EQUAL(wrong, 0u);
+	}
+}
+
+TEST("approval: two towns that start far apart come together, and everyone gets over it in the end")
+{
+	town_hall low(switched_on()), high(switched_on());
+	for (size_t i = 0; i < PEOPLE; i++) for (P part : ALL_PARTS) { low.approval.nudge(i, part, -0.3); high.approval.nudge(i, part, 0.3); }
+	hard_days(low, 0, 1);
+	hard_days(high, 0, 1);
+	double apart = high.approval.summary().approval - low.approval.summary().approval;
+	CHECK(apart > 0.4); //to begin with
+	hard_days(low, 1, 120);
+	hard_days(high, 1, 120);
+	CHECK(std::abs(high.approval.summary().approval - low.approval.summary().approval) < 0.1);
+
+	town_hall hall(switched_on());
+	double usual = hall.approval.summary().approval;
+	hard_days(hall, 0, 60);
+	double worst = hall.approval.summary().approval;
+	hard_days(hall, 60, 150);
+	double after = hall.approval.summary().approval;
+	std::cout << "    average approval " << usual << " at first, " << worst << " after sixty hard days, " << after << " ninety days later\n";
+	CHECK(std::abs(worst - usual) > 0.02);
+	CHECK(std::abs(after - usual) < 0.02);
+}
+
+TEST("approval: the dead are left out of the averages")
+{
+	town_hall hall(switched_on());
+	for (size_t i = 1; i < PEOPLE; i++) hall.news[i].dead = true;
+	hall.days(2);
+	CHECK(near(hall.approval.summary().approval, hall.approval.of(0)));
+	hall.news[0].dead = true;
+	hall.days(1);
+	CHECK_EQUAL(hall.approval.summary().approval, 0.0);
 }

@@ -25,6 +25,10 @@ class Behaviour;
 // spaces are never shut.
 measure shut_by(building_type type);
 
+// Everyone, by number, with those readiest to do as they are told first. That is not luck: it is the careful and the
+// conscientious.
+std::vector<uint32_t> most_willing_first(const Behaviour& behaviour, size_t people);
+
 // Whether people wear a mask here when masks are ordered. Not at home, at a desk, in a primary school, or where they
 // are eating and drinking.
 bool masks_worn_in(const Places::building& place);
