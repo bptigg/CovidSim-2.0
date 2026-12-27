@@ -34,6 +34,9 @@ std::vector<uint32_t> most_willing_first(const Behaviour& behaviour, size_t peop
 // are eating and drinking.
 bool masks_worn_in(const Places::building& place);
 
+// The youngest were not asked to wear masks, and are not expected to unasked either.
+bool old_enough_for_a_mask(uint32_t age);
+
 // Where someone who is staying at home still goes, once a day: for the shopping or some air, as England was told in March 2020.
 bool allowed_while_staying_in(building_type type, bool been_out_today);
 

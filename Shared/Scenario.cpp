@@ -566,7 +566,9 @@ namespace
 		out.real(town.money.furlough);
 		out.real(town.money.hardship_fades);
 		//Added later, and only when it is not the usual value, so that a file from before reads as it did
-		if (approval.fear_absent != approval_settings().fear_absent) out.real(approval.fear_absent);
+		bool masks_differ = approval.fear_mask != approval_settings().fear_mask; //and then the one before is needed too
+		if (masks_differ || approval.fear_absent != approval_settings().fear_absent) out.real(approval.fear_absent);
+		if (masks_differ) out.real(approval.fear_mask);
 	}
 	void read_approval(reader& in, scenario& town)
 	{
@@ -601,6 +603,7 @@ namespace
 		town.money.furlough = in.real();
 		town.money.hardship_fades = in.real();
 		if (in.left() > 0) approval.fear_absent = in.real();
+		if (in.left() > 0) approval.fear_mask = in.real();
 	}
 
 	// A town without roads has neither of these sections.
@@ -975,6 +978,7 @@ namespace
 			SETTING("approval.fairness_days", approval.fairness_days),
 			SETTING("approval.mix", approval.mix),
 			SETTING("approval.fear_absent", approval.fear_absent),
+			SETTING("approval.fear_mask", approval.fear_mask),
 			LIST_SETTING("approval.by_approval", approval.by_approval), // masks, mixing, staying at home, vaccine
 			LIST_SETTING("approval.by_worry", approval.by_worry),
 			SETTING("money.furlough", money.furlough),

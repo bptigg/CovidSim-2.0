@@ -9,6 +9,7 @@ Simulation::Simulation(const simulation_options& options)
 	int size = options.town.grid_size;
 
 	m_leave_early_for_work = options.town.travel.leave_early_for_work;
+	m_town_government = options.town.government;
 	places = Places(options.town);
 	routes = Routes(options.town);
 	roads = RoadOrders(options.town);
@@ -173,6 +174,12 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		town.stayed_off++;
 	}
 	money->end_the_day(places, ended, agents, stayed_off);
+	//Yesterday's masks and orders still stand, so this counts those who wore one with nobody having told them to
+	for (size_t i = 0; i < agents.size(); i++)
+	{
+		bool told = governance != nullptr && governance->in_force().has(measure::MASKS) && governance->keeps_to(i, measure::MASKS);
+		if (!news[i].dead && !told && approval->masks_unasked(i) && old_enough_for_a_mask(population.people[i].age)) town.masked_unasked++;
+	}
 	for (size_t i = 0; i < agents.size(); i++)
 	{
 		person_news& one = news[i];
@@ -194,6 +201,32 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		}
 	}
 	approval->start_the_day(day, governance != nullptr ? governance->in_force() : orders(), town, news);
+}
+
+//With no government nobody is dressed by one, so the frightened who put a mask on are seen to here. As there, only those
+//who have gone in or out of somewhere can have anything to change, except at the start of a day.
+void Simulation::wear_masks_unasked()
+{
+	if (approval == nullptr) return;
+	bool new_day = m_minute_count % 1440 == 0;
+	bool anyone = approval->anyone_masks_unasked();
+	std::vector<Agent*>& moved = places.moved();
+	if (anyone || m_masks_unasked)
+	{
+		places.note_who_moves();
+		const government_settings& masks = m_town_government;
+		auto dress = [&](Agent& agent)
+		{
+			size_t i = (size_t)agent.number();
+			bool wears = approval->masks_unasked(i) && old_enough_for_a_mask(population.people[i].age) && agent.get_inside() != NOWHERE
+				&& !agent.in_hospital() && masks_worn_in(places.at((size_t)agent.get_inside()));
+			agent.set_protection(wears ? 1 - masks.mask_protects_others : 1, wears ? 1 - masks.mask_protects_wearer : 1, 1);
+		};
+		if (new_day) for (auto& agent : agents) dress(*agent);
+		else for (Agent* agent : moved) dress(*agent);
+		m_masks_unasked = anyone;
+	}
+	moved.clear();
 }
 
 void Simulation::step()
@@ -289,6 +322,7 @@ void Simulation::step()
 
 	take_the_mood(today); //before the government speaks, so that what people think today is about yesterday
 	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
+	else wear_masks_unasked();
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
 	world->update_world_clock();

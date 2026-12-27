@@ -58,12 +58,15 @@ private:
 	uint32_t m_minute_count = 0; //minutes since the run started
 	bool m_leave_early_for_work = false;
 	double m_weather = 0.5;      //from nothing at all to the finest day, worked out once a minute
+	bool m_masks_unasked = false; //somebody was wearing one last minute, in a town with no government
+	government_settings m_town_government; //for how much a mask does, government or none
 
 	std::unique_ptr<friendship> m_friendships;
 	std::unique_ptr<Movement> m_movement;
 
 	void change_the_town();
 	void take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today);
+	void wear_masks_unasked();
 public:
 	Simulation(const simulation_options& options);
 	Simulation(const Simulation&) = delete; //its parts know where each other are, so it stays where it was made

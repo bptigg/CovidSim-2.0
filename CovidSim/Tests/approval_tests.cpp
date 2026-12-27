@@ -593,7 +593,7 @@ TEST("approval: with some mix, people keep to one rule and not another")
 	}
 }
 
-TEST("approval: people who stop following take their masks off, and fear puts none on unless they are ordered")
+TEST("approval: people who stop following take their masks off, and by_worry alone puts none on unless they are ordered")
 {
 	auto fill_the_supermarket = [](Simulation& simulation) -> const Places::building&
 	{
@@ -639,6 +639,7 @@ TEST("approval: people who stop following take their masks off, and fear puts no
 	approval_settings afraid = switched_on();
 	afraid.by_worry[(size_t)choice::MASKS] = 1;
 	afraid.worry_close = 1;
+	afraid.fear_mask = 0; //which is what puts masks on without an order
 	Simulation unordered(told({}, afraid));
 	const Places::building& other = fill_the_supermarket(unordered);
 	a_day(*unordered.approval, 1, 0, true);
@@ -760,8 +761,8 @@ TEST("approval: with no strengths and no mix, a run with it is the same run, dra
 		so_far.add_next_draw();
 		return so_far.value();
 	};
-	//fear keeps some off work whatever the strengths, unless that chance is 0 too
-	auto unafraid = [](simulation_options options) { options.town.approval.fear_absent = 0; return options; };
+	//fear keeps some off work and puts masks on some whatever the strengths, unless those chances are 0 too
+	auto unafraid = [](simulation_options options) { options.town.approval.fear_absent = options.town.approval.fear_mask = 0; return options; };
 	uint64_t without = run(governed_town(false));
 	CHECK_EQUAL(run(unafraid(governed_town(true))), without);
 	simulation_options vaccine = unafraid(governed_town(true)); //the vaccine does not listen yet
@@ -913,6 +914,7 @@ TEST("approval: fear keeps nobody off at a chance of 0, and those it does keep o
 		options.town.approval.worry_seen = 1;
 		options.town.approval.worry_at = 0.001;
 		options.town.approval.fear_absent = chance;
+		options.town.approval.fear_mask = 0;
 		Simulation simulation(options);
 		simulation.step(); //the first midnight, before anyone is ill, so that there is a rise to see
 		simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
@@ -937,4 +939,137 @@ TEST("approval: fear keeps nobody off at a chance of 0, and those it does keep o
 	CHECK(run(true, 1, &one) != without);
 	CHECK_EQUAL(zero, 0.0);
 	CHECK(one > 20);
+}
+
+TEST("approval: the chance of a mask out of fear is saved and undone, and costs no bytes at its usual value")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	std::ostringstream out;
+	CHECK_EQUAL(run_command(editor, "set approval on", out), "");
+	std::string path = temp_file("covidsim_fear_mask.cvsn");
+	CHECK_EQUAL(save_scenario(editor.town(), path), "");
+	auto usual = std::filesystem::file_size(path);
+	CHECK(!run_command(editor, "set approval.fear_mask -0.1", out).empty());
+	CHECK_EQUAL(run_command(editor, "set approval.fear_mask 0.4", out), "");
+	CHECK_EQUAL(save_scenario(editor.town(), path), "");
+	CHECK_EQUAL(std::filesystem::file_size(path), usual + 16); //it comes after the other, which goes with it
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, path), "");
+	CHECK(loaded == editor.town());
+	CHECK(describe_scenario(loaded).find("approval.fear_mask = 0.4\n") != std::string::npos);
+	CHECK_EQUAL(run_command(editor, "undo", out), "");
+	CHECK_EQUAL(editor.town().approval.fear_mask, 0.3);
+	std::filesystem::remove(path);
+}
+
+TEST("approval: how many wear a mask out of fear goes with how frightened they are, and is drawn afresh each day")
+{
+	for (double fear : { 0.0, 0.5, 1.0 })
+	{
+		for (double chance : { 0.0, 0.3, 1.0 })
+		{
+			approval_settings settings = switched_on();
+			settings.worry_close = fear;
+			settings.fear_mask = chance;
+			town_hall hall(settings);
+			for (person_news& news : hall.news) news.someone_close_ill = true;
+			hall.days(1);
+			size_t wearing = 0;
+			std::vector<bool> first(PEOPLE);
+			for (size_t i = 0; i < PEOPLE; i++) wearing += first[i] = hall.approval.masks_unasked(i);
+			double expected = PEOPLE * chance * fear;
+			if (expected == 0 || expected == PEOPLE) CHECK_EQUAL(wearing, (size_t)expected);
+			else CHECK(wearing > expected / 2 && wearing < expected * 3 / 2);
+			if (fear == 1 && chance == 0.3)
+			{
+				hall.days(1);
+				size_t changed = 0;
+				for (size_t i = 0; i < PEOPLE; i++) changed += hall.approval.masks_unasked(i) != first[i];
+				CHECK(changed > 20);
+			}
+		}
+	}
+}
+
+TEST("approval: the frightened wear a mask where one would be ordered, government or none, and an order takes none off")
+{
+	for (int government : { 0, 1, 2 }) //none, one that orders nothing, and one that orders masks
+	{
+		for (double chance : { 0.0, 1.0 })
+		{
+			approval_settings settings = switched_on();
+			settings.worry_seen = 1;
+			settings.worry_at = 0.001;
+			settings.fear_absent = 0;
+			settings.fear_mask = chance;
+			simulation_options options = government == 2 ? told({ measure::MASKS }, settings) : told({}, settings);
+			if (government == 0)
+			{
+				options.government = nullptr;
+				options.town.government = government_settings();
+			}
+			Simulation simulation(options);
+			CHECK_EQUAL(simulation.governance == nullptr, government == 0);
+			simulation.step(); //the first midnight, before anyone is ill, so that there is a rise to see
+			simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
+			size_t wrong = 0, unasked = 0, bare_where_masks_go = 0;
+			for (int minute = 1; minute < 2 * 1440 + 720; minute++)
+			{
+				simulation.step();
+				for (size_t i = 0; i < PEOPLE; i++)
+				{
+					const Agent& agent = *simulation.agents[i];
+					if (agent.get_infection_state() == Agent::infection_state::DEAD) continue;
+					bool there = agent.get_inside() != NOWHERE && !agent.in_hospital()
+						&& masks_worn_in(simulation.places.at((size_t)agent.get_inside()))
+						&& simulation.population.people[i].age >= 11;
+					bool ordered = government == 2 && simulation.governance->keeps_to(i, measure::MASKS);
+					bool afraid = simulation.approval->masks_unasked(i);
+					wrong += (agent.lets_out() < 1) != (there && (ordered || afraid));
+					unasked += there && afraid && !ordered;
+					bare_where_masks_go += there && agent.lets_out() == 1;
+				}
+			}
+			CHECK_EQUAL(wrong, 0u);
+			CHECK_EQUAL(unasked > 0, chance > 0);
+			CHECK(bare_where_masks_go > 0); //before they were frightened, at the least, if not after
+		}
+	}
+}
+
+TEST("approval: masks worn unasked are counted, and at a chance of 0 the run is as it was")
+{
+	auto run = [](bool approval_on, double chance, double* masked)
+	{
+		simulation_options options = governed_town(approval_on);
+		options.town.government = government_settings();
+		options.town.approval.worry_seen = 1;
+		options.town.approval.worry_at = 0.001;
+		options.town.approval.fear_absent = 0;
+		options.town.approval.fear_mask = chance;
+		Simulation simulation(options);
+		simulation.step();
+		simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
+		fingerprint so_far;
+		int seen = 0;
+		for (int minute = 1; minute <= 3 * 1440; minute++)
+		{
+			simulation.step();
+			if (minute % 60 == 59) so_far.add_everyone(simulation);
+			if (simulation.approval != nullptr && simulation.approval->day() > seen)
+			{
+				seen = simulation.approval->day();
+				*masked += simulation.approval->summary().news.masked_unasked;
+			}
+		}
+		so_far.add_next_draw();
+		return so_far.value();
+	};
+	double none = 0, zero = 0, one = 0;
+	uint64_t without = run(false, 0, &none);
+	CHECK_EQUAL(run(true, 0, &zero), without);
+	CHECK(run(true, 1, &one) != without);
+	CHECK_EQUAL(zero, 0.0);
+	CHECK(one > 100);
 }

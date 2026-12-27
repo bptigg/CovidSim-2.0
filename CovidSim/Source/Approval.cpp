@@ -122,11 +122,14 @@ void Approval::make_up_their_minds()
 {
 	const double ROUNDING = 1e-6; //of a person: the average of five equal numbers is not always quite that number
 	double count = (double)m_people.size();
+	m_anyone_masks_unasked = false;
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
 		opinion& who = m_people[i];
 		double above_usual = of(i) - who.usual;
 		who.follows = who.unasked = 0;
+		who.masks_unasked = keyed::luck(m_seed, (uint32_t)i, (uint32_t)m_day, (uint32_t)keyed::purpose::FEAR_MASK) < m_settings.fear_mask * who.fear;
+		m_anyone_masks_unasked = m_anyone_masks_unasked || (who.masks_unasked && !who.dead);
 		for (size_t what = 0; what < CHOICES; what++)
 		{
 			double place = (double)who.place[what] + ROUNDING;
