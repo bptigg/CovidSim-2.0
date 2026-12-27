@@ -620,6 +620,46 @@ say what would follow if approval mattered this much. It cannot say how much it 
 What the settings do on their own: with orders that never change, trust settles a tenth above usual, and so approval
 about 0.02 above.
 
+## Crime
+
+With `crime.offences` on, offences happen and are counted. **Nothing in the town changes:** nobody is hurt, loses anything,
+breaks a rule in effect or shuts anything, and a run with crime on is the same run as one with it off. The luck is looked
+up (`Keyed.h`) and `Crime` can only look at the town.
+
+**Who.** Each adult may mean to commit one offence a day: rule-breaking, burglary, shoplifting, theft from the person, car
+theft, assault, criminal damage or public disorder. What each is like is drawn once from the seed, never from age or home.
+There is a chance they would have in any case, very uneven between people, and on top of it a push from low approval
+(rule-breaking, damage, disorder), from lost pay (the four thefts) or from having seen a friend at it (rule-breaking,
+disorder). Nothing pushes anyone to assault. All three pushes are 0 unless a scenario asks. Because of lost pay, a town with
+crime on counts it (see "Approval") whether or not approval is on.
+
+**Whether it happens.** From a time of day drawn for them they wait for the first minute in the right setting, and try
+once. Burglary, damage: away from home, within 800 m. Shoplifting: in a shop that is serving. Theft and assault: with
+someone, in the same place or near them out of doors. Car theft: out of doors, a parked, empty car of another household.
+Disorder: ten grown-ups together, not at home, an office, a school or a hospital. Rule-breaking: a rule in force that they
+otherwise keep to. Nobody offends while dead, asleep, at work, in a car or in hospital; midnight ends the day's intention.
+The target is chosen first, and only then whether to go ahead: someone in puts off a burglar, people about put off a car
+thief, staff a shoplifter. Victims of theft and assault are adults. Attempts that come to nothing are kept, and not counted.
+
+**Who knows.** Grown-ups who are there and awake may see it, and a friend or someone of the same household is recognised.
+It is **discovered** at once if anyone saw, and theft and assault as soon as the victim is awake. Otherwise a home waits for
+a grown-up of the household to be in and awake, a car for one to be where it stood, and damage to a workplace for staff.
+Shoplifting is found only if seen or noticed by staff, and disorder, rule-breaking and damage to open spaces, empty houses
+and places with no staff only if seen. Then one draw says whether it is **reported** and one whether police **record** it.
+With no government there is nobody to tell, and the record says "not recorded", not 0.
+
+**What is written.** `crime.csv` has each offence by day, `crime true.csv` everything that happened, and
+`crime recorded.csv` only what the police know, which never says who did it unless somebody who knew them saw.
+Rule-breaking is never added to crime.
+
+**Base rates** are placeholders. `crime_rates` works out what they would have to be for recorded crime to meet a target in
+a reference run with nothing restricted and nobody ill, without waiting for rare things to happen. No targets have been
+chosen or checked. The true level behind a recorded one depends on the noticing and reporting chances, which have no
+checked source.
+
+**The figures** are in `Shared/CrimeSettings.h`, each marked as a guess, as unchecked or as ruled. Reporting shares are
+from the England and Wales crime survey of 2009/10 and have not been checked against it. They are all to be varied.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
@@ -673,6 +713,9 @@ stress shifting the odds. Five levels are read from it: none, mild, moderate, se
 bed, and hospital and death totals by age stay as they are now. It is built after body stress and before the refit.
 
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
+
+**The rest of crime (TBC).** Crime is counted so far (see "Crime"). Still to come: what it does to its victims, police who
+work out who did it and arrest them, prison, and unrest and riots. The government will be told of recorded crime only.
 
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
 social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the
