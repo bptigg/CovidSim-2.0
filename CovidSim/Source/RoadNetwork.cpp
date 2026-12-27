@@ -71,6 +71,13 @@ remembered_ways::~remembered_ways()
 	std::erase(m_memory->m_all, this);
 }
 
+size_t remembered_ways::tables() const
+{
+	size_t count = 0;
+	for (auto* tables : { &m_from, &m_to }) for (auto& costs : *tables) count += !costs.empty();
+	return count;
+}
+
 double vehicle_way::minutes() const
 {
 	double all = 0;
@@ -769,6 +776,52 @@ route_graph::way_out road_network::onwards(uint32_t here, uint32_t goal, remembe
 		}
 	}
 	return best;
+}
+
+// The quickest ways from a junction change only if a stretch that has become quicker makes for a better one, or if one that has
+// become slower was part of the only quickest way to somewhere. It is enough to look at where each such stretch leads to: if
+// every place can still be reached in the same time from the one before it, the times are all what they were. The sums have
+// to be done just as find_quickest does them, down to the rounding.
+void road_network::keep_what_holds(const road_network& was, const remembered_ways& before, remembered_ways& kept) const
+{
+	struct change { uint32_t from, to; double cost_was, cost; };
+	std::vector<change> changes;
+	for (uint32_t i = 0; i < m_costs.size(); i++)
+	{
+		const road_map::stretch& one = m_roads->stretches()[i];
+		double back_was = was.same_both_ways() ? was.m_costs[i] : was.m_costs_back[i], back = same_both_ways() ? m_costs[i] : m_costs_back[i];
+		if (m_costs[i] != was.m_costs[i]) changes.push_back({ one.start, one.end, was.m_costs[i], m_costs[i] });
+		if (back != back_was) changes.push_back({ one.end, one.start, back_was, back });
+	}
+	const route_graph& graph = m_roads->graph();
+	auto still_holds = [&](const std::vector<float>& costs, bool outwards)
+	{
+		return std::all_of(changes.begin(), changes.end(), [&](const change& one)
+		{
+			uint32_t here = outwards ? one.from : one.to, there = outwards ? one.to : one.from; // the first is nearer the junction
+			if (costs[there] == std::numeric_limits<float>::infinity()) return true;
+			if ((float)(costs[here] + std::min(one.cost, one.cost_was)) > costs[there]) return true; // no use then or now
+			if (one.cost < one.cost_was) return (float)(costs[here] + one.cost) == costs[there];
+			return std::any_of(graph.begin(there), graph.end(there), [&](const route_graph::way_out& next)
+			{
+				double cost = outwards ? cost_back(there, next) : cost_from(there, next);
+				return costs[next.to] < costs[there] && (float)(costs[next.to] + cost) == costs[there];
+			});
+		});
+	};
+	route_memory& memory = *kept.m_memory;
+	auto keep = [&](const std::vector<std::vector<float>>& tables, std::vector<std::vector<float>>& into, bool outwards)
+	{
+		if (into.empty() && !tables.empty()) into.resize(tables.size());
+		for (size_t i = 0; i < tables.size(); i++)
+		{
+			if (tables[i].empty() || memory.m_used + tables[i].size() > memory.m_most || !still_holds(tables[i], outwards)) continue;
+			into[i] = tables[i];
+			memory.m_used += tables[i].size();
+		}
+	};
+	keep(before.m_from, kept.m_from, true);
+	if (!same_both_ways()) keep(was.same_both_ways() ? before.m_from : before.m_to, kept.m_to, false);
 }
 
 const std::vector<float>& road_network::costs_from(uint32_t junction, remembered_ways& kept) const

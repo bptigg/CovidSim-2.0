@@ -99,11 +99,18 @@ bool Routes::slow_roads(const std::vector<slower_part>& slower)
 		auto roads = std::make_shared<const road_network>(*who->roads, m_closed, m_slower, version);
 		if (roads->as_quick_as(*who->roads)) continue;
 		any = true;
+		auto known = std::make_shared<remembered_ways>(m_memory, roads->roads().junctions());
+		roads->keep_what_holds(*who->roads, *who->known, *known);
 		who->roads = roads;
-		who->known = std::make_shared<remembered_ways>(m_memory, roads->roads().junctions());
+		who->known = known;
 	}
 	if (any) m_version = version;
 	return any;
+}
+
+size_t Routes::ways_remembered() const
+{
+	return (m_by_car.known ? m_by_car.known->tables() : 0) + (m_by_bus.known ? m_by_bus.known->tables() : 0);
 }
 
 void Routes::keep_pace(vehicle_way& way, road_user who) const

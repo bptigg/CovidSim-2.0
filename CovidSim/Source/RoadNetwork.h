@@ -129,6 +129,7 @@ public:
 	~remembered_ways();
 	remembered_ways(const remembered_ways&) = delete;
 	remembered_ways& operator=(const remembered_ways&) = delete;
+	size_t tables() const; // of the costs from or to one junction, that are known by now
 
 private:
 	friend class road_network;
@@ -176,6 +177,10 @@ public:
 	bool all_open() const { return m_closed.empty(); }
 	bool as_quick_as(const road_network& other) const { return m_per_square == other.m_per_square && m_per_square_back == other.m_per_square_back; }
 	bool same_both_ways() const { return m_costs_back.empty(); } // whether going back always takes as long as going there
+
+	// Goes through what was remembered about the same roads, with the same ones closed, when some were quicker or slower than now,
+	// and keeps whatever has not changed. That is exactly what working it all out again would give.
+	void keep_what_holds(const road_network& was, const remembered_ways& before, remembered_ways& kept) const;
 
 	// Fits a way that somebody is following to how quick the roads are now, without changing where it goes. Whoever is on a
 	// road that has closed goes on at the pace they were going.

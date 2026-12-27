@@ -47,6 +47,9 @@ public:
 	bool slow_roads(const std::vector<slower_part>& slower);
 	bool any_slower() const { return !m_slower.empty(); }
 
+	// How many junctions the ways to or from are known from, for cars and buses. For tests.
+	size_t ways_remembered() const;
+
 	// The roads as they are for one kind of user, or null if there are none for them. They never change: closing one makes
 	// another of these. Whoever holds this keeps it alive.
 	std::shared_ptr<const road_network> roads_for(road_user who) const;

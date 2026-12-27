@@ -428,6 +428,77 @@ TEST("slowdowns: on any roads, with any of them slowed or closed, every drive is
 	CHECK(drives > 1000 && differ_by_direction > 200 && slowed > 500);
 }
 
+TEST("slowdowns: what is remembered from before a change gives the same answers as working everything out again")
+{
+	std::mt19937 random(31);
+	auto pick = [&](uint32_t limit) { return (uint32_t)(random() % limit); };
+	const uint32_t SIZE = 21;
+	size_t kept = 0, changes = 0;
+	for (int round = 0; round < 24; round++)
+	{
+		// a grid, where many ways are as quick as one another, with some roads that are not
+		scenario town = town_with({});
+		town.grid_size = SIZE;
+		for (uint32_t i = 0; i < SIZE; i += 4)
+		{
+			double speed = round % 3 == 0 ? 0 : round % 3 == 1 ? (i % 8 ? 0 : 15) : 8 + pick(20);
+			if (round % 4 == 0 || pick(6)) town.roads.push_back(road("A" + std::to_string(i), { { 0, i }, { SIZE - 1, i } }, speed));
+			if (round % 4 == 0 || pick(6)) town.roads.push_back(road("U" + std::to_string(i), { { i, 0 }, { i, SIZE - 1 } }, speed));
+		}
+		join_roads(town);
+		std::vector<bool> closed;
+		for (size_t i = 0; i < town.roads.size(); i++) closed.push_back(round % 5 == 4 && pick(6) == 0);
+		Routes warm(town), cramped(town, 2000);
+		for (Routes* one : { &warm, &cramped }) one->close_roads(closed);
+		std::vector<slower_part> slower;
+		for (int change = 0; change < 12; change++)
+		{
+			for (uint32_t x = 0; x < SIZE; x += 4) for (uint32_t y = 0; y < SIZE; y += 4) for (int i = 0; i < 3; i++)
+			{
+				uint32_t to_x = pick(SIZE), to_y = pick(SIZE);
+				for (Routes* one : { &warm, &cramped }) { one->way_by_car(x, y, to_x, to_y); one->drive_minutes(x, y, to_x, to_y); one->ride_minutes(transport_type::BUS, x, y, to_x, to_y); }
+			}
+			if (!slower.empty() && pick(2)) slower.erase(slower.begin() + pick((uint32_t)slower.size()));
+			if (change < 10 && (slower.empty() || pick(3)))
+			{
+				uint32_t which = pick((uint32_t)town.roads.size()), begins, ends;
+				const auto& points = town.roads[which].points;
+				double speed = pick(3) ? 0.5 : 0.1 + pick(90) / 100.0;
+				if (part_of_road(town.roads[which], points[pick((uint32_t)points.size())], points[pick((uint32_t)points.size())], begins, ends))
+				{
+					slower.push_back({ which, begins, ends, speed });
+					if (pick(2)) slower.push_back({ which, ends, begins, speed });
+				}
+			}
+			else if (change >= 10) slower.clear();
+			cramped.slow_roads(slower);
+			if (warm.slow_roads(slower))
+			{
+				kept += warm.ways_remembered();
+				changes++;
+			}
+			Routes fresh(town);
+			fresh.close_roads(closed);
+			fresh.slow_roads(slower);
+			size_t different = 0;
+			for (int i = 0; i < 500; i++)
+			{
+				uint32_t x = pick(SIZE), y = pick(SIZE), to_x = pick(SIZE), to_y = pick(SIZE);
+				for (Routes* one : { &warm, &cramped })
+				{
+					different += !(one->way_by_car(x, y, to_x, to_y).legs == fresh.way_by_car(x, y, to_x, to_y).legs);
+					different += !(one->way_by_bus(x, y, to_x, to_y).legs == fresh.way_by_bus(x, y, to_x, to_y).legs);
+					different += one->drive_minutes(x, y, to_x, to_y) != fresh.drive_minutes(x, y, to_x, to_y);
+					different += one->ride_minutes(transport_type::BUS, x, y, to_x, to_y) != fresh.ride_minutes(transport_type::BUS, x, y, to_x, to_y);
+				}
+			}
+			CHECK_EQUAL(different, 0u);
+		}
+	}
+	std::cout << "    " << kept / changes << " remembered after each change, on average\n";
+	CHECK(kept / changes > 10); // or there would be no point
+}
+
 namespace
 {
 	// The first drive to work of a town: when it sets off and gets there, and where the car is at the end of each minute.
