@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "harness.h"
+#include "road_towns.h"
 
 #include "EditorCommands.h"
 #include "RoadOrders.h"
@@ -17,15 +18,6 @@
 
 namespace
 {
-	scenario_road road(const std::string& name, std::vector<road_point> points, double speed = 0)
-	{
-		scenario_road one;
-		one.name = name;
-		one.points = points;
-		one.speed = speed;
-		return one;
-	}
-
 	std::string run(scenario_editor& editor, const std::string& command, std::string* said = nullptr)
 	{
 		std::ostringstream out;
@@ -234,22 +226,6 @@ TEST("slowdowns: each has a start, an end and an owner, and ending one leaves th
 	CHECK_EQUAL(orders.slow(slow("A", 0.5, 50, 60, { 1, 0 }, { 9, 0 }), road_owner::DIRECTOR), 0u);
 }
 
-namespace
-{
-	// Cars do four squares a minute, and buses three and a third.
-	scenario town_with(std::vector<scenario_road> roads)
-	{
-		scenario town;
-		town.metres_per_square = 100;
-		town.cars.speed = 24;
-		town.cars.owned = 0.5;
-		town.travel.real_speeds = true;
-		town.lines = { { "A bus", transport_type::BUS } };
-		town.roads = roads;
-		return town;
-	}
-}
-
 TEST("slowdowns: cars and buses take longer, one way or both, and people on foot and trains do not")
 {
 	Routes routes(town_with({ road("Street", { { 0, 0 }, { 20, 0 } }) }));
@@ -450,4 +426,287 @@ TEST("slowdowns: on any roads, with any of them slowed or closed, every drive is
 		}
 	}
 	CHECK(drives > 1000 && differ_by_direction > 200 && slowed > 500);
+}
+
+namespace
+{
+	// The first drive to work of a town: when it sets off and gets there, and where the car is at the end of each minute.
+	struct first_drive
+	{
+		int set_off = 0, arrived = 0;
+		std::vector<uint32_t> across; // from when it set off
+		size_t jumps = 0;
+		int minutes() const { return arrived - set_off; }
+	};
+	first_drive watch_first_drive(const scenario& town, unsigned int seed)
+	{
+		simulation_options options;
+		options.seed = seed;
+		options.town = town;
+		cars_watched watched(options);
+		first_drive drive;
+		while (watched.simulation.cars.journeys() == 0 && watched.minutes < 1440) watched.run_to(1, watched.minutes + 1);
+		drive.set_off = watched.minutes;
+		drive.across.push_back(watched.car().first);
+		while (watched.simulation.cars.all()[0].moving && watched.minutes < 2000)
+		{
+			watched.run_to(1, watched.minutes + 1);
+			drive.across.push_back(watched.car().first);
+		}
+		drive.arrived = watched.minutes;
+		drive.jumps = watched.jumps + watched.wrong_spaces;
+		CHECK(watched.car() == std::make_pair(70u, 6u));
+		return drive;
+	}
+}
+
+TEST("slowdowns: one that starts or ends during a drive counts for what is left of it, and only that way along the road")
+{
+	const uint32_t FAR_OFF = 5 * 1440;
+	for (unsigned int seed = 1; seed <= 3; seed++)
+	{
+		scenario town = commuters();
+		const first_drive usual = watch_first_drive(town, seed);
+		CHECK_EQUAL(usual.minutes(), 19); // 68 squares at four a minute and one off the road, in whole minutes, and one to park
+		for (int after : { 0, 2, 5, 9, 12, 17, 40 })
+		{
+			uint32_t starts = (uint32_t)(usual.set_off + after);
+			town.slowdowns = { slow("Middle", 0.5, starts, FAR_OFF, { 12, 5 }, { 60, 5 }) };
+			first_drive slowed = watch_first_drive(town, seed);
+			CHECK_EQUAL(slowed.set_off, usual.set_off);
+			CHECK_EQUAL(slowed.jumps, 0u);
+			uint32_t was_at = std::clamp(after < (int)usual.across.size() ? usual.across[(size_t)after] : 70u, 12u, 60u);
+			double expected = usual.minutes() + (60 - was_at) / 4.0; // as each square of it takes as long again
+			CHECK(std::abs(slowed.minutes() - expected) <= 2);
+
+			town.slowdowns = { slow("Middle", 0.5, starts, FAR_OFF, { 60, 5 }, { 12, 5 }) };
+			first_drive other_way = watch_first_drive(town, seed);
+			CHECK(other_way.across == usual.across);
+		}
+		// what happens behind it is nothing to it
+		town.slowdowns = { slow("Home End", 0.1, (uint32_t)(usual.set_off + 9), FAR_OFF) };
+		first_drive past_it = watch_first_drive(town, seed);
+		CHECK_EQUAL(past_it.jumps, 0u);
+		CHECK(std::abs(past_it.minutes() - usual.minutes()) <= 1);
+		for (size_t i = 0; i < std::min(usual.across.size(), past_it.across.size()); i++) CHECK(std::abs((int)usual.across[i] - (int)past_it.across[i]) <= 4);
+		for (int lasts : { 6, 15, 30 })
+		{
+			uint32_t starts = (uint32_t)usual.set_off;
+			town.slowdowns = { slow("Middle", 0.25, starts, starts + (uint32_t)lasts) };
+			first_drive slowed = watch_first_drive(town, seed);
+			CHECK_EQUAL(slowed.jumps, 0u);
+			double expected = lasts + (70 - slowed.across[(size_t)lasts]) / 4.0 + 1.25;
+			CHECK(std::abs(slowed.minutes() - expected) <= 2);
+			CHECK(slowed.minutes() > usual.minutes());
+		}
+	}
+}
+
+TEST("slowdowns: people who mean to be on time leave earlier while the way there is slow")
+{
+	scenario town = commuters();
+	first_drive usual = watch_first_drive(town, 2);
+	town.slowdowns = { slow("Middle", 0.25, 0, 1440, { 12, 5 }, { 60, 5 }) }; // 36 minutes more
+	first_drive slowed = watch_first_drive(town, 2);
+	CHECK(usual.set_off - slowed.set_off >= 33 && usual.set_off - slowed.set_off <= 39);
+	CHECK(slowed.arrived <= usual.arrived + 3);
+	CHECK_EQUAL(slowed.minutes(), 19 + 36);
+	town.slowdowns = { slow("Middle", 0.25, 0, 1440, { 60, 5 }, { 12, 5 }) }; // and none for the way home
+	CHECK_EQUAL(watch_first_drive(town, 2).set_off, usual.set_off);
+}
+
+TEST("slowdowns: a town where none makes a difference runs exactly as before")
+{
+	simulation_options options;
+	options.seed = 4;
+	auto everywhere = [&]
+	{
+		CHECK_EQUAL(check_scenario(options.town), "");
+		Simulation simulation(options);
+		std::vector<std::pair<unsigned int, unsigned int>> seen;
+		for (int minute = 0; minute < 1000; minute++)
+		{
+			simulation.step();
+			for (auto& agent : simulation.agents) seen.push_back(agent->get_location());
+		}
+		return seen;
+	};
+	options.town = busy_town();
+	auto plain = everywhere();
+	options.town.slowdowns = { slow("Middle", 0.5, 100000000, 100000001), slow("North", 1, 300, 900) };
+	CHECK(plain == everywhere());
+	options.town.slowdowns = { slow("Middle", 0.2, 450, 900), slow("North", 0.2, 450, 900) };
+	CHECK(plain != everywhere());
+
+	// nor where everybody walks
+	options.town.slowdowns.clear();
+	options.town.cars.owned = 0;
+	options.town.lines.clear();
+	plain = everywhere();
+	options.town.slowdowns = { slow("Middle", 0.2, 0, 900), slow("North", 0.2, 450, 700), slow("Spine", 0.2, 450, 700) };
+	CHECK(plain == everywhere());
+}
+
+TEST("slowdowns: a bus that goes there and back takes longer one way than the other, and people count on that")
+{
+	for (bool real_speeds : { true, false })
+	{
+		simulation_options options;
+		options.seed = 3;
+		scenario& town = options.town;
+		town = town_with({ road("Street", { { 0, 5 }, { 70, 5 } }) });
+		town.grid_size = 72;
+		town.people = 10;
+		town.cars.owned = 0;
+		town.travel.real_speeds = real_speeds;
+		town.travel.leave_in_time = true;
+		town.buildings = { building_at(3, 6), building_at(67, 6, building_type::PUB, 50) };
+		town.stations = { { { transport_type::BUS }, 5, 4, 0, 100 }, { { transport_type::BUS }, 35, 4, 0, 100 }, { { transport_type::BUS }, 65, 4, 0, 100 } };
+		town.lines = { { "There and back", transport_type::BUS, 0, 0, 0, false, { 0, 1, 2 } } };
+		town.slowdowns = { slow("Street", 0.5, 200, 1000, { 0, 5 }, { 70, 5 }) };
+		watched watch(options);
+		const Simulation& simulation = watch.simulation;
+		// the longest that any bus takes to get from one end of the line to the other, whichever it is at
+		std::map<size_t, std::pair<uint32_t, int>> left; // which end each bus was at last, and when
+		int longest[2] = { 0, 0 };
+		auto follow = [&](int minutes)
+		{
+			left.clear();
+			longest[0] = longest[1] = 0;
+			for (int minute = 0; minute < minutes; minute++)
+			{
+				watch.minute(true);
+				for (size_t bus = 0; bus < simulation.transport.vehicles().size(); bus++)
+				{
+					auto [x, y] = watch.vehicles[bus];
+					if (y != 4 || (x != 5 && x != 65)) continue;
+					if (left.count(bus) && left[bus].first != x) longest[x == 5] = std::max(longest[x == 5], minute - left[bus].second);
+					left[bus] = { x, minute };
+				}
+			}
+		};
+		auto reckoned = [&](uint32_t from_x, int to) { return simulation.transport.minutes_by(from_x, 6, to, simulation.places); };
+		follow(200);
+		CHECK_EQUAL(longest[0], longest[1]);
+		int usual = longest[0];
+		double there = reckoned(3, 1), back = reckoned(67, 0);
+		CHECK_EQUAL(there, back);
+		watch.run(100);
+		int one_way = (int)std::lround(60 / (real_speeds ? 10 / 3.0 : 1.5));
+		follow(400);
+		CHECK_EQUAL(longest[1], usual);
+		CHECK(std::abs(longest[0] - (usual + one_way)) <= 2);
+		CHECK_EQUAL(simulation.transport.minutes_by(3, 6, 1, simulation.places) >= 0, real_speeds); // or it is as quick to walk
+		if (real_speeds) CHECK(std::abs((reckoned(3, 1) - reckoned(67, 0)) - one_way) <= 2);
+		CHECK_EQUAL(simulation.transport.disrupted().lines_diverted, 0u); // it goes the way it always did
+		watch.run(400);
+		follow(200);
+		CHECK_EQUAL(longest[0], usual);
+		CHECK_EQUAL(longest[1], usual);
+		CHECK_EQUAL(watch.jumps + watch.off_the_road, 0u);
+	}
+}
+
+TEST("slowdowns: a government or a director can ask for them during a run, and nobody undoes what another asked for")
+{
+	simulation_options options;
+	options.seed = 1;
+	options.town = commuters();
+	options.town.slowdowns = { slow("Middle", 0.5, 10, 100) };
+	options.town.changes = { { change_type::ROAD_CLOSES, 200, "Middle" }, { change_type::ROAD_REOPENS, 300, "Middle" } };
+	Simulation simulation(options);
+	auto run_to = [&, minutes = 0](int minute) mutable { for (; minutes < minute; minutes++) simulation.step(); };
+	auto takes = [&] { return simulation.routes.drive_minutes(12, 5, 60, 5); };
+	run_to(10);
+	CHECK_EQUAL(takes(), 12u);
+	run_to(11);
+	CHECK_EQUAL(takes(), 24u);
+	uint32_t number = simulation.roads.slow(slow("Middle", 0.25, 20, 1000), road_owner::DIRECTOR);
+	run_to(21);
+	CHECK_EQUAL(takes(), 48u);
+	run_to(120); // the scenario's is over
+	CHECK_EQUAL(takes(), 48u);
+	CHECK(simulation.roads.lift(number, road_owner::DIRECTOR));
+	run_to(121);
+	CHECK_EQUAL(takes(), 12u);
+	run_to(201);
+	CHECK_EQUAL(takes(), Routes::NO_WAY);
+	simulation.roads.close(1, road_owner::GOVERNMENT);
+	run_to(301);
+	CHECK_EQUAL(takes(), Routes::NO_WAY);
+	simulation.roads.reopen(1, road_owner::GOVERNMENT);
+	run_to(302);
+	CHECK_EQUAL(takes(), 12u);
+}
+
+TEST("slowdowns: in a busy town with roads slowing for a week, some of them closed as well, nothing is lost, stuck or jumps")
+{
+	std::mt19937 random(17);
+	size_t went_round = 0;
+	for (unsigned int seed = 1; seed <= 4; seed++)
+	{
+		bool closures = seed % 2 == 0;
+		simulation_options options;
+		options.seed = seed;
+		options.town = busy_town();
+		options.town.cars.furthest_walk = 6;
+		options.town.parking.limits = seed > 2;
+		const uint32_t OVER = 7 * 1440;
+		for (int i = 0; i < 60; i++)
+		{
+			const scenario_road& road = options.town.roads[random() % options.town.roads.size()];
+			uint32_t starts = 300 + random() % (6 * 1440), lasts = 20 + random() % 600;
+			double speed = 0.2 + (random() % 80) / 100.0;
+			road_point from = road.points[random() % road.points.size()], to = road.points[random() % road.points.size()];
+			if (from == to) options.town.slowdowns.push_back(slow(road.name, speed, starts, starts + lasts));
+			else options.town.slowdowns.push_back(slow(road.name, speed, starts, starts + lasts, from, to, random() % 2 ? slowed_part::ONE_WAY : slowed_part::BOTH_WAYS));
+			if (!closures || i % 4) continue;
+			options.town.changes.push_back({ change_type::ROAD_CLOSES, starts + i, road.name });
+			options.town.changes.push_back({ change_type::ROAD_REOPENS, starts + i + lasts, road.name });
+		}
+		for (const scenario_road& road : options.town.roads) if (closures) options.town.changes.push_back({ change_type::ROAD_REOPENS, OVER, road.name });
+		CHECK_EQUAL(check_scenario(options.town), "");
+
+		cars_watched town(options);
+		size_t two_drivers = 0, stuck = 0;
+		std::vector<int> still(options.town.people, 0);
+		std::vector<std::pair<unsigned int, unsigned int>> at(options.town.people);
+		for (int minute = 0; minute < 9 * 1440; minute++)
+		{
+			town.step();
+			std::map<int, int> keepers;
+			for (auto& car : town.simulation.cars.all()) if (car.taken_by != NOWHERE && keepers[car.taken_by]++) two_drivers++;
+			for (size_t i = 0; i < still.size(); i++)
+			{
+				const Agent& agent = *town.simulation.agents[i];
+				bool idle = agent.get_inside() == NOWHERE && agent.get_location() == at[i] && agent.get_infection_state() != Agent::infection_state::DEAD;
+				still[i] = idle ? still[i] + 1 : 0;
+				at[i] = agent.get_location();
+				stuck += still[i] == 120;
+			}
+		}
+		CHECK_EQUAL(two_drivers + stuck + town.jumps + town.wrong_spaces, 0u);
+		went_round += town.simulation.cars.sent_round();
+		std::cout << "    seed " << seed << ": " << town.simulation.cars.journeys() << " journeys, " << town.simulation.cars.sent_round() << " sent round\n";
+		const Transport::disruption& buses = town.simulation.transport.disrupted();
+		if (!closures) CHECK_EQUAL(buses.stops_missed + buses.lines_suspended + buses.put_down_early + town.simulation.cars.parked_short() + town.simulation.cars.not_driven(), 0u);
+
+		watched buses_watched(options);
+		buses_watched.run((int)OVER + 600);
+		CHECK_EQUAL(buses_watched.jumps + buses_watched.off_the_road, 0u);
+		CHECK_EQUAL(buses_watched.simulation.transport.stops_served(0), 5u);
+		std::vector<std::pair<uint32_t, uint32_t>> were = buses_watched.vehicles;
+		std::set<std::pair<uint32_t, uint32_t>> stops_seen;
+		size_t standing = 0;
+		for (int i = 0; i < 120; i++)
+		{
+			buses_watched.minute(true);
+			size_t count = buses_watched.simulation.transport.vehicles().size();
+			for (size_t bus = 0; bus < count; bus++) stops_seen.insert(buses_watched.vehicles[bus]);
+			if (i == 7) for (size_t bus = 0; bus < count; bus++) standing += were[bus] == buses_watched.vehicles[bus];
+		}
+		CHECK_EQUAL(standing, 0u);
+		for (auto& stop : options.town.stations) CHECK(stops_seen.count({ stop.x, stop.y }) == 1);
+	}
+	CHECK(went_round > 0);
 }

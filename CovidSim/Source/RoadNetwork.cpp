@@ -105,6 +105,25 @@ void vehicle_way::then(const vehicle_way& next)
 	legs.insert(legs.end(), next.legs.begin(), next.legs.end());
 }
 
+bool vehicle_way::same_streets(const vehicle_way& other) const
+{
+	//Pieces that take no time are left out, as there may or may not be one wherever two ways were put together
+	auto next_of = [](const std::vector<road_leg>& legs, size_t& i) { while (i < legs.size() && legs[i].minutes == 0) i++; return i < legs.size(); };
+	size_t i = 0, j = 0;
+	while (true)
+	{
+		bool more = next_of(legs, i), others = next_of(other.legs, j);
+		if (!more || !others) return more == others;
+		if (legs[i++].to != other.legs[j++].to) return false;
+	}
+}
+
+bool vehicle_way::same_and_as_quick(const vehicle_way& other) const
+{
+	const double ADDED_UP_DIFFERENTLY = 0.001; // minutes
+	return same_streets(other) && std::abs(minutes() - other.minutes()) < ADDED_UP_DIFFERENTLY;
+}
+
 struct road_network::way
 {
 	double cost = std::numeric_limits<double>::infinity();

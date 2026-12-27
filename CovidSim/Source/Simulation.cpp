@@ -11,10 +11,7 @@ Simulation::Simulation(const simulation_options& options)
 	m_leave_early_for_work = options.town.travel.leave_early_for_work;
 	places = Places(options.town);
 	routes = Routes(options.town);
-	for (const scenario_road& road : options.town.roads) m_road_names.push_back(road.name);
-	m_closed_roads.assign(m_road_names.size(), false);
-	m_changes = options.town.changes;
-	std::stable_sort(m_changes.begin(), m_changes.end(), [](auto& one, auto& other) { return one.minute > other.minute; });
+	roads = RoadOrders(options.town);
 	population = plan_population(options.town, places);
 	for (int i = 0; i < people; i++)
 	{
@@ -103,24 +100,17 @@ Simulation::Simulation(const simulation_options& options)
 //until people have beliefs of their own about the town, they plan by the roads as they really are.
 void Simulation::change_the_town()
 {
-	bool any = false;
-	while (!m_changes.empty() && m_changes.back().minute <= m_minute_count)
-	{
-		const scenario_change& change = m_changes.back();
-		size_t road = std::find(m_road_names.begin(), m_road_names.end(), change.road) - m_road_names.begin();
-		bool closes = change.type == change_type::ROAD_CLOSES;
-		if (road < m_road_names.size() && m_closed_roads[road] != closes)
-		{
-			m_closed_roads[road] = closes;
-			any = true;
-		}
-		m_changes.pop_back();
-	}
-	if (!any) return;
+	RoadOrders::changed what = roads.pass_to(m_minute_count);
+	if (!what.closures && !what.slowdowns) return;
 
 	Routes before = routes; //which goes when everyone who is on the move has been told
-	routes.close_roads(m_closed_roads);
-	m_movement->roads_changed(agents);
+	bool slower = what.slowdowns && routes.slow_roads(roads.slower());
+	if (what.closures)
+	{
+		routes.close_roads(roads.closed());
+		m_movement->roads_changed(agents); //nobody on foot is slowed down
+	}
+	if (!what.closures && !slower) return;
 	cars.roads_changed(before, places);
 	transport.roads_changed(before, places, *world);
 }

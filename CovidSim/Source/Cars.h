@@ -78,8 +78,8 @@ public:
 	const std::vector<car>& all() const { return m_cars; }
 	bool can_drive(size_t person) const { return !m_people.empty() && m_people[person].drives; }
 
-	// Call it when a road closes or reopens, with the routes as they were. Whoever is driving finishes the stretch of road
-	// they are on and then goes another way, or to park as near as they can get, or stops at the junction if that is best.
+	// Call it when a road closes, reopens or changes speed, with the routes as they were. Whoever is driving finishes the stretch
+	// of road they are on, at whatever pace can be kept there now, and then goes another way if that is quicker or the only one, or to park as near as they can get, or stops at the junction if that is best.
 	void roads_changed(const Routes& before, const Places& places);
 
 	// Drives everything on by a minute, finds lifts for whoever asked for one, and sets off. Call it before people move.
@@ -110,7 +110,7 @@ public:
 	size_t friend_lifts() const { return m_friend_lifts; }
 
 	// And what closed roads have done: journeys that somebody would have driven but went some other way, cars that went
-	// another way during a journey, journeys on which somebody had to get out short of where they were going and walk, and
+	// another way during a journey, which they also do because a road is slow, journeys on which somebody had to get out short of where they were going and walk, and
 	// walks back to a car, for that reason or because it was parked away from the door.
 	size_t not_driven() const { return m_not_driven; }
 	size_t sent_round() const { return m_sent_round; }

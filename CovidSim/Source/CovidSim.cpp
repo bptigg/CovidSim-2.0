@@ -104,10 +104,14 @@ int main(int argc, char* argv[])
 	if (!options.town.changes.empty())
 	{
 		const Transport::disruption& buses = simulation.transport.disrupted();
-		std::cout << "Because of closed roads: " << simulation.movement().walks_over_open_ground() << " walks partly over open ground, " << simulation.cars.not_driven()
+		std::cout << (options.town.slowdowns.empty() ? "Because of closed roads: " : "Because of closed and slower roads: ") << simulation.movement().walks_over_open_ground() << " walks partly over open ground, " << simulation.cars.not_driven()
 			<< " journeys not driven, " << simulation.cars.sent_round() << " cars sent another way, " << simulation.cars.parked_short() << " journeys parked short, "
 			<< buses.lines_diverted << " bus lines diverted, " << buses.stops_missed << " stops missed out, " << buses.lines_suspended << " lines suspended, "
 			<< buses.put_down_early << " people put down early" << std::endl;
+	}
+	else if (!options.town.slowdowns.empty())
+	{
+		std::cout << "Because of slower roads: " << simulation.cars.sent_round() << " cars sent another way, " << simulation.transport.disrupted().lines_diverted << " bus lines diverted" << std::endl;
 	}
 
 	const Cars& cars = simulation.cars;

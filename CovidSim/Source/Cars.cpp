@@ -820,6 +820,7 @@ void Cars::roads_changed(const Routes& before, const Places& places)
 		let_go(i, places); //it may no longer be worth it
 		who.asked_about = NOWHERE;
 	}
+	bool slower = before.any_slower() || m_routes->any_slower();
 	for (car& one : m_cars)
 	{
 		if (!one.moving) continue;
@@ -833,18 +834,26 @@ void Cars::roads_changed(const Routes& before, const Places& places)
 			bool same = !stop.walk_on || (aim(one, now, last, one.from_x, one.from_y, places) && now.x == stop.x && now.y == stop.y);
 			if (same && m_routes->way_by_car(one.from_x, one.from_y, stop.x, stop.y).legs == as_it_was.legs) continue;
 		}
-		vehicle_way way = as_it_was.after((double)one.minutes_along / one.leg_minutes);
+		const vehicle_way rest = as_it_was.after((double)one.minutes_along / one.leg_minutes);
+		vehicle_way way = rest;
+		bool was_cut_short = one.cut_short, sent_round = false;
 		one.cut_short = false;
-		if (m_routes->cut_at_open_junction(way, road_user::CAR))
+		bool goes_on = m_routes->cut_at_open_junction(way, road_user::CAR);
+		if (slower) m_routes->keep_pace(way, road_user::CAR); //from here, and not only from the next junction
+		if (goes_on)
 		{
 			grid_square junction = way.at(1);
 			one.cut_short = !aim(one, stop, one.route.size() == 1, junction.first, junction.second, places);
 			if (!one.cut_short)
 			{
 				way.then(m_routes->way_by_car(junction.first, junction.second, stop.x, stop.y));
-				m_sent_round++;
+				sent_round = !slower || !way.same_streets(rest);
 			}
 		}
+		//The change may be somewhere else. A car that is not yet following a way of its own still needs one, as where it is
+		//is worked out from the whole of its way, and it may be the part behind it that has changed.
+		if (slower && !one.another_way.legs.empty() && !was_cut_short && !one.cut_short && way.same_and_as_quick(rest)) continue;
+		m_sent_round += sent_round;
 		way.legs.push_back({ way.at(1), 0 }); //so that there is always at least one piece
 		one.another_way = way;
 		one.minutes_along = 0;

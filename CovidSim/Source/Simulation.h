@@ -15,6 +15,7 @@
 #include "Places.h"
 #include "Punctuality.h"
 #include "Transport.h"
+#include "RoadOrders.h"
 #include "Routes.h"
 #include "Travel.h"
 #include "Population.h"
@@ -39,6 +40,7 @@ public:
 	std::shared_ptr<Infection> infection;
 	population_plan population; //who lives where, and who goes where each day
 	Places places;
+	RoadOrders roads;                       //which of them are closed or slower than usual, and who asked for it
 	Routes routes;                          //the way from one square to another, and how long it takes; the rest all ask it
 	Behaviour behaviour;
 	Transport transport;
@@ -51,9 +53,6 @@ private:
 	std::vector<person_plan> m_located;
 	uint32_t m_minute_count = 0; //minutes since the run started
 	bool m_leave_early_for_work = false;
-	std::vector<std::string> m_road_names;  //those of the scenario, in its order
-	std::vector<bool> m_closed_roads;
-	std::vector<scenario_change> m_changes; //still to come, the next of them last
 	double m_weather = 0.5;      //from nothing at all to the finest day, worked out once a minute
 
 	std::unique_ptr<friendship> m_friendships;

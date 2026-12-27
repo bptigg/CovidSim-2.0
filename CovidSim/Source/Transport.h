@@ -27,16 +27,16 @@ public:
 	const std::vector<size_t>& vehicles() const { return m_vehicle_places; }
 	size_t minutes_aboard() const { return m_minutes_aboard; } // that people have spent on them, all added up
 
-	// Call it when a road closes or reopens, with the routes as they were, before the vehicles run. Buses go round by other
-	// roads. Stops they cannot reach are missed out, and a line with fewer than two left stops running. A bus on the move
+	// Call it when a road closes, reopens or changes speed, with the routes as they were, before the vehicles run. Buses go
+	// round by other roads where that is quicker, or the only way. Stops they cannot reach are missed out, and a line with fewer than two left stops running. A bus on the move
 	// finishes the stretch of road it is on first. Whoever is aboard and can no longer get where they meant to leaves at the
 	// next stop, and whoever is waiting, or on the way to a stop, thinks again.
 	void roads_changed(const Routes& before, Places& places, Enviroment& world);
 
-	// What closed roads have done since the run began.
+	// What closed roads have done since the run began, and for the first of these slow ones too.
 	struct disruption
 	{
-		size_t lines_diverted = 0;   // times that some stops of a line became further apart, or nearer, by road
+		size_t lines_diverted = 0;   // times that some stops of a line became further apart, or nearer, by road, or a line began to go round a slow road
 		size_t stops_missed = 0;     // times that a line began to miss out one of its stops
 		size_t lines_suspended = 0;  // times that a line stopped running
 		size_t put_down_early = 0;   // people who had to leave a vehicle before they meant to
@@ -72,6 +72,7 @@ private:
 		size_t station;          // place number
 		uint32_t minutes_to_next; // to the next stop along
 		size_t drawn = 0;        // which of the line's stops it is, as the scenario has them
+		uint32_t minutes_back = 0; // from the next stop to this one, or 0 if it is the same as minutes_to_next
 	};
 
 	struct line
@@ -149,7 +150,8 @@ private:
 	// While roads are closed
 	disruption m_disrupted;
 	bool m_service_changed = false;
-	void call_where_it_can(line& along, const Places& places);      // which stops, and how long it takes between them
+	bool m_slower = false; // whether any road is slower than usual, or was until the last change
+	void call_where_it_can(line& along, const Routes* laid, const Places& places); // which stops, and how long it takes between them; laid: with no road closed or slower, if any is slower
 	int stop_called_at(const line& along, size_t drawn) const;      // the position of a stop as drawn among those it calls at, or NOWHERE
 	bool can_drive(uint32_t x, uint32_t y, size_t station, const Places& places) const;
 	int next_that_it_can_reach(vehicle& one, uint32_t x, uint32_t y, bool only_if_called_at, const Places& places) const; // and faces that way

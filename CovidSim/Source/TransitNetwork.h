@@ -15,6 +15,7 @@ public:
 	{
 		int number;               // among those the network is for, or -1 for one that it leaves out
 		uint32_t minutes_to_next; // to the next stop along
+		uint32_t minutes_back = 0; // and from there to here, if it is not the same; for a line that is not a loop
 	};
 	struct line
 	{

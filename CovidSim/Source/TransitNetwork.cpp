@@ -15,6 +15,7 @@ transit_network::transit_network(size_t stops, const std::vector<line>& lines, u
 		minutes_of.push_back(minutes);
 		line_of.push_back((int)which);
 	};
+	auto back = [](const stop& from) { return from.minutes_back == 0 ? from.minutes_to_next : from.minutes_back; };
 	for (size_t which = 0; which < lines.size(); which++)
 	{
 		const line& along = lines[which];
@@ -29,7 +30,7 @@ transit_network::transit_network(size_t stops, const std::vector<line>& lines, u
 				{
 					size_t next = (here + step) % count;
 					if (next == start || (!along.loop && (step == 1 ? here + 1 == count : here == 0))) return;
-					minutes += along.stops[step == 1 ? here : next].minutes_to_next + minutes_at_stop;
+					minutes += (step == 1 ? along.stops[here].minutes_to_next : back(along.stops[next])) + minutes_at_stop;
 					hop(along.stops[start].number, along.stops[next].number, minutes, which);
 					here = next;
 				}
@@ -48,7 +49,7 @@ transit_network::transit_network(size_t stops, const std::vector<line>& lines, u
 			uint32_t minutes = along.stops[i].minutes_to_next + minutes_at_stop;
 			hop(along.stops[i].number, along.stops[next].number, minutes, which);
 			//a line that does not loop runs back the other way as well
-			if (!along.loop) hop(along.stops[next].number, along.stops[i].number, minutes, which);
+			if (!along.loop) hop(along.stops[next].number, along.stops[i].number, back(along.stops[i]) + minutes_at_stop, which);
 		}
 	}
 

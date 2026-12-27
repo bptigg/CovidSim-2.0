@@ -95,6 +95,8 @@ struct vehicle_way
 	grid_square at(double share) const;      // where it is after this share of the minutes, from 0 to 1
 	vehicle_way after(double share) const;   // what is left of it then
 	void then(const vehicle_way& next);      // and after that this, which starts where it ends
+	bool same_streets(const vehicle_way& other) const;   // whether the two go the same way, however long they take
+	bool same_and_as_quick(const vehicle_way& other) const;
 };
 
 // How much everything that has been worked out about the ways along roads may take up, whoever uses them.

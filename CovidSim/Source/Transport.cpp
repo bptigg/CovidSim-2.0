@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace
 {
@@ -151,7 +152,7 @@ void Transport::work_out_routes()
 	{
 		lines.push_back({ {}, along.loop, along.usual_wait() });
 		if (!along.running || !along.any_vehicles) continue;
-		for (const stop_on_line& stop : along.stops) lines.back().stops.push_back({ m_station_number[stop.station], stop.minutes_to_next });
+		for (const stop_on_line& stop : along.stops) lines.back().stops.push_back({ m_station_number[stop.station], stop.minutes_to_next, stop.minutes_back });
 	}
 	m_ways = transit_network(count, lines, DWELL, m_reckons);
 }
@@ -425,16 +426,20 @@ size_t Transport::next_stop(const line& along, const vehicle& one)
 
 uint32_t Transport::minutes_of_leg(const line& along, const vehicle& one)
 {
-	bool forwards = along.loop || one.forwards;
-	return along.stops[forwards ? one.leg : next_stop(along, one)].minutes_to_next;
+	const stop_on_line& from = along.stops[along.loop || one.forwards ? one.leg : next_stop(along, one)];
+	return along.loop || one.forwards || from.minutes_back == 0 ? from.minutes_to_next : from.minutes_back;
 }
 
 uint32_t Transport::round_trip(const line& along)
 {
-	uint32_t driving = 0, stops = (uint32_t)along.stops.size();
-	for (const stop_on_line& stop : along.stops) driving += stop.minutes_to_next;
+	uint32_t driving = 0, back = 0, stops = (uint32_t)along.stops.size();
+	for (const stop_on_line& stop : along.stops)
+	{
+		driving += stop.minutes_to_next;
+		back += stop.minutes_back == 0 ? stop.minutes_to_next : stop.minutes_back;
+	}
 	//a line that turns round takes a minute over it at each end, and lets people on again before it goes
-	return along.loop ? driving + stops * DWELL : 2 * (driving + stops * DWELL + 1);
+	return along.loop ? driving + stops * DWELL : driving + back + 2 * (stops * DWELL + 1);
 }
 
 //Moves a vehicle on by a minute along its line, or has it wait at a stop.
@@ -555,7 +560,7 @@ bool Transport::can_drive(uint32_t x, uint32_t y, size_t station, const Places& 
 }
 
 //Where some stops are closed off from the others, the line keeps to the side that has the most of them.
-void Transport::call_where_it_can(line& along, const Places& places)
+void Transport::call_where_it_can(line& along, const Routes* laid, const Places& places)
 {
 	size_t count = along.as_drawn.size();
 	std::vector<size_t> area(count), side(count), stops_on(count, 0); //each named after the first stop in it
@@ -586,16 +591,24 @@ void Transport::call_where_it_can(line& along, const Places& places)
 	along.running = calls_at.size() == count || std::any_of(calls_at.begin(), calls_at.end(), [&](auto& stop) { return stop.station != calls_at[0].station; });
 	along.stops = along.running ? calls_at : along.as_drawn;
 	along.diverted = false;
+	bool same_both_ways = m_routes->roads_for(road_user::BUS)->same_both_ways();
 	for (size_t i = 0; along.running && i < along.stops.size(); i++)
 	{
 		size_t next = (i + 1) % along.stops.size();
-		along.stops[i].minutes_to_next = 0;
+		along.stops[i].minutes_to_next = along.stops[i].minutes_back = 0;
 		if (next == 0 && !along.loop) break;
 		const Places::building& here = places.at(along.stops[i].station);
 		const Places::building& there = places.at(along.stops[next].station);
 		along.stops[i].minutes_to_next = m_routes->ride_minutes(along.type, here.x, here.y, there.x, there.y);
+		if (!same_both_ways && !along.loop) along.stops[i].minutes_back = m_routes->ride_minutes(along.type, there.x, there.y, here.x, here.y);
 		bool neighbours = along.stops[next].drawn == (along.stops[i].drawn + 1) % count;
-		along.diverted = along.diverted || (neighbours && along.stops[i].minutes_to_next != along.as_drawn[along.stops[i].drawn].minutes_to_next);
+		if (!neighbours || along.diverted) continue;
+		auto goes_round = [&](const Places::building& from, const Places::building& to)
+		{
+			return !m_routes->way_by_bus(from.x, from.y, to.x, to.y).same_streets(laid->way_by_bus(from.x, from.y, to.x, to.y));
+		};
+		if (!laid) along.diverted = along.stops[i].minutes_to_next != along.as_drawn[along.stops[i].drawn].minutes_to_next;
+		else along.diverted = goes_round(here, there) || (!along.loop && goes_round(there, here));
 	}
 }
 
@@ -634,7 +647,9 @@ void Transport::follow(vehicle& one, vehicle_way way, int to) const
 //closed road all the way, and comes out at the far end.
 void Transport::go_by_way_of(vehicle& one, vehicle_way way, int otherwise_to, const Places& places) const
 {
-	if (m_routes->cut_at_open_junction(way, road_user::BUS))
+	bool goes_on = m_routes->cut_at_open_junction(way, road_user::BUS);
+	if (m_slower) m_routes->keep_pace(way, road_user::BUS); //from here, and not only from the next junction
+	if (goes_on)
 	{
 		auto [x, y] = way.at(1);
 		otherwise_to = next_that_it_can_reach(one, x, y, true, places);
@@ -677,8 +692,13 @@ void Transport::adapt(vehicle& one, const line& as_it_was, const Routes& before,
 		if (back_in_service_at(one.called_at)) one.waiting_at_stop = true;
 		return;
 	case vehicle::straying::ON_THE_WAY:
-		go_by_way_of(one, one.way.after((double)one.minutes_along / one.way_minutes), one.makes_for, places);
+	{
+		const vehicle was = one;
+		const vehicle_way rest = one.way.after((double)one.minutes_along / one.way_minutes);
+		go_by_way_of(one, rest, one.makes_for, places);
+		if (m_slower && one.makes_for == was.makes_for && one.way.same_and_as_quick(rest)) one = was; //it was slowed down, or not, somewhere else
 		return;
+	}
 	case vehicle::straying::NOT:
 		break;
 	}
@@ -703,13 +723,16 @@ void Transport::adapt(vehicle& one, const line& as_it_was, const Routes& before,
 void Transport::roads_changed(const Routes& before, Places& places, Enviroment& world)
 {
 	if (!m_routes->roads_for(road_user::BUS)) return;
+	m_slower = before.any_slower() || m_routes->any_slower();
+	std::optional<Routes> laid;
+	if (m_routes->any_slower()) laid = m_routes->as_laid();
 	bool anything = false;
 	for (size_t which = 0; which < m_lines.size(); which++)
 	{
 		line& along = m_lines[which];
 		if (along.type != transport_type::BUS) continue;
 		line as_it_was = along;
-		call_where_it_can(along, places);
+		call_where_it_can(along, laid ? &*laid : nullptr, places);
 
 		m_disrupted.lines_diverted += along.diverted && !as_it_was.diverted;
 		m_disrupted.lines_suspended += !along.running && as_it_was.running;
@@ -720,7 +743,8 @@ void Transport::roads_changed(const Routes& before, Places& places, Enviroment& 
 		bool same = along.running == as_it_was.running && along.stops.size() == as_it_was.stops.size();
 		for (size_t i = 0; same && i < along.stops.size(); i++)
 		{
-			same = along.stops[i].drawn == as_it_was.stops[i].drawn && along.stops[i].minutes_to_next == as_it_was.stops[i].minutes_to_next;
+			same = along.stops[i].drawn == as_it_was.stops[i].drawn && along.stops[i].minutes_to_next == as_it_was.stops[i].minutes_to_next
+				&& along.stops[i].minutes_back == as_it_was.stops[i].minutes_back;
 		}
 		anything = anything || !same;
 		for (size_t i = 0; i < m_vehicles.size(); i++)
