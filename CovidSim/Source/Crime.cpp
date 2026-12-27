@@ -32,7 +32,7 @@ namespace
 		if (place.station || place.vehicle) return false;
 		return place.type == B::HOUSE || place.type == B::GENERIC_WORK || place.type == B::HOSPITAL || a_school(place.type);
 	}
-	bool parked_and_empty(const Cars::car& one, const Places& places) { return !one.moving && places.at(one.place).inside.empty(); }
+	bool parked_and_empty(const Cars::car& one, const Places& places) { return !one.gone && !one.moving && places.at(one.place).inside.empty(); }
 }
 
 std::optional<intention> crime_today(const double (&baseline)[crime_settings::DRAWN], const double (&pressed)[crime_settings::DRAWN],

@@ -251,6 +251,7 @@ void Simulation::step()
 {
 	change_the_town();
 	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
+	if (harm != nullptr) cars.start_the_minute(m_minute_count, places);
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
 	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);

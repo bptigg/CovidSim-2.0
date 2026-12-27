@@ -44,6 +44,8 @@ public:
 		int own_space = NOWHERE; // and the one that is kept for it, on this square
 		uint32_t own_x = 0, own_y = 0;
 		bool no_space = false;   // it stands where it may not, until somebody moves it in the night
+		bool gone = false;       // stolen or burnt: in nobody's reach, and taking no space
+		uint32_t gone_until = 0; // the minute count it is found and brought home, which for a burnt one never comes
 
 	private:
 		friend class Cars;
@@ -81,6 +83,12 @@ public:
 	// Call it when a road closes, reopens or changes speed, with the routes as they were. Whoever is driving finishes the stretch
 	// of road they are on, at whatever pace can be kept there now, and then goes another way if that is quicker or the only one, or to park as near as they can get, or stops at the junction if that is best.
 	void roads_changed(const Routes& before, const Places& places);
+
+	// Takes a car that is parked and empty out of the town until that minute, and lets go of whoever was on the way to
+	// it or waiting for it.
+	void take_away(size_t place, uint32_t until, Places& places);
+	// Call once a minute, before people move, in a town where cars can be taken: brings back those that are due.
+	void start_the_minute(uint32_t minute_count, Places& places);
 
 	// Drives everything on by a minute, finds lifts for whoever asked for one, and sets off. Call it before people move.
 	void run_cars(Places& places, Enviroment& world, const Behaviour& behaviour,

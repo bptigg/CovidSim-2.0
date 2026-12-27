@@ -1527,3 +1527,80 @@ TEST("crime: what is found to be taken is lost, and nothing for a car")
 		CHECK_EQUAL(money.hardship(0), 0.0);
 	}
 }
+
+TEST("crime: a car can be taken from anywhere it stands, and nobody is stranded")
+{
+	for (bool limits : { false, true })
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		std::vector<const char*> commands = { "fill house 0 0 5 9", "place pub 28 5 capacity=60 staff=20", "place supermarket 20 27 capacity=60 staff=9",
+			"place work 28 28 staff=60 capacity=60", "place park 11 2", "set cars.owned 1", "set cars.furthest_walk 4", "set government rules",
+			"set crime.offences on", "set crime.effects on", "set crime.rates 1e-12,0,0,0,0,0,0,0" };
+		commands.push_back(limits ? "set parking.limits on" : "set parking.limits off");
+		for (const char* command : commands)
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+		}
+		simulation_options options;
+		options.seed = 5;
+		options.town = editor.town();
+		options.town.people = 200;
+		options.government = [](const government_settings&) { return std::make_unique<Says>(orders()); };
+		Simulation simulation(options);
+		Cars& cars = simulation.cars;
+		Places& places = simulation.places;
+		CHECK_EQUAL(cars.parking().limited(), limits);
+
+		size_t taken_away = 0, from_home = 0, from_elsewhere = 0, wrong = 0, longest = 0;
+		std::vector<size_t> still(simulation.agents.size());
+		std::vector<std::pair<uint32_t, uint32_t>> was(simulation.agents.size());
+		const uint32_t BURNT = UINT32_MAX;
+		for (uint32_t count = 0; count < 4 * 1440; count++)
+		{
+			//all through the first two days, every parked and empty car goes, for a few hours
+			if (count < 2 * 1440 && count % 23 == 0)
+			{
+				for (size_t i = 0; i < cars.all().size(); i++)
+				{
+					const Cars::car& car = cars.all()[i];
+					if (car.gone || car.moving || !places.at(car.place).inside.empty()) continue;
+					bool home = places.at(car.place).x == car.own_x && places.at(car.place).y == car.own_y;
+					(home ? from_home : from_elsewhere)++;
+					taken_away++;
+					cars.take_away(car.place, i == 0 ? BURNT : count + 300, places);
+				}
+			}
+			simulation.step();
+			size_t spaces = 0;
+			for (const Cars::car& car : cars.all())
+			{
+				spaces += !car.moving && !car.gone && car.space != NOWHERE;
+				wrong += car.gone && (car.moving || !places.at(car.place).inside.empty() || car.space != NOWHERE || car.taken_by != NOWHERE);
+				wrong += car.gone && car.gone_until != BURNT && count > car.gone_until; //back when due
+			}
+			size_t taken = 0;
+			for (size_t kind = 0; kind < (size_t)parking_kind::COUNT; kind++) taken += cars.parking().all_of((parking_kind)kind).taken;
+			wrong += limits && taken != spaces;
+			for (size_t a = 0; a < simulation.agents.size(); a++)
+			{
+				const Agent& agent = *simulation.agents[a];
+				bool stuck = cars.waiting(a) || (agent.get_inside() == NOWHERE || places.at((size_t)agent.get_inside()).car);
+				still[a] = stuck && agent.get_location() == was[a] ? still[a] + 1 : 0;
+				was[a] = agent.get_location();
+				longest = std::max(longest, still[a]);
+			}
+		}
+		CHECK(simulation.harm != nullptr);
+		CHECK(from_home > 0 && from_elsewhere > 0 && taken_away > 100);
+		CHECK_EQUAL(wrong, 0u);
+		CHECK(longest < 1440);
+		CHECK(cars.all().size() > 1 && cars.all()[0].gone);
+		size_t gone = 0;
+		for (const Cars::car& car : cars.all()) gone += car.gone;
+		CHECK_EQUAL(gone, 1u);
+		CHECK(cars.journeys() > 0);
+	}
+}

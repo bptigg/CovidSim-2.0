@@ -213,7 +213,7 @@ int Cars::worth_going_back_for(size_t person, uint32_t x, uint32_t y, int where,
 	if (!m_parking.limited() || x != house.x || y != house.y || !would_ask_for_a_lift(x, y, there)) return NOWHERE;
 	for (size_t which : m_kept_at[(size_t)who.house])
 	{
-		if (m_cars[which].taken_by == NOWHERE && worth_it(which, 0)) return (int)which;
+		if (!m_cars[which].gone && m_cars[which].taken_by == NOWHERE && worth_it(which, 0)) return (int)which;
 	}
 	return NOWHERE;
 }
@@ -250,6 +250,48 @@ void Cars::count_short(car& one)
 	one.counted_short = true;
 }
 
+void Cars::take_away(size_t place, uint32_t until, Places& places)
+{
+	for (size_t which = 0; which < m_cars.size(); which++)
+	{
+		car& one = m_cars[which];
+		if (one.place != place || one.gone || one.moving) continue;
+		m_parking.release(places.at(place).x, places.at(place).y, one.space, at_home(one, places));
+		one.gone = true;
+		one.gone_until = until;
+		one.taken_by = one.space = NOWHERE;
+		one.left = one.no_space = one.closed_off = false;
+		one.route.clear();
+		one.full.clear();
+		one.walking_along.clear();
+		for (traveller& who : m_people)
+		{
+			if (who.walking_to != (int)which && who.waiting_for != (int)which) continue;
+			who.walking_to = who.waiting_for = who.going_to = who.errand_for = who.asked_about = NOWHERE;
+			who.at_the_car = false;
+		}
+		std::erase_if(m_setting_off, [&](const trip& journey)
+		{
+			if (journey.which_car != which) return false;
+			m_people[journey.driver].setting_off = m_people[journey.driver].asked_about = NOWHERE;
+			return true;
+		});
+		for (size_t i = 0; i < m_setting_off.size(); i++) m_people[m_setting_off[i].driver].setting_off = (int)i;
+		return;
+	}
+}
+
+void Cars::start_the_minute(uint32_t minute_count, Places& places)
+{
+	for (car& one : m_cars)
+	{
+		if (!one.gone || minute_count < one.gone_until) continue;
+		one.gone = false;
+		places.move(one.place, one.own_x, one.own_y);
+		park(one, one.own_space, places);
+	}
+}
+
 //Somebody who was walking to a car no longer is. If it had not left its own space, anyone at home can have it.
 void Cars::let_go(size_t person, const Places& places)
 {
@@ -279,7 +321,7 @@ int Cars::car_to_hand(size_t person, const Agent& agent, const Places& places) c
 	}
 	for (size_t which : m_kept_at[(size_t)who.house])
 	{
-		if (m_cars[which].taken_by == NOWHERE && is_at(agent, places.at(m_cars[which].place))) return (int)which;
+		if (!m_cars[which].gone && m_cars[which].taken_by == NOWHERE && is_at(agent, places.at(m_cars[which].place))) return (int)which;
 	}
 	return NOWHERE;
 }
@@ -585,7 +627,7 @@ int Cars::free_to_drive(size_t person, const Agent& agent, const Places& places)
 	for (size_t kept : m_kept_at[(size_t)who.house])
 	{
 		if (m_cars[kept].taken_by == (int)person) return NOWHERE;
-		if (m_cars[kept].taken_by == NOWHERE && which == NOWHERE) which = (int)kept;
+		if (!m_cars[kept].gone && m_cars[kept].taken_by == NOWHERE && which == NOWHERE) which = (int)kept;
 	}
 	return which;
 }
