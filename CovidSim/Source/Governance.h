@@ -87,6 +87,7 @@ private:
 	std::unique_ptr<Government> m_government;
 	orders m_orders;
 	situation m_today;
+	double m_poll = 0; // anger at the latest poll, which has not come in yet
 	std::vector<subject> m_people;
 	std::vector<uint32_t> m_reports; // how many cases are reported on each day of the run
 

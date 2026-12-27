@@ -942,6 +942,40 @@ TEST("approval: people hear about the day that has just ended")
 	CHECK(now.fear > 0);
 }
 
+TEST("approval: the government hears how angry the public was at a poll a week ago")
+{
+	struct Listens : Government // orders nothing, and keeps what it was told
+	{
+		std::vector<double>* heard;
+		explicit Listens(std::vector<double>* into) : heard(into) {}
+		orders decide(const situation& today) override { heard->push_back(today.public_anger); return orders(); }
+	};
+	for (bool on : { true, false })
+	{
+		std::vector<double> heard, approval;
+		simulation_options options = governed_town(on);
+		options.government = [&heard](const government_settings&) { return std::make_unique<Listens>(&heard); };
+		Simulation simulation(options);
+		for (int day = 0; day < 22; day++)
+		{
+			if (on)
+			{
+				if (day > 0) a_day(*simulation.approval, day, -0.01, false); // lower every day, so no two polls agree
+				approval.push_back(simulation.approval->summary().approval);
+			}
+			simulation.governance->pass_a_minute((uint32_t)day * 1440, simulation.places, simulation.agents);
+		}
+		CHECK_EQUAL(heard.size(), 22u);
+		heard.resize(22);
+		for (size_t day = 0; day < heard.size(); day++)
+		{
+			//polled on days 0, 7, 14 and so on, and each is heard a week later
+			CHECK_EQUAL(heard[day], !on || day < 7 ? 0.0 : 1 - approval[day / 7 * 7 - 7]);
+		}
+		if (on) CHECK(heard[7] < heard[14] && heard[14] < heard[21]);
+	}
+}
+
 TEST("approval: a run writes a line a day, and a town without it writes nothing")
 {
 	namespace fs = std::filesystem;

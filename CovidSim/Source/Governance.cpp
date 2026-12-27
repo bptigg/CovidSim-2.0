@@ -17,6 +17,8 @@ namespace
 	//England, and the first vaccines were not licensed for children under twelve.
 	const uint32_t MASK_AGE = 11;
 	const uint32_t VACCINE_AGE = 12;
+
+	const int DAYS_BETWEEN_POLLS = 7; //and as long again before the government has the answer
 }
 
 measure shut_by(building_type type)
@@ -229,6 +231,12 @@ void Governance::take_stock(int day, const Places& places, const std::vector<std
 	m_today.ppe_in_store = m_hospital_staff == 0 ? 0 : m_ppe_sets / m_hospital_staff;
 	m_today.vaccinated = m_people.empty() ? 0 : (double)m_doses_given / (double)m_people.size();
 	m_today.vaccine_ready = day >= (int)m_settings.vaccine_ready;
+	//The poll taken a week ago comes in, and the next one is taken
+	if (m_approval != nullptr && day % DAYS_BETWEEN_POLLS == 0)
+	{
+		m_today.public_anger = m_poll;
+		m_poll = 1 - m_approval->summary().approval;
+	}
 	m_today.in_hospital = 0;
 	m_today.deaths = 0;
 	for (size_t i = 0; i < agents.size(); i++)

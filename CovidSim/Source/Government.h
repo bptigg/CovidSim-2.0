@@ -25,6 +25,7 @@ struct situation
 	double ppe_in_store = 0;      // sets for each member of hospital staff
 	double vaccinated = 0;        // share of people who have had a dose
 	bool vaccine_ready = false;
+	double public_anger = 0;      // 1 less average approval, at the weekly poll a week ago; 0 until one is in, or with approval off
 };
 
 // What is in force until the government next speaks.

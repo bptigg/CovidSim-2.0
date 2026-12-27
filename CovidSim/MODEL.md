@@ -610,6 +610,10 @@ or not they went anywhere that day where a mask is worn. The figure has no sourc
 stay at home for those hours. Staff of pubs, shops and the like lose the day's pay, with no furlough; others are paid.
 `approval.csv` counts them. The figure has no source.
 
+**The government hears** of approval by a weekly poll: its `public_anger` is 1 less the average approval of the living, asked
+every seventh day from the first and heard a week later. Until the first is in, on day 7, and always with approval off, it
+is 0, which there means nothing is known and not that nobody is angry. No rule uses it yet.
+
 **None of these figures comes from data.** They are guesses, in `Shared/ApprovalSettings.h`, to be varied. The model can
 say what would follow if approval mattered this much. It cannot say how much it matters.
 
