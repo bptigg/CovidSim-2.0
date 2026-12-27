@@ -206,6 +206,94 @@ TEST("approval: mix changes who keeps to each rule, and never how many")
 	CHECK(both[2] < 150);
 }
 
+TEST("approval: the lower it is the fewer do as they are told, and nobody starts because it fell")
+{
+	const choice RULES[] = { choice::MASKS, choice::NO_MIXING, choice::STAY_AT_HOME };
+	for (double mix : { 0.0, 0.5, 1.0 })
+	{
+		approval_settings settings = switched_on();
+		settings.spread = settings.lopsided = 0; //so that everyone moves by exactly what they are pushed
+		settings.mix = mix;
+		for (choice what : RULES) settings.by_approval[(size_t)what] = 1;
+		town_hall low(settings), usual(settings), high(settings);
+		//these land on half a person, so that rounding cannot differ between Linux and Windows
+		for (auto [hall, change] : { std::pair{ &low, -0.3275 }, { &usual, 0.0 }, { &high, 0.1125 } })
+		{
+			for (size_t i = 0; i < PEOPLE; i++) for (P part : ALL_PARTS) hall->approval.nudge(i, part, change);
+			hall->days(1);
+		}
+		for (choice what : RULES)
+		{
+			size_t many_low = 0, many_usual = 0, many_high = 0;
+			for (size_t i = 0; i < PEOPLE; i++)
+			{
+				bool l = low.approval.follows(i, what), u = usual.approval.follows(i, what), h = high.approval.follows(i, what);
+				many_low += l; many_usual += u; many_high += h;
+				CHECK((!l || u) && (!u || h));
+			}
+			CHECK_EQUAL(many_low, 95u);    //160 - 200 x 0.3275 is 94.5, and places 0 to 94 are below that
+			CHECK_EQUAL(many_usual, 160u); //whatever the mix
+			CHECK_EQUAL(many_high, 183u);  //160 + 200 x 0.1125 is 182.5
+		}
+	}
+}
+
+TEST("approval: the more frightened people are the more of them stay in, even when they think nothing of the government")
+{
+	std::vector<bool> stayed(PEOPLE);
+	size_t at_none = 0, at_most = 0;
+	for (double fear : { 0.0, 0.25, 0.5, 0.75, 1.0 })
+	{
+		approval_settings settings = switched_on();
+		settings.mix = 0.5;
+		settings.worry_close = fear; //which is what fear is after one day of it
+		settings.by_approval[(size_t)choice::STAY_AT_HOME] = 1;
+		settings.by_worry[(size_t)choice::STAY_AT_HOME] = 0.5;
+		town_hall hall(settings);
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			hall.news[i].someone_close_ill = true;
+			for (P part : ALL_PARTS) hall.approval.nudge(i, part, -5);
+		}
+		hall.days(1);
+		size_t unasked = 0, in = 0;
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			CHECK_EQUAL(hall.approval.of(i), 0.0);
+			CHECK(near(hall.approval.fear(i), fear));
+			bool alone = hall.approval.stays_in_unasked(i);
+			CHECK_EQUAL(hall.approval.keeps_apart_unasked(i), alone);
+			bool stays = alone || hall.approval.follows(i, choice::STAY_AT_HOME);
+			CHECK(!stayed[i] || stays);
+			stayed[i] = stays;
+			unasked += alone;
+			in += stays;
+		}
+		CHECK_EQUAL(unasked, (size_t)(100 * fear));
+		if (fear == 0) at_none = in;
+		at_most = in;
+	}
+	CHECK(at_most > at_none);
+}
+
+TEST("approval: whoever would only keep apart unasked still goes out")
+{
+	approval_settings settings = switched_on();
+	settings.worry_close = 1;
+	settings.by_worry[(size_t)choice::NO_MIXING] = 0.5;
+	town_hall hall(settings);
+	for (person_news& news : hall.news) news.someone_close_ill = true;
+	hall.days(1);
+	size_t apart = 0, in = 0;
+	for (size_t i = 0; i < PEOPLE; i++)
+	{
+		apart += hall.approval.keeps_apart_unasked(i);
+		in += hall.approval.stays_in_unasked(i);
+	}
+	CHECK_EQUAL(apart, 100u);
+	CHECK_EQUAL(in, 0u);
+}
+
 TEST("approval: each thing that happens moves its own part, the right way, and nothing else")
 {
 	struct happening { P part; bool up; std::function<void(town_hall&)> what; };

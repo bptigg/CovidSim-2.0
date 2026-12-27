@@ -69,6 +69,9 @@ public:
 
 	bool follows(size_t person, choice what) const { return (m_people[person].follows >> (int)what & 1) != 0; }  // if it is ordered or offered
 	bool unasked(size_t person, choice what) const { return (m_people[person].unasked >> (int)what & 1) != 0; }  // with nobody asking, out of fear
+	// What fear alone makes them do, whatever the orders are. Whoever stays in keeps apart from other households too.
+	bool stays_in_unasked(size_t person) const { return unasked(person, choice::STAY_AT_HOME); }
+	bool keeps_apart_unasked(size_t person) const { return unasked(person, choice::NO_MIXING) || stays_in_unasked(person); }
 
 	approval_summary summary() const;
 
