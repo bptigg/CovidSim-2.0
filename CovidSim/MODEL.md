@@ -622,9 +622,9 @@ about 0.02 above.
 
 ## Crime
 
-With `crime.offences` on, offences happen and are counted. **Nothing in the town changes:** nobody is hurt, loses anything,
-breaks a rule in effect or shuts anything, and a run with crime on is the same run as one with it off. The luck is looked
-up (`Keyed.h`) and `Crime` can only look at the town.
+With `crime.offences` on, offences happen and are counted. With only that on, **nothing in the town changes:** nobody is
+hurt, loses anything, breaks a rule in effect or shuts anything, and a run with crime on is the same run as one with it
+off. The luck is looked up (`Keyed.h`) and `Crime` can only look at the town. What offences do is under "Harm" below.
 
 **Who.** Each adult may mean to commit one offence a day: rule-breaking, burglary, shoplifting, theft from the person, car
 theft, assault, criminal damage or public disorder. What each is like is drawn once from the seed, never from age or home.
@@ -656,6 +656,29 @@ Rule-breaking is never added to crime.
 a reference run with nothing restricted and nobody ill, without waiting for rare things to happen. No targets have been
 chosen or checked. The true level behind a recorded one depends on the noticing and reporting chances, which have no
 checked source.
+
+**Harm.** Three switches, all off, each doing nothing unless offences happen and each working without the others.
+`Crime` still only looks; it leaves a short list of news each minute, and `Harm` reads it and is the only thing that
+changes the town. Who is hurt and for how long comes from looked-up luck, so how much is reported changes none of it.
+
+- `crime.breaches`: whoever breaks a rule ignores it until midnight, and so can catch and pass on infection. Where staying
+  at home and no mixing are both ordered, breaking the first breaks the second too. Fear still keeps the frightened in.
+  Infections are counted as caught during a breach if the one who caught it, or someone infectious who was with them, was
+  in breach. That does not say the breach caused it.
+- `crime.effects`, at once: an assault may injure, a burglary with a grown-up awake in may hurt one of them, and a fire
+  may hurt those inside. The hurt are off work and at home, or in a hospital bed; they are not patients of the epidemic,
+  though one who falls ill keeps the bed. A stolen car is gone for some days and a burnt one for good. A burnt pub, shop,
+  office or school shuts to everyone until mended; homes, hospitals, stations and open spaces do not. A home just burgled
+  can be made to draw the next burglar (`crime.again`, 0 unless asked).
+- `crime.effects`, when found out: money is lost (never for a car taken, only one damaged); victims, the hurt and their
+  households trust the government a little less; and a friend known to have done it is less of a friend. A friendship mends
+  day by day unless nothing is left of it. Pay is lost on days that crime kept someone from a pub or shop; offices work
+  from home, and government jobs, such as in schools and hospitals, go on paying. What crime costs counts as hardship but
+  not as lost pay in approval, so it is not felt there twice.
+- `crime.wariness`: victims of theft and assault make about half their optional trips for up to two weeks.
+
+`crime harm.csv` has these by day. Hardly any of the sizes has a source. The base rates have not been solved again with
+harm on, since pretending does no harm.
 
 **The figures** are in `Shared/CrimeSettings.h`, each marked as a guess, as unchecked or as ruled. Reporting shares are
 from the England and Wales crime survey of 2009/10 and have not been checked against it. They are all to be varied.
@@ -714,7 +737,7 @@ bed, and hospital and death totals by age stay as they are now. It is built afte
 
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
 
-**The rest of crime (TBC).** Crime is counted so far (see "Crime"). Still to come: what it does to its victims, police who
+**The rest of crime (TBC).** Crime is counted, and does harm (see "Crime"). Still to come: police who
 work out who did it and arrest them, prison, and unrest and riots. The government will be told of recorded crime only.
 
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the

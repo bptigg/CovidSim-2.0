@@ -2,6 +2,7 @@
 //
 // crime_rates town.cvsn [runs] [days] [target.burglary=N ...] [setting=value ...]
 //
+// Pretending never does harm, so the rates leave out what harm changes: who is off work or in, what is shut, who is wary.
 // Targets are recorded offences per 1,000 people a year. The runs only pretend: every grown-up tries every offence every
 // day, nothing happens, and each try counts by the chance they had of meaning to, so a few days go as far as thousands of
 // real ones. With no target it says what to expect of the town as it stands. With targets it first puts the town in the
