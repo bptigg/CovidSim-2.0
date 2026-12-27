@@ -54,7 +54,7 @@ void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tel
 	const char* const CAME_TO[] = { "done", "no setting", "no target", "put off", "not following" };
 	const char* const RULES[] = { "masks", "no mixing", "stay at home" };
 	file << "offence,result,minute,offender,pressed,place,x,y,victim,household,about,arson,rule,victim saw,known,stranger saw,"
-		"discovered,reported,recorded\n";
+		"discovered,reported,recorded,hurt\n";
 	for (const true_offence& one : crime.all())
 	{
 		file << name_of(one.what) << ',' << CAME_TO[(size_t)one.result] << ',' << one.minute << ',' << one.offender << ',' << one.pressed << ','
@@ -70,7 +70,7 @@ void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tel
 			if (!anyone_to_tell) file << "not recorded";
 			else step(minute, "");
 		}
-		file << '\n';
+		file << ',' << one.hurt << '\n';
 	}
 }
 
@@ -101,6 +101,21 @@ void output::write_crime(const Crime& crime, bool anyone_to_tell)
 			<< one.victim << ',' << one.description << ',' << one.suspect << '\n';
 	}
 	if (!daily || !truth || !police) Log::error("COULD NOT WRITE THE RECORD OF CRIME", __FILE__, __LINE__);
+}
+
+void output::write_harm(const Harm& harm)
+{
+	std::ofstream file(m_filepath + "/crime harm.csv");
+	file << "day,pay lost to crime,newly hurt,hurt,in a bed,no bed,cars gone,places shut,wary,friendships strained,fallen out,breaches,"
+		"caught it,caught it during a breach\n";
+	for (size_t day = 0; day < harm.days().size(); day++)
+	{
+		const harm_day& one = harm.days()[day];
+		file << day << ',' << one.pay_lost << ',' << one.newly_hurt << ',' << one.hurt << ',' << one.in_a_bed << ',' << one.no_bed << ','
+			<< one.cars_gone << ',' << one.places_shut << ',' << one.wary << ',' << one.strained << ',' << one.fallen_out << ','
+			<< one.breaches << ',' << one.caught << ',' << one.caught_in_breach << '\n';
+	}
+	if (!file) Log::error("COULD NOT WRITE THE RECORD OF CRIME", __FILE__, __LINE__);
 }
 
 void output::add_approval(const Approval* approval)

@@ -4,6 +4,7 @@
 #include "Approval.h"
 #include "Behaviour.h"
 #include "Crime.h"
+#include "Harm.h"
 #include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
@@ -59,6 +60,10 @@ public:
 
 	//Writes down crime by day, what really happened and what the police recorded. Call it at the end.
 	void write_crime(const Crime& crime, bool anyone_to_tell);
+
+	//What crime did to people, by day, in a town where it can. The pay of those kept from work on the last day is not
+	//counted, as no midnight comes after it.
+	void write_harm(const Harm& harm);
 
 	void record(); //adds one line to each file that is switched on
 
