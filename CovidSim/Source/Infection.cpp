@@ -266,7 +266,7 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		{
 			if (agent->get_infection_state() != Agent::infection_state::INFECTED) continue;
 			double how_much = 1.0;
-			if (agent->in_hospital()) how_much = m_disease.hospital_spread;
+			if (agent->in_a_bed()) how_much = m_disease.hospital_spread;
 			else if (agent->keeping_apart() && place.is_a_home()) how_much = m_disease.isolation_spread;
 			breath += agent->gives_off() * how_much;
 		}

@@ -35,6 +35,9 @@ struct agent_body
 	bool ready_for_care = false;  //and far enough along that they should be taken in
 	bool in_care = false;         //they are in a hospital bed now
 	bool had_care = false;        //they were in one at some point during this illness
+	bool hurt = false;            //by crime, and off work until they are better
+	bool hurt_needs_bed = false;
+	bool in_injury_bed = false;   //they are in a hospital bed for it, and not for an illness
 
 	int inside = -1;              //which place, or -1 when out in the town
 	uint32_t inside_position = 0; //where in that place's list, so leaving is quick
@@ -134,6 +137,14 @@ public:
 		m_body->had_care = m_body->had_care || in_care;
 	}
 	bool had_care() const { return m_body->had_care; }
+	//Harm sets the first two, and Places the last as they go in and out.
+	bool hurt() const { return m_body->hurt; }
+	void set_hurt(bool hurt) { m_body->hurt = hurt; }
+	bool hurt_needs_bed() const { return m_body->hurt_needs_bed; }
+	void set_hurt_needs_bed(bool needs) { m_body->hurt_needs_bed = needs; }
+	bool in_injury_bed() const { return m_body->in_injury_bed; }
+	void set_in_injury_bed(bool in_bed) { m_body->in_injury_bed = in_bed; }
+	bool in_a_bed() const { return in_hospital() || in_injury_bed(); } //in a hospital bed, for whatever reason
 	void set_had_care(bool had) { m_body->had_care = had; }
 	uint32_t get_inside_position() const { return m_body->inside_position; }
 

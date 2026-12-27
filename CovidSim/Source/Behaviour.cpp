@@ -532,7 +532,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	if (agent.needs_care() && agent.ready_for_care())
 	{
 		who.kept_away_at = (int)minute_count;
-		if (agent.in_hospital())
+		if (agent.in_a_bed())
 		{
 			return agent.get_inside();
 		}
@@ -558,6 +558,27 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 			who.no_bed_counted = true;
 		}
 		give_up(person);
+		return who.plan.house;
+	}
+
+	//Anyone hurt goes home, or to hospital if they need a bed, until they are better
+	if (!agent.hurt()) who.no_injury_bed_counted = false;
+	else
+	{
+		who.kept_away_at = (int)minute_count;
+		give_up(person);
+		if (!agent.hurt_needs_bed()) return who.plan.house;
+		if (agent.in_a_bed()) return agent.get_inside();
+		const Places::building* home = who.plan.house == NOWHERE ? nullptr : &places.at((size_t)who.plan.house);
+		int bed = somewhere_to_go(building_type::HOSPITAL, home ? home->x : 0, home ? home->y : 0, minute_of_day, day, places);
+		if (bed != NOWHERE) return bed;
+		const std::vector<size_t>& hospitals = m_by_type[(size_t)building_type::HOSPITAL];
+		if (std::none_of(hospitals.begin(), hospitals.end(), [&](size_t which) { return places.at(which).has_room(false); })
+			&& !who.no_injury_bed_counted)
+		{
+			m_no_injury_bed.push_back({ minute_count, (uint32_t)person });
+			who.no_injury_bed_counted = true;
+		}
 		return who.plan.house;
 	}
 

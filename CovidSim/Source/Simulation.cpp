@@ -141,9 +141,13 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	if (money == nullptr || m_minute_count % MINUTES_IN_DAY != 0) return; //there is money wherever there is approval
 	int day = (int)(m_minute_count / MINUTES_IN_DAY);
 	auto ended = (CONSTANTS::DAY_OF_THE_WEEK)(((int)today + 6) % 7);
+	//whom crime kept from work on the day that ended
+	const std::vector<bool> nobody;
+	const std::vector<bool>& hurt = harm != nullptr ? harm->kept_from_work() : nobody;
 	if (approval == nullptr)
 	{
-		if (day > 0) money->end_the_day(places, ended, agents);
+		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt);
+		if (day > 0 && harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 		return;
 	}
 	double people = (double)agents.size();
@@ -186,7 +190,8 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		stayed_off[one.person] = true;
 		town.stayed_off++;
 	}
-	money->end_the_day(places, ended, agents, stayed_off);
+	money->end_the_day(places, ended, agents, stayed_off, hurt);
+	if (harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 	//Yesterday's masks and orders still stand, so this counts those who wore one with nobody having told them to
 	for (size_t i = 0; i < agents.size(); i++)
 	{
@@ -232,7 +237,7 @@ void Simulation::wear_masks_unasked()
 		{
 			size_t i = (size_t)agent.number();
 			bool wears = approval->masks_unasked(i) && old_enough_for_a_mask(population.people[i].age) && agent.get_inside() != NOWHERE
-				&& !agent.in_hospital() && masks_worn_in(places.at((size_t)agent.get_inside()));
+				&& !agent.in_a_bed() && masks_worn_in(places.at((size_t)agent.get_inside()));
 			agent.set_protection(wears ? 1 - masks.mask_protects_others : 1, wears ? 1 - masks.mask_protects_wearer : 1, 1);
 		};
 		if (new_day) for (auto& agent : agents) dress(*agent);
@@ -286,6 +291,8 @@ void Simulation::step()
 
 		if (wanted == NOWHERE)
 		{
+			//someone hurt with no home does not stay where they were when it happened
+			if (agent.hurt() || agent.in_injury_bed()) places.leave(agent);
 			//nowhere to be: wander, as people did before there were buildings
 			agent.set_task_state(Agent::task_state::IDLE);
 			m_movement->update_agent(agents[i]);
@@ -293,9 +300,22 @@ void Simulation::step()
 			continue;
 		}
 		//A nurse too ill to be at work is a patient like any other, and one again on the staff once they are over it
-		bool working_here = behaviour.working_now(i, wanted, minute, today) && !(agent.needs_care() && agent.ready_for_care());
+		bool working_here = behaviour.working_now(i, wanted, minute, today) && !(agent.needs_care() && agent.ready_for_care())
+			&& !agent.hurt();
 		if (agent.get_inside() == wanted)
 		{
+			//A patient keeps the bed they have when their illness starts or stops needing one, and only what it is for changes
+			bool ill_enough = agent.needs_care() && agent.ready_for_care();
+			if (agent.in_injury_bed() && ill_enough)
+			{
+				agent.set_in_injury_bed(false);
+				agent.set_in_hospital(true);
+			}
+			else if (agent.in_hospital() && !ill_enough && agent.hurt_needs_bed())
+			{
+				agent.set_in_hospital(false);
+				agent.set_in_injury_bed(true);
+			}
 			const Places::building& here = places.at((size_t)wanted);
 			bool can_change = here.type == building_type::HOSPITAL || m_leave_early_for_work;
 			if (can_change && !here.station && !here.vehicle && agent.working_here() != working_here)

@@ -29,6 +29,8 @@ public:
 
 	// Takes money from this person's household: this many days' pay of one of its earners, or whole ones where nobody earns.
 	void take(size_t person, double days);
+	// How many went without a day's pay on the day that ended because crime kept them from work.
+	double kept_pay() const { return m_kept_pay; }
 
 	// All of these are for the household this person lives in, and in days' pay for each of its earners: 1 means that
 	// everyone there who works lost the whole of the day.
@@ -44,6 +46,7 @@ private:
 	};
 
 	money_settings m_settings;
+	double m_kept_pay = 0;
 	std::vector<person_plan> m_people;
 	std::vector<size_t> m_lives_in;
 	std::vector<household> m_households; // and one each for people with no home

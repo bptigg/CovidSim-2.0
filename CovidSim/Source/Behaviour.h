@@ -137,6 +137,8 @@ public:
 	// happened. A bed they walked past in a hospital with nobody on duty is a free one.
 	struct went_without { uint32_t minute = 0; uint32_t person = 0; };
 	const std::vector<went_without>& no_bed() const { return m_no_bed; }
+	// And those hurt by crime who found none, listed apart: it is not the epidemic that left them without.
+	const std::vector<went_without>& no_injury_bed() const { return m_no_injury_bed; }
 
 	// Whether this person has needed a bed and found none free at this minute count or since.
 	bool had_no_bed(size_t person, uint32_t since) const { return m_people[person].no_bed_at >= (int)since; }
@@ -178,6 +180,7 @@ private:
 		int kept_away_at = -1000000;     // the last minute count at which illness kept them from work, a club or anything else
 		int no_bed_at = -1;              // the last minute count at which they needed a hospital bed and there was none free
 		bool no_bed_counted = false;     // this illness is in the list of those who went without
+		bool no_injury_bed_counted = false; // and this injury
 		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
 		uint8_t stayed_on = 0;           // how many times they have put off going home
 		int apart_decided_on_day = -1;   // and once a day about keeping apart from the people they live with
@@ -202,6 +205,7 @@ private:
 	std::set<int> m_house_shares; // houses where unrelated adults live together
 	std::vector<meeting> m_meetings;
 	std::vector<went_without> m_no_bed;
+	std::vector<went_without> m_no_injury_bed;
 	std::vector<absence> m_stayed_off;
 	std::map<uint32_t, meeting> m_meet_ups;
 	uint32_t m_next_meet_up = 0;

@@ -39,6 +39,7 @@ void Money::end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, 
 {
 	//what crime costs adds to hardship alone, so that it does not reach approval both as money and as trust
 	std::vector<double> to_crime(m_households.size());
+	m_kept_pay = 0;
 	for (household& home : m_households) home.lost = home.covered = 0;
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
@@ -50,7 +51,11 @@ void Money::end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, 
 		if (!shut && !kept_off)
 		{
 			if (i < kept_from_work.size() && kept_from_work[i] && person.staff && person.daily_place != NOWHERE && !person.rests_on(ended)
-				&& stops_pay(places.at((size_t)person.daily_place))) to_crime[m_lives_in[i]] += 1.0 / m_households[m_lives_in[i]].earners;
+				&& stops_pay(places.at((size_t)person.daily_place)))
+			{
+				to_crime[m_lives_in[i]] += 1.0 / m_households[m_lives_in[i]].earners;
+				m_kept_pay++;
+			}
 			continue;
 		}
 		household& home = m_households[m_lives_in[i]];

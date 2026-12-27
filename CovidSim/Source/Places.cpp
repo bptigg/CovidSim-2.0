@@ -200,7 +200,9 @@ bool Places::enter(size_t which, Agent& agent, bool as_staff)
 	agent.set_inside((int)which, (uint32_t)(place.inside.size() - 1), as_staff);
 	if (place.type == building_type::HOSPITAL && !place.station && !as_staff)
 	{
-		agent.set_in_hospital(true); //someone in a hospital who is not working there is a patient
+		//someone in a hospital who is not working there is a patient, of the epidemic unless only hurt
+		if (agent.hurt_needs_bed() && !(agent.needs_care() && agent.ready_for_care())) agent.set_in_injury_bed(true);
+		else agent.set_in_hospital(true);
 	}
 	return true;
 }
@@ -221,5 +223,6 @@ void Places::leave(Agent& agent)
 	place.staff_inside -= agent.working_here() ? 1 : 0;
 	agent.set_inside(NOWHERE, 0, false);
 	agent.set_in_hospital(false);
+	agent.set_in_injury_bed(false);
 	if (m_noting) m_moved.push_back(&agent);
 }

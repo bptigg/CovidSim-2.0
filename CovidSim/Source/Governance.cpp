@@ -211,7 +211,7 @@ void Governance::dress(Agent& agent, const Places& places)
 		}
 		if (on_the_ward && equipment && who.has_ppe) out = in = 1 - m_settings.ppe_protects;
 		else if (((masks && keeps_to(agent.number(), measure::MASKS)) || (m_approval != nullptr && m_approval->masks_unasked(agent.number())))
-			&& who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
+			&& who.old_enough_for_a_mask && !agent.in_a_bed() && masks_worn_in(place))
 		{
 			out = 1 - m_settings.mask_protects_others;
 			in = 1 - m_settings.mask_protects_wearer;

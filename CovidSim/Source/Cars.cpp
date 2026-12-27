@@ -19,7 +19,7 @@ namespace
 	const double TOGETHER = 2;              //squares: people this near one another when one sets out for a car can both go
 
 	bool alive(const Agent& agent) { return agent.get_infection_state() != Agent::infection_state::DEAD; }
-	bool on_the_way_to_hospital(const Agent& agent) { return agent.needs_care() && agent.ready_for_care(); }
+	bool on_the_way_to_hospital(const Agent& agent) { return (agent.needs_care() && agent.ready_for_care()) || agent.hurt_needs_bed(); }
 	bool fit_to_drive(const Agent& agent) { return alive(agent) && !on_the_way_to_hospital(agent); }
 
 	bool is_at(const Agent& agent, const Places::building& place)

@@ -1323,3 +1323,207 @@ TEST("crime: infections during a breach are counted, whichever side of it")
 		CHECK_EQUAL(harm.days()[0].caught_in_breach, (how == NEITHER || how == GIVER_OUTDOORS_FAR) ? 0u : 1u);
 	}
 }
+
+namespace
+{
+	// A town of its own for harm done by hand: nothing happens unless a test makes it, and nobody catches anything.
+	struct hurting
+	{
+		simulation_options options;
+		std::unique_ptr<Simulation> simulation;
+		uint32_t count = 0; // the next minute to be passed
+
+		hurting(const std::vector<std::string>& places, int people, bool approval = false)
+		{
+			scenario_editor editor;
+			editor.start(scenario());
+			std::ostringstream out;
+			std::vector<std::string> commands = places;
+			for (const char* command : { "set crime.offences on", "set crime.effects on", "set disease.infection_chance 0",
+				"set disease.hospital_chance 0,0,0,0,0", "set government rules" }) commands.push_back(command);
+			commands.push_back("set crime.rates 1e-12,0,0,0,0,0,0,0");
+			for (const std::string& command : commands)
+			{
+				std::string problem = run_command(editor, command, out);
+				if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+			}
+			options.seed = 17;
+			options.town = editor.town();
+			options.town.people = people;
+			options.town.approval.on = approval;
+			options.government = [](const government_settings&) { return std::make_unique<Says>(orders()); };
+			simulation = std::make_unique<Simulation>(options);
+		}
+		void until(uint32_t minute) { while (count < minute) { simulation->step(); count++; } }
+		Agent& agent(size_t i) { return *simulation->agents[i]; }
+		const person_plan& plan(size_t i) const { return simulation->population.people[i]; }
+		int home(size_t i) const { return plan(i).house == NOWHERE ? NOWHERE : (int)simulation->population.houses[(size_t)plan(i).house]; }
+		building_type type_of(int place) const { return simulation->places.at((size_t)place).type; }
+		// A grown-up on the staff of this kind of place who works on the first three days, or -1.
+		int staff_of(building_type type, int after = -1) const
+		{
+			using DAY = CONSTANTS::DAY_OF_THE_WEEK;
+			for (size_t i = (size_t)(after + 1); i < simulation->agents.size(); i++)
+			{
+				const person_plan& who = plan(i);
+				if (who.staff && who.daily_place != NOWHERE && who.house != NOWHERE && type_of(who.daily_place) == type
+					&& !who.rests_on(DAY::MONDAY) && !who.rests_on(DAY::TUESDAY) && !who.rests_on(DAY::WEDNESDAY)
+					&& who.shift_starts >= 360 && who.shift_starts <= 720) return (int)i;
+			}
+			return -1;
+		}
+	};
+
+	const std::vector<std::string> ITS_PLACES = { "fill house 0 0 5 9", "place pub 12 5 capacity=60 staff=20",
+		"place supermarket 13 9 capacity=60 staff=9", "place work 9 5 staff=40 capacity=40", "place park 11 2",
+		"place hospital 15 5 staff=20 beds=40" };
+}
+
+TEST("crime: someone hurt is off work and at home until the day they are better")
+{
+	hurting town(ITS_PLACES, 200);
+	int me = town.staff_of(building_type::GENERIC_WORK);
+	CHECK(me >= 0);
+	if (me < 0) return;
+	town.until(600);
+	CHECK(town.simulation->harm != nullptr);
+	if (town.simulation->harm == nullptr) return;
+	town.simulation->harm->injure(town.agent(me), town.count, 2, 0);
+	CHECK(town.agent(me).hurt() && !town.agent(me).hurt_needs_bed());
+	town.until(900);
+	CHECK_EQUAL(town.agent(me).get_inside(), town.home(me));
+	size_t at_work = 0;
+	while (town.count < 600 + 2 * 1440)
+	{
+		town.until(town.count + 1);
+		at_work += town.agent(me).get_inside() == town.plan(me).daily_place;
+	}
+	CHECK_EQUAL(at_work, 0u);
+	town.until(town.count + 1);
+	CHECK(!town.agent(me).hurt());
+	//and back to work on the next day they are due
+	uint32_t due = 3 * 1440 + town.plan(me).shift_starts;
+	town.until(due + 90);
+	CHECK_EQUAL(town.agent(me).get_inside(), town.plan(me).daily_place);
+}
+
+TEST("crime: someone hurt takes a bed when they need one, and keeps it if they fall ill")
+{
+	hurting town(ITS_PLACES, 200);
+	//hospital staff who are on duty early on the first afternoon
+	std::vector<int> on_duty;
+	for (size_t i = 0; i < 200; i++)
+	{
+		const person_plan& who = town.plan(i);
+		if (who.staff && who.daily_place != NOWHERE && who.house != NOWHERE && town.type_of(who.daily_place) == building_type::HOSPITAL
+			&& !who.rests_on(CONSTANTS::DAY_OF_THE_WEEK::MONDAY) && between_times(800, who.shift_starts, who.shift_ends)) on_duty.push_back((int)i);
+	}
+	int me = town.staff_of(building_type::GENERIC_WORK);
+	int nurse = on_duty.size() > 0 ? on_duty[0] : -1, other = on_duty.size() > 1 ? on_duty[1] : -1;
+	CHECK(me >= 0 && nurse >= 0 && other >= 0);
+	if (me < 0 || nurse < 0 || other < 0) return;
+	town.until(800);
+	Harm& harm = *town.simulation->harm;
+	harm.injure(town.agent(me), town.count, 6, 5);
+	harm.injure(town.agent(nurse), town.count, 3, 3);
+	harm.injure(town.agent(other), town.count, 3, 0);
+	town.until(1000);
+	for (int who : { me, nurse })
+	{
+		Agent& agent = town.agent(who);
+		CHECK(agent.get_inside() != NOWHERE && town.type_of(agent.get_inside()) == building_type::HOSPITAL);
+		CHECK(agent.in_injury_bed() && agent.in_a_bed() && !agent.in_hospital() && !agent.had_care() && !agent.working_here());
+	}
+	CHECK_EQUAL(town.agent(other).get_inside(), town.home(other)); //a hurt nurse who needs no bed goes home
+
+	//falling badly ill in the bed they have
+	int bed = town.agent(me).get_inside();
+	town.agent(me).set_needs_care(true);
+	town.agent(me).set_ready_for_care(true);
+	town.until(town.count + 2);
+	CHECK_EQUAL(town.agent(me).get_inside(), bed);
+	CHECK(town.agent(me).in_hospital() && !town.agent(me).in_injury_bed() && town.agent(me).had_care());
+	town.agent(me).set_needs_care(false);
+	town.agent(me).set_ready_for_care(false);
+	town.until(town.count + 2);
+	CHECK_EQUAL(town.agent(me).get_inside(), bed);
+	CHECK(!town.agent(me).in_hospital() && town.agent(me).in_injury_bed());
+
+	town.until(800 + 5 * 1440 + 200);
+	CHECK(town.agent(me).hurt() && !town.agent(me).hurt_needs_bed() && !town.agent(me).in_a_bed());
+	CHECK_EQUAL(town.agent(me).get_inside(), town.home(me));
+}
+
+TEST("crime: the hurt are no patients of the epidemic, and with no bed they go home and are listed once")
+{
+	//a hospital with room for three, and one house for only some of the town, so that some have no home
+	hurting town({ "fill house 0 0 1 1", "place park 11 2", "place hospital 15 5 beds=3" }, 30);
+	std::vector<size_t> housed, homeless;
+	for (size_t i = 0; i < 30; i++)
+	{
+		if (town.plan(i).age < 18) continue;
+		(town.home(i) == NOWHERE ? homeless : housed).push_back(i);
+	}
+	CHECK(housed.size() >= 4 && !homeless.empty());
+	if (housed.size() < 4 || homeless.empty()) return;
+	town.until(700);
+	Harm& harm = *town.simulation->harm;
+	std::vector<size_t> hurt(housed.begin(), housed.begin() + 4);
+	hurt.push_back(homeless[0]);
+	for (size_t i : hurt) harm.injure(town.agent(i), town.count, 4, 4);
+	town.until(3000);
+	size_t in_a_bed = 0;
+	for (size_t i : hurt)
+	{
+		in_a_bed += town.agent(i).in_injury_bed();
+		if (!town.agent(i).in_injury_bed() && town.home(i) != NOWHERE) CHECK_EQUAL(town.agent(i).get_inside(), town.home(i));
+		if (!town.agent(i).in_injury_bed() && town.home(i) == NOWHERE) CHECK_EQUAL(town.agent(i).get_inside(), NOWHERE);
+	}
+	CHECK_EQUAL(in_a_bed, 3u);
+	CHECK_EQUAL(town.simulation->behaviour.no_injury_bed().size(), 2u);
+	CHECK(town.simulation->behaviour.no_bed().empty());
+	CHECK_EQUAL(town.simulation->governance->what_it_knows().in_hospital, 0u);
+	CHECK_EQUAL(town.simulation->infection->num_in_hospital(), 0u);
+}
+
+TEST("crime: a day's pay is lost when someone is hurt, with approval or without")
+{
+	for (bool approval : { false, true })
+	{
+		hurting town(ITS_PLACES, 200, approval);
+		int me = town.staff_of(building_type::PUB);
+		CHECK(me >= 0);
+		if (me < 0) return;
+		town.until(10);
+		town.simulation->harm->injure(town.agent(me), town.count, 1, 0);
+		town.until(1440);
+		CHECK_EQUAL(town.simulation->money->hardship(me), 0.0);
+		town.until(1441);
+		CHECK(town.simulation->money->hardship(me) > 0);
+		CHECK_EQUAL(town.simulation->money->lost(me), 0.0);
+	}
+}
+
+TEST("crime: what is found to be taken is lost, and nothing for a car")
+{
+	for (double losses : { 1.0, 2.0 })
+	{
+		street town;
+		town.settings.effects = true;
+		town.settings.injury = 0;
+		town.settings.near = 1000;
+		town.settings.losses = losses;
+		town.lives(1, NEXT_DOOR);
+		town.start();
+		town.outside(0, 3, 3);
+		town.outside(1, 3, 3);
+		Money money(money_settings(), town.population);
+		Harm harm(town.settings, town.population, town.seed, 0);
+		auto done = town.tries(0, offence::THEFT);
+		CHECK(done && done->discovered >= 0);
+		harm.happen(*town.crime, NOON, town.simulation.places, town.simulation.cars, town.simulation.behaviour,
+			town.simulation.governance.get(), nullptr, &money, town.simulation.agents);
+		CHECK_EQUAL(money.hardship(1), 0.2 * losses);
+		CHECK_EQUAL(money.hardship(0), 0.0);
+	}
+}
