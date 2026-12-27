@@ -734,8 +734,8 @@ namespace
 	{
 		const crime_settings& crime = town.crime;
 		if (crime == crime_settings()) return;
-		out.number((uint8_t)1); // switches
-		out.number((uint8_t)crime.offences);
+		out.number((uint8_t)4); // switches
+		for (bool on : { crime.offences, crime.breaches, crime.effects, crime.wariness }) out.number((uint8_t)on);
 		out.number((uint8_t)crime_settings::DRAWN);
 		for (double rate : crime.rates) out.real(rate);
 		for (double chance : crime.reports) out.real(chance);
@@ -748,8 +748,9 @@ namespace
 	{
 		crime_settings& crime = town.crime;
 		size_t switches = in.number<uint8_t>();
-		if (switches > 1) throw std::runtime_error("it uses a part of crime this version does not know");
-		if (switches > 0) crime.offences = in.number<uint8_t>() != 0;
+		bool* const known[] = { &crime.offences, &crime.breaches, &crime.effects, &crime.wariness };
+		if (switches > std::size(known)) throw std::runtime_error("it uses a part of crime this version does not know");
+		for (size_t i = 0; i < switches; i++) *known[i] = in.number<uint8_t>() != 0;
 		size_t offences = in.number<uint8_t>();
 		if (offences > crime_settings::DRAWN) throw std::runtime_error("it uses an offence this version does not know");
 		for (size_t i = 0; i < offences; i++) crime.rates[i] = in.real();
@@ -1019,6 +1020,9 @@ namespace
 			SETTING("money.hardship_fades", money.hardship_fades),
 			SETTING("approval", approval.on), // after the others: some are only checked against each other when it is on
 			SETTING("crime.offences", crime.offences),
+			SETTING("crime.breaches", crime.breaches),
+			SETTING("crime.effects", crime.effects),
+			SETTING("crime.wariness", crime.wariness),
 			LIST_SETTING("crime.rates", crime.rates), // rule-breaking, burglary, shoplifting, theft, car theft, assault, damage, disorder
 			LIST_SETTING("crime.reports", crime.reports),
 			LIST_SETTING("crime.writes_down", crime.writes_down),
@@ -1041,6 +1045,32 @@ namespace
 			SETTING("crime.arson", crime.arson),
 			SETTING("crime.sleeps_from", crime.sleeps_from),
 			SETTING("crime.sleeps_until", crime.sleeps_until),
+			SETTING("crime.losses", crime.losses),
+			SETTING("crime.loss_burglary", crime.loss_burglary),
+			SETTING("crime.loss_theft", crime.loss_theft),
+			SETTING("crime.loss_damage", crime.loss_damage),
+			SETTING("crime.violence", crime.violence),
+			SETTING("crime.injury", crime.injury),
+			SETTING("crime.hurt_from", crime.hurt_from),
+			SETTING("crime.hurt_to", crime.hurt_to),
+			SETTING("crime.hurt_by_fire", crime.hurt_by_fire),
+			SETTING("crime.need_bed", crime.need_bed),
+			SETTING("crime.bed_from", crime.bed_from),
+			SETTING("crime.bed_to", crime.bed_to),
+			SETTING("crime.no_car_from", crime.no_car_from),
+			SETTING("crime.no_car_to", crime.no_car_to),
+			SETTING("crime.shut_from", crime.shut_from),
+			SETTING("crime.shut_to", crime.shut_to),
+			SETTING("crime.wary_to", crime.wary_to),
+			SETTING("crime.wary_trips", crime.wary_trips),
+			SETTING("crime.trust_loss", crime.trust_loss),
+			SETTING("crime.again", crime.again),
+			SETTING("crime.again_for", crime.again_for),
+			SETTING("crime.friend_arson", crime.friend_arson),
+			SETTING("crime.friend_assault", crime.friend_assault),
+			SETTING("crime.friend_theft", crime.friend_theft),
+			SETTING("crime.friend_damage", crime.friend_damage),
+			SETTING("crime.friend_mends", crime.friend_mends),
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),

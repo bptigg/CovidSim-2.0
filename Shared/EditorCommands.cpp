@@ -784,20 +784,22 @@ std::string write_script(const scenario& town)
 	std::string script;
 	auto say = [&script](const std::string& command) { script += command + "\n"; };
 
-	// Every setting, written as "name = value". The shortest latent time is lowered first and set last, so that it is
-	// never longer than the longest one on the way.
-	say("set disease.latent_min 0");
-	std::string latent_min;
+	// Every setting, written as "name = value". The shorter end of each range is lowered first and set last, so that it is
+	// never longer than the longest on the way.
+	const std::string lows[] = { "disease.latent_min", "crime.hurt_from", "crime.bed_from", "crime.no_car_from", "crime.shut_from" };
+	for (const std::string& low : lows) say("set " + low + " 0");
+	std::vector<std::string> last;
 	std::string settings = describe_scenario(town);
 	for (size_t from = 0, end; (end = settings.find('\n', from)) != std::string::npos; from = end + 1)
 	{
 		std::string line = settings.substr(from, end - from);
 		size_t equals = line.find(" = ");
-		std::string command = "set " + line.substr(0, equals) + " " + quote(line.substr(equals + 3));
-		if (line.substr(0, equals) == "disease.latent_min") latent_min = command;
+		std::string name = line.substr(0, equals);
+		std::string command = "set " + name + " " + quote(line.substr(equals + 3));
+		if (std::find(std::begin(lows), std::end(lows), name) != std::end(lows)) last.push_back(command);
 		else say(command);
 	}
-	say(latent_min);
+	for (const std::string& command : last) say(command);
 
 	auto& list = town.buildings;
 	for (size_t i = 0; i < list.size();)

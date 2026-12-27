@@ -22,6 +22,10 @@ struct crime_settings
 	static const size_t DRAWN = 8; // the offences that people may intend on any day
 
 	bool offences = false; // whether offences happen and are counted; later switches go after this one
+	// What offences do. None does anything unless they happen, and each works without the others.
+	bool breaches = false; // whoever breaks a rule ignores it until midnight
+	bool effects = false;  // losses, injuries, cars gone, places shut by fire, lost trust and damaged friendships
+	bool wariness = false; // victims of theft and assault go out less for a while
 
 	// The lists are in the order of the offences above.
 	// The chance each day that an average adult intends it. [G] Placeholders until they are solved for.
@@ -55,6 +59,27 @@ struct crime_settings
 	double arson = 0.02;       // [G] the share of damage that is arson
 	double sleeps_from = 1320; // [G] minutes after midnight
 	double sleeps_until = 420;
+
+	// Harm. A day's pay is one earner's.
+	double losses = 1;             // [G] times every loss of money
+	double loss_burglary = 1;      // [G] days' pay, and the next two
+	double loss_theft = 0.2;       // [G]
+	double loss_damage = 0.5;      // [G]
+	double violence = 0.1;         // [G] the chance that a burglary with an awake grown-up in hurts one of them
+	double injury = 0.42;          // [U] assaults that injure, England and Wales, year to March 2023
+	double hurt_from = 3, hurt_to = 10;     // [G] days off
+	double hurt_by_fire = 0.05;    // [G] each grown-up inside
+	double need_bed = 0.05;        // [G]
+	double bed_from = 2, bed_to = 5;        // [G] days
+	double no_car_from = 3, no_car_to = 14; // [G] days
+	double shut_from = 3, shut_to = 14;     // [G] days
+	double wary_to = 14;           // [G] most days that a victim is wary
+	double wary_trips = 0.5;       // [G] the share of optional trips still made
+	double trust_loss = 0.02;      // [G] of the trust part of approval
+	double again = 0;              // [G] extra pull of a home burgled lately: at 1 it is twice as likely
+	double again_for = 30;         // [G] days
+	double friend_arson = 0.8, friend_assault = 0.6, friend_theft = 0.5, friend_damage = 0.4; // [G] strength lost
+	double friend_mends = 0.005;   // [G] a day
 
 	bool operator==(const crime_settings&) const = default;
 };

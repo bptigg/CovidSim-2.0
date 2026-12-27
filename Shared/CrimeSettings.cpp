@@ -10,7 +10,10 @@ std::vector<double*> each_number(crime_settings& c)
 {
 	return { &c.reports_arson, &c.uneven, &c.by_approval, &c.by_hardship, &c.by_friends, &c.hardship_at, &c.friends_for, &c.reach,
 		&c.near, &c.someone_in, &c.about_halves, &c.staff_halve, &c.staff_notice, &c.victim_sees, &c.other_sees, &c.gathering,
-		&c.arson, &c.sleeps_from, &c.sleeps_until };
+		&c.arson, &c.sleeps_from, &c.sleeps_until, &c.losses, &c.loss_burglary, &c.loss_theft, &c.loss_damage, &c.violence, &c.injury,
+		&c.hurt_from, &c.hurt_to, &c.hurt_by_fire, &c.need_bed, &c.bed_from, &c.bed_to, &c.no_car_from, &c.no_car_to, &c.shut_from,
+		&c.shut_to, &c.wary_to, &c.wary_trips, &c.trust_loss, &c.again, &c.again_for, &c.friend_arson, &c.friend_assault,
+		&c.friend_theft, &c.friend_damage, &c.friend_mends };
 }
 
 std::vector<const double*> each_number(const crime_settings& crime)
@@ -53,5 +56,21 @@ std::string check_crime(const crime_settings& crime)
 	{
 		if (!between(minute, 0, 1439)) return "The times of sleep need to be minutes of the day, from 0 to 1439.";
 	}
+	for (double share : { crime.violence, crime.injury, crime.hurt_by_fire, crime.need_bed, crime.wary_trips, crime.trust_loss,
+		crime.friend_arson, crime.friend_assault, crime.friend_theft, crime.friend_damage, crime.friend_mends })
+	{
+		if (!between(share, 0, 1)) return "Each share or chance for the harm of crime needs to be between 0 and 1.";
+	}
+	for (double times : { crime.losses, crime.loss_burglary, crime.loss_theft, crime.loss_damage, crime.again })
+	{
+		if (!between(times, 0, 1000)) return "What crime costs, and how much more a burgled home draws, need to be between 0 and 1,000.";
+	}
+	for (double days : { crime.hurt_from, crime.hurt_to, crime.bed_from, crime.bed_to, crime.no_car_from, crime.no_car_to,
+		crime.shut_from, crime.shut_to, crime.wary_to, crime.again_for })
+	{
+		if (!between(days, 0, 3650)) return "The days that a harm lasts need to be between 0 and 3,650.";
+	}
+	if (crime.hurt_from > crime.hurt_to || crime.bed_from > crime.bed_to || crime.no_car_from > crime.no_car_to
+		|| crime.shut_from > crime.shut_to) return "The fewest days that a harm lasts cannot be more than the most.";
 	return "";
 }
