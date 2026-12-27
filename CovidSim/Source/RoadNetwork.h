@@ -63,12 +63,23 @@ private:
 
 class remembered_ways;
 
+// Part of a road that is slower than usual for vehicles going one way along it.
+struct slower_part
+{
+	uint32_t road = 0;             // numbered as in the scenario
+	uint32_t begins = 0, ends = 0; // squares along it from its first; they go from the one to the other
+	double speed = 1;              // the share of the usual speed that is left
+
+	bool operator==(const slower_part&) const = default;
+};
+
 // A piece of a vehicle's way, in a straight line.
 struct road_leg
 {
 	grid_square to;
 	double minutes;
 	uint32_t junction = road_map::NONE; // that it ends at, if it does
+	uint32_t along = road_map::NONE;    // the stretch of road that it is part of, if it is
 
 	bool operator==(const road_leg&) const = default;
 };
@@ -123,6 +134,7 @@ private:
 
 	std::shared_ptr<route_memory> m_memory;
 	std::vector<std::vector<float>> m_from; // from each junction, the cost to every other; empty until wanted
+	std::vector<std::vector<float>> m_to;   // and to each from every other, where that is not the same
 
 	// The latest drives, and how many of them to keep, as a power of two: far more than are ever on the move at once.
 	static constexpr int DRIVES_KEPT = 10;
@@ -153,12 +165,19 @@ public:
 	road_network(const scenario& town, road_user who, double pace);
 
 	// The same roads with these ones closed, numbered as in the scenario, and all the others open. Everything stays where
-	// it was, doors as well. Going along a closed one costs more than can be counted.
-	road_network(const road_network& roads, const std::vector<bool>& closed, uint32_t version);
+	// it was, doors as well. Going along a closed one costs more than can be counted. The others are as quick as they ever
+	// are, but for these parts, and nobody on foot is slowed down.
+	road_network(const road_network& roads, const std::vector<bool>& closed, const std::vector<slower_part>& slower, uint32_t version);
 
 	bool empty() const { return m_roads->empty(); }
 	uint32_t version() const { return m_version; } // 0 for the roads as they were laid; no two have the same
 	bool all_open() const { return m_closed.empty(); }
+	bool as_quick_as(const road_network& other) const { return m_per_square == other.m_per_square && m_per_square_back == other.m_per_square_back; }
+	bool same_both_ways() const { return m_costs_back.empty(); } // whether going back always takes as long as going there
+
+	// Fits a way that somebody is following to how quick the roads are now, without changing where it goes. Whoever is on a
+	// road that has closed goes on at the pace they were going.
+	void keep_pace(vehicle_way& way) const;
 
 	// Whether a step from this square to one beside it goes along a closed road, rather than across it or nowhere near.
 	bool along_a_closed_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
@@ -201,10 +220,13 @@ private:
 	std::vector<uint8_t> m_closed_from; // each square: 1 if the way to the next one across is closed, 2 if up; none if none are
 	std::vector<double> m_per_square; // cost of each square, for each stretch
 	std::vector<double> m_costs;      // and of the whole of it
+	std::vector<double> m_per_square_back, m_costs_back; // the same from its end to its start; empty if none differs
 	// All there is to know about a square of road to say how far it is, kept together because it is asked for so often:
 	// the ends of the stretch it is on, the cost to each, where it is, and which part of the roads it is in.
 	struct both_ends { uint32_t junction[2]; float cost[2]; uint32_t x, y, part; };
 	std::vector<both_ends> m_ends;
+	struct from_ends { float cost[2]; };
+	std::vector<from_ends> m_from_ends;    // the costs from those ends to it instead; empty if none differs
 	std::vector<uint32_t> m_piece_of;      // each spot: which of the pieces that closures leave it is on, or NONE if every way from it is closed
 	std::vector<uint32_t> m_part_of_piece; // empty, both of these, when no road is closed
 
@@ -225,6 +247,12 @@ private:
 	template<typename Visit> void beside(uint32_t square, Visit visit) const;
 
 	void work_out_costs(const std::vector<double>& limits); // for each stretch, in kilometres an hour, 0 for none, negative if closed
+	void slow_down(const std::vector<bool>& closed, const std::vector<slower_part>& slower);
+	void work_out_ends();
+	double squares_a_minute(double limit) const; // for this user, with a speed limit in kilometres an hour, or 0
+	double cost_from(uint32_t here, const route_graph::way_out& next) const; // along a way out of a junction
+	double cost_back(uint32_t here, const route_graph::way_out& next) const; // and along the same way to it
+	const std::vector<float>& costs_to(uint32_t junction, remembered_ways& kept) const;
 	grid_square over_open_ground(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways& kept) const;
 	bool closed_within(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const;
 	void find_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, remembered_ways::known_drive& found, remembered_ways& kept) const;
@@ -233,6 +261,7 @@ private:
 	bool no_use(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t near, uint32_t door) const;
 	bool straight_there(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2, uint32_t near, uint32_t door) const;
 	double to_end(const road_map::spot& spot, uint32_t junction) const;
+	double from_end(const road_map::spot& spot, uint32_t junction) const;
 	int ends_of(const road_map::spot& spot, uint32_t (&ends)[2]) const;
 	double cost_between(uint32_t from, uint32_t to, remembered_ways& kept) const;
 	way between(uint32_t from, uint32_t to, remembered_ways& kept) const;

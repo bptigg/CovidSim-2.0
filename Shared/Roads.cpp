@@ -144,19 +144,22 @@ road_map::road_map(const scenario& town, road_user who) : m_width(town.grid_size
 	auto quicker = [](double one, double other) { return other != 0 && (one == 0 || one > other); };
 	for (const scenario_road& road : open.roads)
 	{
+		uint32_t so_far = 0;
 		for (size_t i = 1; i < road.points.size(); i++)
 		{
 			const road_point& from = road.points[i - 1], & to = road.points[i];
 			uint32_t start = junction_at[key_of(from.x, from.y)], end = junction_at[key_of(to.x, to.y)];
 			auto [found, is_new] = stretch_between.emplace(key_of(std::min(start, end), std::max(start, end)), (uint32_t)m_stretches.size());
-			m_roads_along.push_back({ found->second, which_road[&road - open.roads.data()], road.speed });
+			uint32_t length = apart(from.x, to.x) + apart(from.y, to.y);
+			m_roads_along.push_back({ found->second, which_road[&road - open.roads.data()], road.speed, so_far, is_new || m_stretches[found->second].start == start });
+			so_far += length;
 			if (!is_new)
 			{
 				stretch& same = m_stretches[found->second];
 				if (quicker(road.speed, same.speed)) same.speed = road.speed;
 				continue;
 			}
-			uint32_t which = (uint32_t)m_stretches.size(), length = apart(from.x, to.x) + apart(from.y, to.y);
+			uint32_t which = (uint32_t)m_stretches.size();
 			m_stretches.push_back({ start, end, length, road.speed });
 			for (uint32_t i = 1; i < length; i++)
 			{

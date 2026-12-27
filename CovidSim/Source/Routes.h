@@ -15,8 +15,8 @@
 // tracks of their own and still go straight. Where no road leads the whole way, people cross open ground rather than be
 // stranded; cut_off_places in Roads.h says where that is.
 //
-// Roads can be closed and reopened while it is in use, through close_roads and nothing else. What was worked out about the
-// roads as they were goes then, unless somebody still holds them. Whoever is on the move at that moment has to be told:
+// Roads can be closed, reopened and slowed down while it is in use, through close_roads and slow_roads and nothing else. What was
+// worked out about the roads as they were goes then, unless somebody still holds them. Whoever is on the move at that moment has to be told:
 // Simulation does that. Not for use by two threads at once.
 
 #include <cmath>
@@ -40,6 +40,12 @@ public:
 	// Closes these roads, numbered as in the scenario, and opens all the others. Nobody goes along a closed road, but people
 	// on foot step across it, and cross open ground for the last bit of the way where no road that is open leads to the door.
 	void close_roads(const std::vector<bool>& closed);
+
+	// Makes these parts of roads slower for cars and buses, and all the rest as quick as usual. Where several overlap the slowest
+	// counts, and if another road runs along the same squares they take whichever is quicker. False if that leaves every
+	// journey as it was. What is known of the ways on foot stays, as nobody walks any slower.
+	bool slow_roads(const std::vector<slower_part>& slower);
+	bool any_slower() const { return !m_slower.empty(); }
 
 	// The roads as they are for one kind of user, or null if there are none for them. They never change: closing one makes
 	// another of these. Whoever holds this keeps it alive.
@@ -119,8 +125,12 @@ public:
 		return m_by_bus.roads ? m_by_bus.roads->between_doors(x1, y1, x2, y2, *m_by_bus.known) : road_network::link::NEVER_LAID;
 	}
 
-	// The same town with every road open.
+	// Fits what is left of a way that a vehicle is following to how quick the roads are now.
+	void keep_pace(vehicle_way& way, road_user who) const;
+
+	// The same town with every road open, though some may be slower than usual, and with none of them slower either.
 	Routes with_all_open() const;
+	Routes as_laid() const;
 
 	// Cuts a way short at the first junction from which an open road leads on. False, leaving it whole, if there is none.
 	bool cut_at_open_junction(vehicle_way& way, road_user who) const;
@@ -161,7 +171,8 @@ private:
 	};
 	roads_for_someone m_on_foot, m_by_car, m_by_bus;
 	std::shared_ptr<route_memory> m_memory;
-	size_t m_roads = 0;     // how many the scenario has
+	std::vector<bool> m_closed;         // for each road of the scenario
+	std::vector<slower_part> m_slower;
 	uint32_t m_version = 0; // of the roads, counting each time that any closed or reopened
 
 	const roads_for_someone& roads_of(road_user who) const { return who == road_user::FOOT ? m_on_foot : who == road_user::CAR ? m_by_car : m_by_bus; }

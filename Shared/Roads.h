@@ -86,7 +86,14 @@ public:
 	};
 
 	// A road that runs along a stretch: several may run along the same one.
-	struct road_along { uint32_t along; uint32_t road; double speed; }; // which stretch, and which of the scenario's roads
+	struct road_along
+	{
+		uint32_t along;    // which stretch
+		uint32_t road;     // and which of the scenario's roads
+		double speed;
+		uint32_t at;       // squares from where the road begins to the nearer end of the stretch
+		bool same_way;     // whether the road goes from the start of the stretch to its end, rather than back
+	};
 
 	road_map(const scenario& town, road_user who);
 

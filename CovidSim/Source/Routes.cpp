@@ -41,7 +41,7 @@ Routes::Routes(const scenario& town, size_t most_remembered)
 	m_real_speeds(town.travel.real_speeds),
 	m_metres_per_square(std::max(1u, town.metres_per_square))
 {
-	m_roads = town.roads.size();
+	m_closed.assign(town.roads.size(), false);
 	if (town.roads.empty()) return;
 	m_memory = std::make_shared<route_memory>(most_remembered); // one for them all
 	auto ways = [&](road_user who, double pace) -> roads_for_someone
@@ -65,19 +65,50 @@ Routes Routes::with_all_open() const
 {
 	Routes open = *this;
 	open.m_version = UINT32_MAX; //which comes round to 0, for the roads as they were laid
-	open.close_roads(std::vector<bool>(m_roads, false));
+	open.close_roads(std::vector<bool>(m_closed.size(), false));
 	return open;
+}
+
+Routes Routes::as_laid() const
+{
+	Routes laid = *this;
+	laid.m_slower.clear();
+	return laid.with_all_open();
 }
 
 void Routes::close_roads(const std::vector<bool>& closed)
 {
 	m_version++;
+	m_closed = closed;
 	for (roads_for_someone* who : { &m_on_foot, &m_by_car, &m_by_bus })
 	{
 		if (!who->roads) continue;
-		who->roads = std::make_shared<const road_network>(*who->roads, closed, m_version);
+		who->roads = std::make_shared<const road_network>(*who->roads, m_closed, m_slower, m_version);
 		who->known = std::make_shared<remembered_ways>(m_memory, who->roads->roads().junctions());
 	}
+}
+
+bool Routes::slow_roads(const std::vector<slower_part>& slower)
+{
+	m_slower = slower;
+	uint32_t version = m_version + 1;
+	bool any = false;
+	for (roads_for_someone* who : { &m_by_car, &m_by_bus })
+	{
+		if (!who->roads) continue;
+		auto roads = std::make_shared<const road_network>(*who->roads, m_closed, m_slower, version);
+		if (roads->as_quick_as(*who->roads)) continue;
+		any = true;
+		who->roads = roads;
+		who->known = std::make_shared<remembered_ways>(m_memory, roads->roads().junctions());
+	}
+	if (any) m_version = version;
+	return any;
+}
+
+void Routes::keep_pace(vehicle_way& way, road_user who) const
+{
+	if (roads_of(who).roads) roads_of(who).roads->keep_pace(way);
 }
 
 std::shared_ptr<const road_network> Routes::roads_for(road_user who) const { return roads_of(who).roads; }

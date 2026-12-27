@@ -71,9 +71,16 @@ public:
 	template<typename Total, typename Cost, typename Came>
 	void quickest_from(uint32_t start, const std::vector<Cost>& costs, Total unreachable, std::vector<Total>& totals, Came came) const
 	{
+		quickest_where(start, [&](uint32_t, const way_out& next) { return costs[next.along]; }, unreachable, totals, came);
+	}
+
+	// And where a way can cost more in one direction than in the other: cost_of(here, next) for each way out of here.
+	template<typename Total, typename CostOf, typename Came>
+	void quickest_where(uint32_t start, CostOf cost_of, Total unreachable, std::vector<Total>& totals, Came came) const
+	{
 		find_quickest(start, junctions(), unreachable, totals, [&](uint32_t here, auto step)
 		{
-			for (const way_out* next = begin(here); next != end(here); next++) step(next->to, costs[next->along], next->along);
+			for (const way_out* next = begin(here); next != end(here); next++) step(next->to, cost_of(here, *next), next->along);
 		}, came);
 	}
 

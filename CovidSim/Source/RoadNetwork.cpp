@@ -46,7 +46,7 @@ void route_memory::forget()
 {
 	for (remembered_ways* ways : m_all)
 	{
-		for (auto& costs : ways->m_from) std::vector<float>().swap(costs);
+		for (auto* tables : { &ways->m_from, &ways->m_to }) for (auto& costs : *tables) std::vector<float>().swap(costs);
 		ways->m_over_open_ground.clear();
 		for (auto& steps : ways->m_to_piece) std::vector<uint32_t>().swap(steps);
 		ways->m_nearest_on_foot.clear();
@@ -63,7 +63,7 @@ remembered_ways::remembered_ways(std::shared_ptr<route_memory> memory, size_t ju
 
 remembered_ways::~remembered_ways()
 {
-	for (auto& costs : m_from) m_memory->m_used -= costs.size();
+	for (auto* tables : { &m_from, &m_to }) for (auto& costs : *tables) m_memory->m_used -= costs.size();
 	for (auto& [to, steps] : m_over_open_ground) m_memory->m_used -= steps.size();
 	for (auto& steps : m_to_piece) m_memory->m_used -= steps.size();
 	for (auto& [from, spots] : m_nearest_on_foot) m_memory->m_used -= spots.size();
@@ -118,9 +118,10 @@ road_network::road_network(const scenario& town, road_user who, double pace)
 	std::vector<double> limits;
 	for (const road_map::stretch& one : m_roads->stretches()) limits.push_back(one.speed);
 	work_out_costs(limits);
+	work_out_ends();
 }
 
-road_network::road_network(const road_network& roads, const std::vector<bool>& closed, uint32_t version)
+road_network::road_network(const road_network& roads, const std::vector<bool>& closed, const std::vector<slower_part>& slower, uint32_t version)
 	: m_roads(roads.m_roads), m_pace(roads.m_pace), m_squares_an_hour(roads.m_squares_an_hour), m_on_foot(roads.m_on_foot), m_version(version)
 {
 	//A stretch is closed when every road that runs along it is. Otherwise people use the fastest that is open.
@@ -131,6 +132,8 @@ road_network::road_network(const road_network& roads, const std::vector<bool>& c
 		if (!closed[one.road] && (limit < 0 || (limit != 0 && (one.speed == 0 || one.speed > limit)))) limit = one.speed;
 	}
 	work_out_costs(limits);
+	if (!m_on_foot && !slower.empty()) slow_down(closed, slower);
+	work_out_ends();
 	for (uint32_t i = 0; i < limits.size(); i++) if (limits[i] < 0) m_closed.push_back(i);
 	if (m_closed.empty()) return;
 	find_pieces();
@@ -181,22 +184,98 @@ void road_network::find_pieces()
 	}
 }
 
+double road_network::squares_a_minute(double limit) const
+{
+	//people on foot are never slowed down by a speed limit
+	return std::min(m_pace, m_on_foot || limit == 0 ? m_pace : limit * m_squares_an_hour / 60);
+}
+
 void road_network::work_out_costs(const std::vector<double>& limits)
 {
 	for (size_t i = 0; i < limits.size(); i++)
 	{
-		//people on foot are never slowed down by a speed limit
-		double limit = m_on_foot || limits[i] == 0 ? m_pace : limits[i] * m_squares_an_hour / 60;
-		m_per_square.push_back(limits[i] < 0 ? FOR_EVER : 1 / std::min(m_pace, limit));
+		m_per_square.push_back(limits[i] < 0 ? FOR_EVER : 1 / squares_a_minute(limits[i]));
 		m_costs.push_back(m_roads->stretches()[i].length * m_per_square.back());
 	}
+}
+
+// Each stretch takes as long as it does by the quickest of the open roads along it, each at the lowest share of its usual
+// speed that anybody has asked for in that direction.
+void road_network::slow_down(const std::vector<bool>& closed, const std::vector<slower_part>& slower)
+{
+	std::vector<std::vector<const slower_part*>> of_road(closed.size());
+	for (const slower_part& part : slower) of_road[part.road].push_back(&part);
+	std::vector<std::pair<double, double>> best(m_roads->stretches().size(), { 0, 0 }); // squares a minute, there and back
+	std::vector<bool> touched(best.size(), false);
+	for (const road_map::road_along& one : m_roads->roads_along())
+	{
+		if (closed[one.road]) continue;
+		uint32_t length = m_roads->stretches()[one.along].length;
+		double with_the_road = 1, against_it = 1;
+		for (const slower_part* part : of_road[one.road])
+		{
+			if (std::min(part->begins, part->ends) > one.at || std::max(part->begins, part->ends) < one.at + length) continue;
+			double& share = part->begins < part->ends ? with_the_road : against_it;
+			share = std::min(share, part->speed);
+			touched[one.along] = true;
+		}
+		double usual = squares_a_minute(one.speed);
+		best[one.along].first = std::max(best[one.along].first, usual * (one.same_way ? with_the_road : against_it));
+		best[one.along].second = std::max(best[one.along].second, usual * (one.same_way ? against_it : with_the_road));
+	}
+	std::vector<double> back = m_per_square;
+	bool differ = false;
+	for (size_t i = 0; i < best.size(); i++)
+	{
+		if (!touched[i]) continue;
+		m_per_square[i] = 1 / best[i].first;
+		back[i] = 1 / best[i].second;
+		m_costs[i] = m_roads->stretches()[i].length * m_per_square[i];
+		differ = differ || m_per_square[i] != back[i];
+	}
+	if (!differ) return;
+	m_per_square_back = back;
+	for (size_t i = 0; i < back.size(); i++) m_costs_back.push_back(m_roads->stretches()[i].length * back[i]);
+}
+
+void road_network::work_out_ends()
+{
 	for (uint32_t i = 0; i < m_roads->spots(); i++)
 	{
 		uint32_t ends[2];
 		const road_map::spot& spot = m_roads->at(i);
 		if (ends_of(spot, ends) == 1) ends[1] = ends[0];
 		m_ends.push_back({ { ends[0], ends[1] }, { (float)to_end(spot, ends[0]), (float)to_end(spot, ends[1]) }, spot.x, spot.y, m_roads->part(i) });
+		if (!same_both_ways()) m_from_ends.push_back({ { (float)from_end(spot, ends[0]), (float)from_end(spot, ends[1]) } });
 	}
+}
+
+void road_network::keep_pace(vehicle_way& way) const
+{
+	double x = way.from_x, y = way.from_y;
+	for (road_leg& next : way.legs)
+	{
+		double across = next.to.first - x, up = next.to.second - y;
+		if (next.along != road_map::NONE)
+		{
+			const road_map::spot& start = m_roads->junction(m_roads->stretches()[next.along].start), & end = m_roads->junction(m_roads->stretches()[next.along].end);
+			bool there = across * ((double)end.x - start.x) + up * ((double)end.y - start.y) > 0;
+			double each = there || same_both_ways() ? m_per_square[next.along] : m_per_square_back[next.along];
+			if (each != FOR_EVER) next.minutes = (std::abs(across) + std::abs(up)) * each;
+		}
+		x = next.to.first;
+		y = next.to.second;
+	}
+}
+
+double road_network::cost_from(uint32_t here, const route_graph::way_out& next) const
+{
+	return same_both_ways() || m_roads->stretches()[next.along].start == here ? m_costs[next.along] : m_costs_back[next.along];
+}
+
+double road_network::cost_back(uint32_t here, const route_graph::way_out& next) const
+{
+	return same_both_ways() || m_roads->stretches()[next.along].start != here ? m_costs[next.along] : m_costs_back[next.along];
 }
 
 bool road_network::along_a_closed_road(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2) const
@@ -554,20 +633,20 @@ void road_network::find_drive(uint32_t x1, uint32_t y1, uint32_t x2, uint32_t y2
 	way along = between(near, door, kept);
 	if (along.cost == FOR_EVER) return;
 	found.minutes = off_road(x1, y1, near) + along.cost + off_road(x2, y2, door);
-	auto then = [&](const road_map::spot& to, double minutes) { found.legs.push_back({ { to.x, to.y }, minutes, to.junction }); };
-	then(m_roads->at(near), off_road(x1, y1, near));
+	auto then = [&](const road_map::spot& to, double minutes, uint32_t stretch) { found.legs.push_back({ { to.x, to.y }, minutes, to.junction, stretch }); };
+	then(m_roads->at(near), off_road(x1, y1, near), road_map::NONE);
 	if (along.first != road_map::NONE)
 	{
-		then(m_roads->junction(along.first), to_end(m_roads->at(near), along.first));
+		then(m_roads->junction(along.first), to_end(m_roads->at(near), along.first), m_roads->at(near).along);
 		for (uint32_t here = along.first; here != along.last;)
 		{
 			route_graph::way_out next = onwards(here, along.last, kept);
-			then(m_roads->junction(next.to), m_costs[next.along]);
+			then(m_roads->junction(next.to), cost_from(here, next), next.along);
 			here = next.to;
 		}
-		then(m_roads->at(door), to_end(m_roads->at(door), along.last));
+		then(m_roads->at(door), from_end(m_roads->at(door), along.last), m_roads->at(door).along);
 	}
-	else then(m_roads->at(door), along.cost);
+	else then(m_roads->at(door), along.cost, m_roads->at(door).along);
 	found.legs.push_back({ { x2, y2 }, off_road(x2, y2, door) });
 }
 
@@ -595,7 +674,16 @@ double road_network::to_end(const road_map::spot& spot, uint32_t junction) const
 {
 	if (spot.junction != road_map::NONE) return 0;
 	const road_map::stretch& along = m_roads->stretches()[spot.along];
+	if (junction == along.start && !same_both_ways()) return spot.from_start * m_per_square_back[spot.along];
 	return (junction == along.start ? spot.from_start : along.length - spot.from_start) * m_per_square[spot.along];
+}
+
+// And back from there.
+double road_network::from_end(const road_map::spot& spot, uint32_t junction) const
+{
+	if (same_both_ways() || spot.junction != road_map::NONE) return to_end(spot, junction);
+	const road_map::stretch& along = m_roads->stretches()[spot.along];
+	return junction == along.start ? spot.from_start * m_per_square[spot.along] : (along.length - spot.from_start) * m_per_square_back[spot.along];
 }
 
 // The cost alone of what comes next, which is asked for far more often than the way.
@@ -606,8 +694,9 @@ double road_network::cost_between(uint32_t from, uint32_t to, remembered_ways& k
 	kept.make_room();
 	//someone choosing where to go asks about many places from the same one, so it is quicker to look from this end
 	const float* one = costs_from(start.junction[0], kept).data(), * other = costs_from(start.junction[1], kept).data();
-	float a = std::min(start.cost[0] + one[finish.junction[0]], start.cost[1] + other[finish.junction[0]]) + finish.cost[0];
-	float b = std::min(start.cost[0] + one[finish.junction[1]], start.cost[1] + other[finish.junction[1]]) + finish.cost[1];
+	const float* last_bit = same_both_ways() ? finish.cost : m_from_ends[to].cost;
+	float a = std::min(start.cost[0] + one[finish.junction[0]], start.cost[1] + other[finish.junction[0]]) + last_bit[0];
+	float b = std::min(start.cost[0] + one[finish.junction[1]], start.cost[1] + other[finish.junction[1]]) + last_bit[1];
 	return std::min(a, b);
 }
 
@@ -618,15 +707,16 @@ road_network::way road_network::between(uint32_t from, uint32_t to, remembered_w
 	if (from == to) { best.cost = 0; return best; }
 	if (start.junction == road_map::NONE && start.along == finish.along)
 	{
-		best.cost = std::abs((double)start.from_start - finish.from_start) * m_per_square[start.along];
+		bool there = same_both_ways() || start.from_start < finish.from_start;
+		best.cost = std::abs((double)start.from_start - finish.from_start) * (there ? m_per_square : m_per_square_back)[start.along];
 	}
 	kept.make_room();
 	uint32_t starts[2], finishes[2];
 	int start_count = ends_of(start, starts), finish_count = ends_of(finish, finishes);
 	for (int f = 0; f < finish_count; f++)
 	{
-		const std::vector<float>& costs = costs_from(finishes[f], kept);
-		double last_bit = to_end(finish, finishes[f]);
+		const std::vector<float>& costs = costs_to(finishes[f], kept);
+		double last_bit = from_end(finish, finishes[f]);
 		for (int s = 0; s < start_count; s++)
 		{
 			double cost = to_end(start, starts[s]) + costs[starts[s]] + last_bit;
@@ -647,12 +737,12 @@ int road_network::ends_of(const road_map::spot& spot, uint32_t (&ends)[2]) const
 // Which way to turn at one junction to get to another. They must be joined, and not be the same.
 route_graph::way_out road_network::onwards(uint32_t here, uint32_t goal, remembered_ways& kept) const
 {
-	const std::vector<float>& costs = costs_from(goal, kept);
+	const std::vector<float>& costs = costs_to(goal, kept);
 	route_graph::way_out best{ goal, 0 };
 	double least = std::numeric_limits<double>::infinity();
 	for (const route_graph::way_out* way = m_roads->graph().begin(here); way != m_roads->graph().end(here); way++)
 	{
-		double cost = m_costs[way->along] + costs[way->to];
+		double cost = cost_from(here, *way) + costs[way->to];
 		if (costs[way->to] < costs[here] && cost < least)
 		{
 			least = cost;
@@ -662,12 +752,27 @@ route_graph::way_out road_network::onwards(uint32_t here, uint32_t goal, remembe
 	return best;
 }
 
-// Roads run both ways, so the cost from a junction is also the cost to it.
 const std::vector<float>& road_network::costs_from(uint32_t junction, remembered_ways& kept) const
 {
 	std::vector<float>& costs = kept.m_from[junction];
 	if (!costs.empty()) return costs;
 	kept.m_memory->m_used += m_roads->junctions();
-	m_roads->graph().quickest_from(junction, m_costs, std::numeric_limits<float>::infinity(), costs, [](uint32_t, uint32_t, uint32_t) {});
+	auto nothing = [](uint32_t, uint32_t, uint32_t) {};
+	const float UNREACHABLE = std::numeric_limits<float>::infinity();
+	if (same_both_ways()) m_roads->graph().quickest_from(junction, m_costs, UNREACHABLE, costs, nothing);
+	else m_roads->graph().quickest_where(junction, [&](uint32_t here, auto& next) { return cost_from(here, next); }, UNREACHABLE, costs, nothing);
+	return costs;
+}
+
+// Unless something is slower one way than the other, the cost from a junction is also the cost to it.
+const std::vector<float>& road_network::costs_to(uint32_t junction, remembered_ways& kept) const
+{
+	if (same_both_ways()) return costs_from(junction, kept);
+	if (kept.m_to.empty()) kept.m_to.resize(m_roads->junctions());
+	std::vector<float>& costs = kept.m_to[junction];
+	if (!costs.empty()) return costs;
+	kept.m_memory->m_used += m_roads->junctions();
+	m_roads->graph().quickest_where(junction, [&](uint32_t here, auto& next) { return cost_back(here, next); },
+		std::numeric_limits<float>::infinity(), costs, [](uint32_t, uint32_t, uint32_t) {});
 	return costs;
 }
