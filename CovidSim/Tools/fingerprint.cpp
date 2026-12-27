@@ -68,6 +68,6 @@ int main(int argc, char** argv)
 	if (!offences.empty() && simulation.crime != nullptr)
 	{
 		std::ofstream file(offences);
-		write_true_crime(file, *simulation.crime, anyone_to_tell(simulation.governance.get()));
+		write_true_crime(file, *simulation.crime, simulation.crime->anyone_to_tell(simulation.governance.get()));
 	}
 }

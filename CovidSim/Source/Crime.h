@@ -17,6 +17,7 @@
 #include "Constants.h"
 #include "Enviroment.h"
 #include "Governance.h"
+#include "Keyed.h"
 #include "Money.h"
 #include "Places.h"
 #include "Population.h"
@@ -94,9 +95,6 @@ struct crime_view
 	const std::vector<std::shared_ptr<Agent>>& agents;
 };
 
-// Whether there is anyone to report an offence to.
-inline bool anyone_to_tell(const Governance* governance) { return governance != nullptr; }
-
 enum class came_to : uint8_t { DONE, NO_SETTING, NO_TARGET, PUT_OFF, NOT_FOLLOWING };
 
 // What really happened: nobody in the town knows all of this.
@@ -139,6 +137,7 @@ struct police_record
 	int victim = NOWHERE;
 	bool description = false; // somebody saw who did it
 	int suspect = -1;         // only if the one who saw them knows them
+	bool injury = false;      // somebody was hurt by it, which only a town where crime has effects knows
 
 	bool operator==(const police_record&) const = default;
 };
@@ -177,6 +176,15 @@ public:
 	const std::vector<police_record>& records() const { return m_records; }
 	const std::vector<crime_day>& days() const { return m_days; }
 	uint32_t recorded_in_week_ending(int day, offence what) const;
+
+	// Whether there is anyone to report an offence to: the police station, where there are police, and the government where
+	// there are none to have one.
+	bool anyone_to_tell(const Governance* governance) const { return m_settings.police ? m_has_station : governance != nullptr; }
+
+	// What the police may ask about a record, by its place in records(). They learn no more than the answer, and it is the
+	// same however often they ask: the luck goes by where it was, who the victim was and when it was reported.
+	bool withdraws(size_t record) const;                       // whether the victim drops it
+	std::optional<uint32_t> identify(size_t record) const;     // who did it, if they can be found
 
 	double willingness(size_t person) const { return m_people[person].traits.willingness; } // 0 for children
 	double baseline_of(size_t person) const { return m_people[person].traits.baseline; }
@@ -221,6 +229,8 @@ private:
 	std::vector<std::vector<uint32_t>> m_living_in; // who lives at each place
 	std::vector<true_offence> m_all;
 	std::vector<police_record> m_records;
+	std::vector<size_t> m_listed_of; // where on the true list each record is from
+	bool m_has_station = false;
 	std::vector<crime_day> m_days;
 	std::vector<unfound> m_unfound;
 	std::vector<crime_news> m_news;
@@ -229,6 +239,7 @@ private:
 	bool m_pretending = false;
 	double m_weight = 1; // of the try being made while pretending
 
+	double police_luck(const police_record& record, keyed::purpose why) const;
 	void start_the_day(const crime_moment& moment, const crime_view& view);
 	crime_day& on(uint32_t minute_count);
 	bool may_offend(size_t person, const crime_moment& moment, const crime_view& view) const;

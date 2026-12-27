@@ -108,7 +108,7 @@ int main(int argc, char* argv[])
 	}
 	data_out.write_transport(simulation.transport.record(), options.town);
 	data_out.write_no_bed(simulation.behaviour.no_bed());
-	if (simulation.crime != nullptr) data_out.write_crime(*simulation.crime, anyone_to_tell(simulation.governance.get()));
+	if (simulation.crime != nullptr) data_out.write_crime(*simulation.crime, simulation.crime->anyone_to_tell(simulation.governance.get()));
 	if (simulation.harm != nullptr) data_out.write_harm(*simulation.harm);
 	Log::info("DONE");
 
@@ -129,7 +129,7 @@ int main(int argc, char* argv[])
 			}
 		}
 		std::cout << "Crime: " << total.committed[0] << " committed, " << total.discovered[0] << " discovered, ";
-		if (anyone_to_tell(simulation.governance.get())) std::cout << total.reported[0] << " reported, " << total.recorded[0] << " recorded";
+		if (simulation.crime->anyone_to_tell(simulation.governance.get())) std::cout << total.reported[0] << " reported, " << total.recorded[0] << " recorded";
 		else std::cout << "not recorded";
 		std::cout << "; rules broken " << broken << " times";
 		if (simulation.harm != nullptr)

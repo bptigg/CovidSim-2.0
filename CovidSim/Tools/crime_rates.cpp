@@ -86,7 +86,7 @@ int main(int argc, char** argv)
 		}
 		approval_on = simulation.approval != nullptr;
 		if (approval_on) approval += simulation.approval->summary().approval / numbers[0];
-		told = anyone_to_tell(simulation.governance.get());
+		told = simulation.crime->anyone_to_tell(simulation.governance.get());
 	}
 	double per_1000_a_year = 1000.0 * 365 / ((double)town.people * numbers[0] * numbers[1]);
 

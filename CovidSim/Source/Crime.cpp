@@ -147,6 +147,7 @@ police_record record_of(const true_offence& offence, uint32_t number)
 	record.victim = offence.victim;
 	record.description = offence.victim_saw || offence.known || offence.stranger_saw;
 	if (offence.known) record.suspect = (int)offence.offender;
+	record.injury = offence.hurt > 0;
 	return record;
 }
 
@@ -167,6 +168,30 @@ Crime::Crime(const scenario& town, const Places& places, const population_plan& 
 		who.adult = population.people[i].age >= ADULT;
 		if (who.adult) who.traits = traits_of(m_seed, (uint32_t)i, m_settings.uneven);
 	}
+	for (const scenario_building& building : town.buildings) m_has_station = m_has_station || building.type == building_type::POLICE;
+}
+
+double Crime::police_luck(const police_record& record, keyed::purpose why) const
+{
+	return luck(keyed::pair(m_seed, (uint32_t)(record.place + 1)), (uint32_t)(record.victim + 1), record.reported, why);
+}
+
+bool Crime::withdraws(size_t record) const
+{
+	const police_record& one = m_records[record];
+	const true_offence& offence = m_all[m_listed_of[record]];
+	if (one.arson || (offence.victim == NOWHERE && offence.household == NOWHERE)) return false; //there is nobody to drop it
+	double chance = one.what == offence::ASSAULT ? m_settings.withdraw_assault : m_settings.withdraw;
+	if (offence.known) chance = std::min(1.0, chance * m_settings.withdraw_known);
+	return police_luck(one, keyed::purpose::CASE_WITHDRAWN) < chance;
+}
+
+std::optional<uint32_t> Crime::identify(size_t record) const
+{
+	const police_record& one = m_records[record];
+	double chance = one.description ? m_settings.found_stranger : m_settings.found_unseen;
+	if (police_luck(one, keyed::purpose::CRIME_IDENTIFIED) >= chance) return std::nullopt;
+	return m_all[m_listed_of[record]].offender;
 }
 
 crime_day& Crime::on(uint32_t minute_count)
@@ -414,6 +439,7 @@ void Crime::discovered(unfound& one, const crime_moment& moment, const crime_vie
 		offence.recorded = (int)moment.count;
 		today.recorded[o]++;
 		m_records.push_back(record_of(offence, (uint32_t)m_records.size() + 1));
+		m_listed_of.push_back(one.where_listed);
 	}
 	m_all[one.where_listed] = offence;
 }
