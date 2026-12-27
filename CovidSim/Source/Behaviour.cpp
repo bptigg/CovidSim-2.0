@@ -501,6 +501,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	resident& who = m_people[person];
 	bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
 	who.expected = appointment();
+	if (!agent.needs_care()) who.no_bed_counted = false; //over that illness, so another would be counted again
 
 	//Anyone ill enough to need a bed goes looking for one, and stays until they are over it
 	if (agent.needs_care() && agent.ready_for_care())
@@ -523,6 +524,14 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 			return bed;
 		}
 		//no bed to be had, so they stay at home and hope
+		//They looked at only a few hospitals, so make sure that it was not the wrong few before saying there was no bed.
+		const std::vector<size_t>& hospitals = m_by_type[(size_t)building_type::HOSPITAL];
+		if (std::none_of(hospitals.begin(), hospitals.end(), [&](size_t which) { return places.at(which).has_room(false); }))
+		{
+			who.no_bed_at = (int)minute_count;
+			if (!who.no_bed_counted) m_no_bed.push_back({ minute_count, (uint32_t)person });
+			who.no_bed_counted = true;
+		}
 		give_up(person);
 		return who.plan.house;
 	}

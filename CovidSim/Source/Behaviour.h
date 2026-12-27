@@ -124,6 +124,14 @@ public:
 	// friends waits; anyone else gives up.
 	void turned_away(size_t person, uint32_t minute_count, bool not_open);
 
+	// Everyone who needed a hospital bed when there was none free in the town, once for each illness, and when it first
+	// happened. A bed they walked past in a hospital with nobody on duty is a free one.
+	struct went_without { uint32_t minute = 0; uint32_t person = 0; };
+	const std::vector<went_without>& no_bed() const { return m_no_bed; }
+
+	// Whether this person has needed a bed and found none free at this minute count or since.
+	bool had_no_bed(size_t person, uint32_t since) const { return m_people[person].no_bed_at >= (int)since; }
+
 	// Moves what people want along, and is called once a minute for everyone.
 	void pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places);
 
@@ -155,6 +163,8 @@ private:
 		appointment expected;            // what they are off to or at, this minute
 		appointment meeting;             // and when the outing they are on is to meet friends, that
 		int kept_away_at = -1000000;     // the last minute count at which illness kept them from work, a club or anything else
+		int no_bed_at = -1;              // the last minute count at which they needed a hospital bed and there was none free
+		bool no_bed_counted = false;     // this illness is in the list of those who went without
 		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
 		uint8_t stayed_on = 0;           // how many times they have put off going home
 		int apart_decided_on_day = -1;   // and once a day about keeping apart from the people they live with
@@ -175,6 +185,7 @@ private:
 	behaviour_model m_model = behaviour_model::RULES;
 	std::set<int> m_house_shares; // houses where unrelated adults live together
 	std::vector<meeting> m_meetings;
+	std::vector<went_without> m_no_bed;
 	std::map<uint32_t, meeting> m_meet_ups;
 	uint32_t m_next_meet_up = 0;
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged

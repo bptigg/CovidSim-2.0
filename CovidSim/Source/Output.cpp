@@ -53,6 +53,15 @@ void output::write_transport(const RideRecord& rides, const scenario& town)
 	if (!caught || !trips) Log::error("COULD NOT WRITE THE TRANSPORT RECORD", __FILE__, __LINE__);
 }
 
+void output::write_no_bed(const std::vector<Behaviour::went_without>& people)
+{
+	if (people.empty()) return;
+	std::ofstream file(m_filepath + "/no hospital bed.csv");
+	file << "minute,person\n";
+	for (const Behaviour::went_without& one : people) file << one.minute << ',' << one.person << '\n';
+	if (!file) Log::error("COULD NOT WRITE WHO HAD NO HOSPITAL BED", __FILE__, __LINE__);
+}
+
 void output::add_governance(const Governance* governance)
 {
 	m_governance = governance;

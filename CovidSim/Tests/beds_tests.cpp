@@ -245,3 +245,72 @@ TEST("beds: a nurse taken badly ill when every bed is taken goes home, and takes
 	for (int minute = 0; minute < 240 && !nurse->in_hospital(); minute++) simulation.step();
 	CHECK(nurse->in_hospital());
 }
+
+TEST("beds: whoever finds none free is counted once an illness, and again in the next one")
+{
+	Simulation simulation(hospital_town("capacity=6 beds=6", 64));
+	std::vector<std::shared_ptr<Agent>> ill = not_staff(simulation, 9);
+	badly_ill(simulation, ill);
+	for (int minute = 0; minute < 1440; minute++) simulation.step();
+	CHECK_EQUAL(simulation.behaviour.no_bed().size(), 3u); //six beds for nine
+	if (simulation.behaviour.no_bed().size() != 3) return;
+	uint32_t unlucky = simulation.behaviour.no_bed()[0].person;
+	CHECK(simulation.behaviour.had_no_bed(unlucky, 1439));
+	CHECK(!simulation.behaviour.had_no_bed(simulation.agents.size() - 1, 0));
+
+	Agent& agent = *simulation.agents[unlucky];
+	agent.set_needs_care(false);
+	agent.set_ready_for_care(false);
+	simulation.step();
+	CHECK(!simulation.behaviour.had_no_bed(unlucky, 1440));
+	agent.set_needs_care(true);
+	agent.set_ready_for_care(true);
+	for (int minute = 0; minute < 60; minute++) simulation.step();
+	CHECK_EQUAL(simulation.behaviour.no_bed().size(), 4u);
+}
+
+TEST("beds: nobody is counted while any hospital in the town has a bed")
+{
+	//They look at four hospitals at random, and here only one in thirty has any beds free.
+	std::vector<std::string> commands = { "fill house 0 0 9 9 large", "place hospital 20 20 capacity=100 staff=0 beds=100" };
+	for (int i = 0; i < 29; i++) commands.push_back("place hospital " + std::to_string(i) + " 30 capacity=0 staff=0 beds=0");
+	simulation_options options;
+	options.seed = 65;
+	options.town = town_from(commands, 200);
+	options.town.disease.infection_chance = 0;
+	Simulation simulation(options);
+	badly_ill(simulation, { simulation.agents.begin(), simulation.agents.begin() + 50 });
+	for (int minute = 0; minute < 200; minute++) simulation.step();
+	CHECK_EQUAL(simulation.behaviour.no_bed().size(), 0u);
+}
+
+TEST("beds: a run writes down who had none")
+{
+	namespace fs = std::filesystem;
+	simulation_options options = hospital_town("capacity=0 beds=0", 66);
+	change_scenario(options.town, "disease.hospital_chance", "1,1,1,1,1");
+	change_scenario(options.town, "disease.admitted_after", "0");
+	std::string path = temp_file("covidsim_no_bed.cvsn"), said = temp_file("covidsim_no_bed.txt");
+	CHECK_EQUAL(save_scenario(options.town, path), "");
+	fs::path start = fs::current_path(), folder = fs::temp_directory_path() / "covidsim_no_bed";
+	fs::remove_all(folder);
+	fs::create_directories(folder);
+	fs::current_path(folder);
+	std::string command = std::string("\"") + COVIDSIM_EXE + "\" --seed 1 --days 1 --scenario \"" + path + "\" > \"" + said + "\"";
+#ifdef _WIN32
+	command = "\"" + command + "\"";
+#endif
+	CHECK_EQUAL(std::system(command.c_str()), 0);
+	std::ifstream in(said);
+	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	in.close();
+	CHECK(text.find("The hospital at 20 5 has no beds set") != std::string::npos);
+	CHECK(text.find("Needed a hospital bed when there was none: 1\n") != std::string::npos); //the one who starts ill
+	size_t files = 0;
+	for (auto& entry : fs::recursive_directory_iterator(folder)) files += entry.path().filename() == "no hospital bed.csv" ? 1 : 0;
+	CHECK_EQUAL(files, 1u);
+	fs::current_path(start);
+	fs::remove_all(folder);
+	fs::remove(path);
+	fs::remove(said);
+}

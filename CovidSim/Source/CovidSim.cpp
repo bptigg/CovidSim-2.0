@@ -79,6 +79,13 @@ int main(int argc, char* argv[])
 
 	for (const std::string& problem : cut_off_places(options.town, 10)) std::cout << problem << " They cross open ground instead." << std::endl;
 
+	for (const scenario_building& building : options.town.buildings)
+	{
+		if (building.type != building_type::HOSPITAL || building.beds > 0) continue;
+		std::cout << "The hospital at " << building.x << " " << building.y << " has no beds set, so patients and staff share its " << building.capacity
+			<< " places and staff can be turned away. To set them: change " << building.x << " " << building.y << " beds=N" << std::endl;
+	}
+
 	Simulation simulation(options);
 	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,
 		simulation.infection);
@@ -99,6 +106,7 @@ int main(int argc, char* argv[])
 		data_out.record();
 	}
 	data_out.write_transport(simulation.transport.record(), options.town);
+	data_out.write_no_bed(simulation.behaviour.no_bed());
 	Log::info("DONE");
 
 	if (!options.town.changes.empty())
@@ -134,6 +142,7 @@ int main(int argc, char* argv[])
 			<< (troubles.no_car * 20 > wanted ? ". That is a lot: give more houses a drive, or the streets more spaces." : ".") << std::endl;
 	}
 
+	if (!simulation.behaviour.no_bed().empty()) std::cout << "Needed a hospital bed when there was none: " << simulation.behaviour.no_bed().size() << std::endl;
 	std::cout << "Infected: " << simulation.infection->num_infected() << std::endl;
 	std::cout << "Recovered: " << simulation.infection->num_recovered() << std::endl;
 }

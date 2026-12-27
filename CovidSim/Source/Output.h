@@ -1,6 +1,7 @@
 #pragma once
 #include <fstream>
 
+#include "Behaviour.h"
 #include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
@@ -37,6 +38,9 @@ public:
 
 	//Writes down who caught it on public transport, and what became of the trips, for a town that has any. Call it at the end.
 	void write_transport(const RideRecord& rides, const scenario& town);
+
+	//Writes down who needed a hospital bed when there was none, if anyone did. Call it at the end.
+	void write_no_bed(const std::vector<Behaviour::went_without>& people);
 
 	void record(); //adds one line to each file that is switched on
 
