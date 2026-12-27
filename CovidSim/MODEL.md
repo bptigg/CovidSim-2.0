@@ -492,7 +492,7 @@ otherwise a level would turn on one person's test.
 
 A place that is shut is shut to everyone, and its pupils and staff stay at home. The rest is up to people. The share who
 do as they are told (80%) are the most careful and conscientious ones, not a random draw, and the same order decides who
-accepts a vaccine (85%). A visit takes two: nobody calls on a friend who is keeping to a ban on mixing, whatever they
+accepts a vaccine (85%). With approval on, who they are can change from day to day: see Approval. A visit takes two: nobody calls on a friend who is keeping to a ban on mixing, whatever they
 think of it themselves. The same goes for meeting up with friends and for lifts between households. Nobody wears a mask in
 a car, where it was advice and not law. People sent home from work have the day to themselves, and until they are told to stay at home
 they go out in it.
@@ -559,9 +559,8 @@ stops mattering, but one made bigger by raising `people` alone still has one hos
 
 ## Approval
 
-Off unless a scenario asks (`set approval on`). **So far it is only written down: nobody does anything differently because
-of it**, and a run with it is the same run as without. Nothing is drawn at random for it either. `approval.csv` has a line
-a day.
+Off unless a scenario asks (`set approval on`). With it on, every strength and `approval.mix` are 0 until set, and then a
+run is exactly the same as without. Nothing is drawn at random for it. `approval.csv` has a line a day.
 
 Each person's approval is the plain average of five parts from 0 to 1. Each part starts at the person's usual level (0.3
 to 0.7, by keyed luck and nothing about who they are), goes 5% of the way back to it every day, and is moved at midnight
@@ -581,9 +580,15 @@ than it. A scenario is refused if the way back is too weak to stop that carrying
 **Fear** is kept apart from approval. The same things raise it as raise worry, and it does not matter what the person
 thinks of the government. A town with no government has fear too, from what people see, but nobody there is blamed.
 
-**Who would keep to each rule** is worked out from both, and written down. `approval.by_approval` and `approval.by_worry`
-say how much each matters and `approval.mix` how far different rules are kept to by different people. All are 0, which
-gives the same people as `government.compliance` does.
+**Who keeps to each rule** is worked out from both at midnight, for masks, for not mixing and for staying at home.
+`approval.by_approval` and `approval.by_worry` say how much each matters and `approval.mix` how far different rules are
+kept to by different people. All are 0, which gives the same people as `government.compliance` does. At `mix` 0 there is one
+list of people, at 1 a separate one for each rule, and the number who follow at usual approval never changes. **The vaccine
+does not listen yet**, although the share who would accept it is written down.
+
+**Fear also acts by itself.** With `approval.by_worry` above 0 the most careful of the frightened stay in, going out once
+a day for food or air, or keep apart from other households, with no order and with or without a government. An order
+never frees them. They still go to work and school, and wear no mask unasked.
 
 **None of these figures comes from data.** They are guesses, in `Shared/ApprovalSettings.h`, to be varied. The model can
 say what would follow if approval mattered this much. It cannot say how much it matters.
