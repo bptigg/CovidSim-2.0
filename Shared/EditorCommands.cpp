@@ -120,6 +120,7 @@ namespace
 				else if (name == "size") details.size = to_type<building_size>(value);
 				else if (name == "staff") details.staff = to_number(value);
 				else if (name == "capacity") details.capacity = to_number(value);
+				else if (name == "beds") details.beds = to_number(value);
 				else if (name == "hours")
 				{
 					size_t dash = value.find('-');
@@ -279,6 +280,7 @@ namespace
 		{
 			if (building.x != x || building.y != y) continue;
 			out << type_name(building.type) << ", " << type_name(building.size) << ", capacity " << building.capacity << ", staff " << building.staff
+				<< (building.beds > 0 ? ", beds " + std::to_string(building.beds) : "")
 				<< (building.opens == building.closes ? ", always open" : ", open " + hours(building)) << "\n";
 			return;
 		}
@@ -382,9 +384,9 @@ namespace
 	const std::vector<std::pair<std::string, std::string>>& usages()
 	{
 		static const std::vector<std::pair<std::string, std::string>> all = {
-			{ "place", "place <type> <x> <y> [size] [garden] [staff=N] [capacity=N] [hours=09:00-17:30]" },
-			{ "fill", "fill <type> <x1> <y1> <x2> <y2> [size] [garden] [staff=N] [capacity=N] [hours=09:00-17:30]" },
-			{ "change", "change <x> <y> [size=large] [garden=yes] [staff=N] [capacity=N] [hours=09:00-17:30]" },
+			{ "place", "place <type> <x> <y> [size] [garden] [staff=N] [capacity=N] [beds=N] [hours=09:00-17:30]" },
+			{ "fill", "fill <type> <x1> <y1> <x2> <y2> [size] [garden] [staff=N] [capacity=N] [beds=N] [hours=09:00-17:30]" },
+			{ "change", "change <x> <y> [size=large] [garden=yes] [staff=N] [capacity=N] [beds=N] [hours=09:00-17:30]" },
 			{ "clear", "clear <x> <y> [x2 y2]" },
 			{ "station", "station <x> <y> <transport>[,transport...] [staff=N] [capacity=N]" },
 			{ "line", "line <name> <transport> [colour=ff8000] [loop]" },
@@ -820,6 +822,7 @@ std::string write_script(const scenario& town)
 
 		std::string details = " " + type_name(list[i].size) + (list[i].garden ? " garden" : "")
 			+ " staff=" + std::to_string(list[i].staff) + " capacity=" + std::to_string(list[i].capacity);
+		if (list[i].type == building_type::HOSPITAL) details += " beds=" + std::to_string(list[i].beds);
 		if (list[i].opens != 0 || list[i].closes != 0) details += " hours=" + hours(list[i]);
 		std::string corner = std::to_string(x) + " " + std::to_string(y);
 		if (width == 1 && height == 1) say("place " + type_name(list[i].type) + " " + corner + details);

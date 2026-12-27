@@ -204,6 +204,30 @@ namespace
 			if (i < town.buildings.size()) town.buildings[i].garden = garden;
 		}
 	}
+	// Hospitals with beds of their own for patients, by their place in the list of buildings. A town where none has any has
+	// no such section, so its file is the same as it was before there were any.
+	void write_beds(writer& out, const scenario& town)
+	{
+		uint32_t count = 0;
+		for (auto& building : town.buildings) count += building.beds > 0 ? 1 : 0;
+		if (count == 0) return;
+		out.number(count);
+		for (size_t i = 0; i < town.buildings.size(); i++)
+		{
+			if (town.buildings[i].beds == 0) continue;
+			out.number((uint32_t)i);
+			out.number(town.buildings[i].beds);
+		}
+	}
+	void read_beds(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			uint32_t which = in.number<uint32_t>(), beds = in.number<uint32_t>();
+			if (which >= town.buildings.size()) throw std::runtime_error("it has beds in a building that is not there");
+			town.buildings[which].beds = beds;
+		}
+	}
 	void write_buildings(writer& out, const scenario& town)
 	{
 		out.number((uint32_t)town.buildings.size());
@@ -654,6 +678,7 @@ namespace
 		{ "CHNG", write_changes, read_changes },
 		{ "CPRK", write_car_parks, read_car_parks },
 		{ "SLOW", write_slowdowns, read_slowdowns },
+		{ "BEDS", write_beds, read_beds },
 	};
 
 	// The settings that can be read and changed by name.
@@ -981,6 +1006,7 @@ std::string check_scenario(const scenario& town)
 		if (building.type >= building_type::COUNT || building.size >= building_size::COUNT) return "A building has an unknown type or size.";
 		if (!on_grid(building.x, building.y)) return "A building is outside the town.";
 		if (taken(building.x, building.y)) return "Two things are on the same square.";
+		if (building.beds > 0 && building.type != building_type::HOSPITAL) return "Only a hospital has beds.";
 		if (building.opens > MINUTES_IN_DAY || building.closes > MINUTES_IN_DAY) return "A building opens or closes after the end of the day.";
 	}
 	for (auto& station : town.stations)

@@ -98,6 +98,7 @@ namespace
 		building.opens = details.opens.value_or(0);
 		building.closes = details.closes.value_or(0);
 		building.garden = type == building_type::HOUSE && details.garden.value_or(false);
+		building.beds = details.beds.value_or(0);
 		return building;
 	}
 
@@ -278,12 +279,14 @@ std::string scenario_editor::change(uint32_t x, uint32_t y, const place_details&
 		if (station != town.stations.end())
 		{
 			if (details.size || details.opens || details.closes) return "Stations do not have a size or opening hours.";
+			if (details.beds) return "Only a hospital has beds.";
 			station->staff = details.staff.value_or(station->staff);
 			station->capacity = details.capacity.value_or(station->capacity);
 			return "";
 		}
 		auto building = find_at(town.buildings, x, y);
 		if (building == town.buildings.end()) return "There is nothing at " + square(x, y) + ".";
+		bool usual_beds = building->beds > 0 && building->beds == building->capacity;
 		if (details.size)
 		{
 			// numbers nobody has chosen follow the size
@@ -295,6 +298,7 @@ std::string scenario_editor::change(uint32_t x, uint32_t y, const place_details&
 		}
 		building->staff = details.staff.value_or(building->staff);
 		building->capacity = details.capacity.value_or(building->capacity);
+		building->beds = details.beds.value_or(usual_beds ? building->capacity : building->beds);
 		building->opens = details.opens.value_or(building->opens);
 		building->closes = details.closes.value_or(building->closes);
 		return "";
@@ -338,6 +342,7 @@ std::string scenario_editor::place_station(uint32_t x, uint32_t y, const std::ve
 	return apply([&](scenario& town) -> std::string
 	{
 		if (details.size || details.opens || details.closes) return "Stations do not have a size or opening hours.";
+		if (details.beds) return "Only a hospital has beds.";
 		if (find_at(town.buildings, x, y) != town.buildings.end()) return "There is a building at " + square(x, y) + ". Clear it first.";
 
 		scenario_station station;

@@ -19,6 +19,7 @@ struct place_details
 	std::optional<uint32_t> opens;
 	std::optional<uint32_t> closes;
 	std::optional<bool> garden; // houses only
+	std::optional<uint32_t> beds; // hospitals only
 };
 
 struct area

@@ -36,6 +36,7 @@ struct scenario_building
 	uint32_t opens = 0; // minutes after midnight; the same opening and closing time means always open
 	uint32_t closes = 0;
 	bool garden = false; // houses only: somewhere of their own to sit outside
+	uint32_t beds = 0;   // hospitals only: how many patients it takes, however many staff are in; 0 if patients and staff share the capacity
 
 	bool operator==(const scenario_building&) const = default;
 };
