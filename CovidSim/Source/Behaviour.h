@@ -84,6 +84,8 @@ public:
 
 	// Whether they would go to this kind of place on an outing of their own, by their orders and by their fear.
 	bool may_go_to(size_t person, building_type type, bool been_out_today) const;
+	// No work or school for them there today: it is damaged, or the government has sent them home.
+	bool shut_out(size_t person, const Places::building& daily_place) const;
 
 	// Where this person should be now, as a place number, or NOWHERE if they have nowhere to be.
 	int where_to_be(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,

@@ -86,7 +86,7 @@ bool Behaviour::free_then(size_t person, uint32_t starts, uint32_t lasts, uint32
 	uint32_t ends = starts + lasts;
 	if (who.going_to != NOWHERE && (int)starts < who.outing_ends) return false;
 	bool has_to_go_in = who.plan.daily_place != NOWHERE
-		&& (m_governance == nullptr || !m_governance->sent_home(person, places.at((size_t)who.plan.daily_place)));
+		&& !shut_out(person, places.at((size_t)who.plan.daily_place));
 	for (uint32_t minute : { starts, starts + std::min(lasts, OPEN_FOR_AT_LEAST) })
 	{
 		if (has_to_go_in && !who.plan.rests_on(day_of(minute, minute_count, day))
@@ -95,7 +95,7 @@ bool Behaviour::free_then(size_t person, uint32_t starts, uint32_t lasts, uint32
 	for (uint32_t which : who.goes_to)
 	{
 		const meeting& club = m_meetings[which];
-		if (places.at((size_t)club.where).ordered_shut) continue;
+		if (places.at((size_t)club.where).shut()) continue;
 		if ((club.on_days & (1 << (int)day_of(starts, minute_count, day))) == 0) continue;
 		uint32_t club_starts = starts - starts % MINUTES_IN_DAY + club.starts;
 		if (starts < club_starts + club.lasts && club_starts < ends) return false;
@@ -123,7 +123,7 @@ bool Behaviour::can_be_there(size_t person, int where, uint32_t starts, uint32_t
 	{
 		return ends > starts || ends <= minute_count || ends + m_travel->minutes_between(person, from, where) <= starts;
 	};
-	if (who.plan.daily_place != NOWHERE && (m_governance == nullptr || !m_governance->sent_home(person, places.at((size_t)who.plan.daily_place))))
+	if (who.plan.daily_place != NOWHERE && !shut_out(person, places.at((size_t)who.plan.daily_place)))
 	{
 		uint32_t since = (starts % MINUTES_IN_DAY + MINUTES_IN_DAY - who.plan.shift_ends % MINUTES_IN_DAY) % MINUTES_IN_DAY;
 		if (since < starts && !who.plan.rests_on(day_of(starts - since - 1, minute_count, day))
@@ -284,7 +284,7 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 			getting_there = (uint32_t)who.way_to_friends.minutes;
 		}
 		//An order that rules it out rules it out at once, however far off it is, so that nobody stays in for it.
-		bool forbidden = place.ordered_shut || !may_meet(person);
+		bool forbidden = place.shut() || !may_meet(person);
 		//too early yet, or the doors are not open, in which case they give it a few minutes
 		bool wait_a_little = m_leave_in_time ? !off_already
 			: minute_count + getting_there < starts || !places.serving((size_t)plan.where, minute_of_day, day);

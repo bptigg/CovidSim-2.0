@@ -52,6 +52,7 @@ public:
 		bool garden = false;            // houses only: somewhere of their own to sit outside
 		uint32_t beds = 0;              // hospitals only: for patients alone; 0 if they share the capacity with the staff
 		bool ordered_shut = false;      // the government has shut it to the public
+		bool damaged = false;           // burnt, and shut to everyone until it is mended, whatever any government says
 		air_space air{};                // how people share air here
 		double shared_air = 0;          // how much of one person's breath each person breathes a minute, worked out once
 		std::vector<Agent*> inside;
@@ -63,6 +64,7 @@ public:
 
 		//Whether one more could come in. Where there are beds, only patients take them up, and staff always get in.
 		bool has_room(bool as_staff) const;
+		bool shut() const { return ordered_shut || damaged; }
 		work_pattern pattern() const { return station ? work_pattern::SHIFTS : pattern_for(type); }
 	};
 
@@ -81,6 +83,9 @@ public:
 
 	// Shuts a place to the public by order, whatever its hours, or lets it open again.
 	void order_shut(size_t which, bool shut) { m_buildings[which].ordered_shut = shut; }
+
+	// Shuts a place that has been damaged, or says it is mended. Nobody is moved out by this.
+	void damage(size_t which, bool damaged) { m_buildings[which].damaged = damaged; }
 
 	// Keeps a list of everyone who goes in or out of anywhere, for whoever needs to know. They must empty it.
 	void note_who_moves() { m_noting = true; }

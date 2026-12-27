@@ -161,7 +161,7 @@ bool Places::within_hours(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE
 bool Places::serving(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
 	const building& place = m_buildings[which];
-	if (place.ordered_shut || !within_hours(which, minute_of_day, day))
+	if (place.shut() || !within_hours(which, minute_of_day, day))
 	{
 		return false;
 	}

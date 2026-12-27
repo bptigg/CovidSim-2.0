@@ -267,7 +267,7 @@ void Simulation::step()
 			//Whoever is waiting for a lift waits outside if the place has shut, or if they work there and have finished.
 			//Otherwise a shop would count them as its staff, and stay open, until their car came.
 			int inside = agent.get_inside();
-			if (inside != NOWHERE && cars.waiting(i) && (agent.working_here() || places.at((size_t)inside).ordered_shut
+			if (inside != NOWHERE && cars.waiting(i) && (agent.working_here() || places.at((size_t)inside).shut()
 				|| !places.within_hours((size_t)inside, minute, today)))
 			{
 				places.leave(agent);
@@ -310,6 +310,7 @@ void Simulation::step()
 			//people with a job to go to, not as a condition for the buses running.
 			bool welcome = working_here || wanted == m_located[i].house || places.at((size_t)wanted).station
 				|| places.serving((size_t)wanted, minute, today);
+			welcome = welcome && !destination.damaged; //nobody is let into a burnt place, to work or otherwise
 			places.leave(agent);
 			if (!welcome || !places.enter((size_t)wanted, agent, working_here))
 			{

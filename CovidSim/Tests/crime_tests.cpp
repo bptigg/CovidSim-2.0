@@ -895,3 +895,64 @@ TEST("crime: the base rate is in step with the target, and one that cannot be me
 	CHECK(!solve_rate(0.001, -1, 20, untouched).empty());
 	CHECK_EQUAL(untouched, 7.0);
 }
+
+TEST("crime: a damaged place is shut to everyone, whatever the government says")
+{
+	const std::vector<building_type> burnt = { building_type::PUB, building_type::SHOP, building_type::GENERIC_WORK,
+		building_type::PRIMARY_SCHOOL };
+	//no government; one that orders nothing, and so orders everything open; and one that shuts places, but not key workers out
+	for (int town : { 0, 1, 2 })
+	{
+		std::vector<measure> ordered;
+		if (town == 2) ordered = { measure::SHUT_HOSPITALITY, measure::SHUT_SCHOOLS, measure::WORK_FROM_HOME };
+		for (bool damage : { false, true })
+		{
+			simulation_options options = a_town(ordered);
+			options.town.travel.leave_early_for_work = true;
+			if (town == 0)
+			{
+				options.town.government.model = government_model::NONE;
+				options.government = nullptr;
+			}
+			Simulation simulation(options);
+			std::vector<size_t> which;
+			for (size_t i = 0; i < simulation.places.count(); i++)
+			{
+				const Places::building& place = simulation.places.at(i);
+				if (!place.station && !place.vehicle && std::find(burnt.begin(), burnt.end(), place.type) != burnt.end()) which.push_back(i);
+			}
+			CHECK_EQUAL(which.size(), 4u);
+			if (damage) for (size_t i : which)
+			{
+				simulation.places.damage(i, true);
+				CHECK(!simulation.places.serving(i, 720, CONSTANTS::DAY_OF_THE_WEEK::MONDAY));
+			}
+
+			size_t inside = 0, waited = 0;
+			std::vector<int> at_a_door(simulation.agents.size());
+			for (int minute = 0; minute < 2 * 1440; minute++)
+			{
+				simulation.step();
+				for (size_t i : which) inside += simulation.places.at(i).inside.size();
+				for (size_t a = 0; a < simulation.agents.size(); a++)
+				{
+					const Agent& agent = *simulation.agents[a];
+					bool there = false;
+					for (size_t i : which)
+					{
+						const Places::building& place = simulation.places.at(i);
+						there = there || (agent.get_inside() == NOWHERE && agent.get_location() == std::make_pair(place.x, place.y));
+					}
+					at_a_door[a] = there ? at_a_door[a] + 1 : 0;
+					waited += at_a_door[a] == 10;
+				}
+			}
+			if (damage)
+			{
+				CHECK_EQUAL(inside, 0u);
+				CHECK_EQUAL(waited, 0u);
+			}
+			else CHECK(inside > 0);
+		}
+	}
+}
