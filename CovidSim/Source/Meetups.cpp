@@ -195,7 +195,7 @@ bool Behaviour::ask_friends_along(size_t person, int where, double hours, uint32
 	std::vector<uint32_t> to_ask;
 	for (uint32_t them : who.friends)
 	{
-		if (how_it_suits(1, type, m_people[them].plan.age, minute_of_day, day, weather) > 0) to_ask.push_back(them);
+		if (how_it_suits(1, type, m_people[them].plan.age, minute_of_day, day, weather) > 0 && still_keen(person, them, minute_count)) to_ask.push_back(them);
 	}
 	if (to_ask.empty()) return false;
 	rng::shuffle(to_ask);

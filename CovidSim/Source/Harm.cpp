@@ -74,7 +74,7 @@ void Harm::burn(size_t place, uint32_t minute_count, uint32_t days, Places& plac
 	for (Agent* agent : inside) places.leave(*agent);
 }
 
-void Harm::end_what_is_over(uint32_t minute_count, Places& places, Cars&, Behaviour&, Governance* governance,
+void Harm::end_what_is_over(uint32_t minute_count, Places& places, Cars&, Behaviour& behaviour, Governance* governance,
 	const std::vector<std::shared_ptr<Agent>>& agents)
 {
 	std::erase_if(m_injured, [&](uint32_t who)
@@ -93,6 +93,7 @@ void Harm::end_what_is_over(uint32_t minute_count, Places& places, Cars&, Behavi
 	//who is kept from the work that begins this minute
 	if (minute_count % MINUTES_IN_DAY == 0)
 	{
+		if (minute_count > 0) behaviour.mend_friendships(m_settings.friend_mends);
 		m_kept_yesterday.swap(m_kept_today);
 		m_kept_today.assign(m_people.size(), false);
 	}
@@ -150,6 +151,26 @@ void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Car
 				m_settings.shut_from, m_settings.shut_to);
 			burn((size_t)offence.place, minute_count, days, places, cars);
 		}
+		//A friend who is known to have done it, to them or their home or car, is less of a friend
+		if (news.discovered && offence.known)
+		{
+			double lost = 0;
+			switch (offence.what)
+			{
+			case offence::DAMAGE: lost = offence.arson ? m_settings.friend_arson : m_settings.friend_damage; break;
+			case offence::ASSAULT: lost = m_settings.friend_assault; break;
+			case offence::THEFT: case offence::BURGLARY: case offence::CAR_THEFT: lost = m_settings.friend_theft; break;
+			default: break;
+			}
+			if (offence.victim != NOWHERE) behaviour.strain((size_t)offence.victim, offence.offender, lost);
+			else if (offence.household >= 0 && (size_t)offence.household < m_living_in.size())
+			{
+				for (uint32_t who : m_living_in[(size_t)offence.household])
+				{
+					if (m_people[who].age >= 18) behaviour.strain(who, offence.offender, lost);
+				}
+			}
+		}
 		if (news.discovered && money != nullptr)
 		{
 			//What a home or its people lose. A car that is stolen is no loss of money, only one that is damaged.
@@ -178,6 +199,8 @@ void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Car
 		today.hurt++;
 		today.in_a_bed += agents[who]->in_a_bed() ? 1 : 0;
 	}
+	today.strained = (uint32_t)behaviour.strained_friendships();
+	today.fallen_out = (uint32_t)behaviour.fallen_friendships();
 	today.places_shut = (uint32_t)m_burnt.size();
 	today.cars_gone = 0;
 	for (const Cars::car& car : cars.all()) today.cars_gone += car.gone ? 1 : 0;

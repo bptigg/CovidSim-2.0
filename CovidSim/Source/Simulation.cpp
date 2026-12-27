@@ -65,6 +65,7 @@ Simulation::Simulation(const simulation_options& options)
 	}
 
 	behaviour = Behaviour(options.town, places, population, routes);
+	behaviour.seed_friendships(options.seed);
 	transport = Transport(options.town, places, routes);
 	cars = Cars(options.town, places, population, routes);
 	travel = std::make_unique<Travel>(places, transport, cars, routes);
@@ -214,6 +215,7 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		}
 		for (uint32_t friend_of : behaviour.friends_of(i))
 		{
+			if (behaviour.fallen_out(i, friend_of)) continue;
 			one.someone_close_ill = one.someone_close_ill || ill[friend_of];
 			one.no_bed_close = one.no_bed_close || no_bed[friend_of];
 		}

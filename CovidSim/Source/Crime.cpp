@@ -320,7 +320,8 @@ void Crime::see(true_offence& offence, const std::vector<uint32_t>& present, boo
 
 		if (victim || (resident && who.house == offence.household)) offence.victim_saw = true;
 		const std::vector<uint32_t>& friends = view.behaviour.friends_of(witness);
-		bool a_friend = std::find(friends.begin(), friends.end(), offence.offender) != friends.end();
+		bool a_friend = std::find(friends.begin(), friends.end(), offence.offender) != friends.end()
+			&& !view.behaviour.fallen_out(witness, offence.offender);
 		int house = m_people[offence.offender].house;
 		if (a_friend || (house != NOWHERE && who.house == house)) offence.known = true;
 		else offence.stranger_saw = true;
@@ -509,7 +510,10 @@ std::optional<true_offence> Crime::attempt(size_t person, offence what, const cr
 	{
 		if (inside != NOWHERE && inside == who.house) return std::nullopt;
 		std::vector<int> friendly = { who.house, inside };
-		for (uint32_t other : view.behaviour.friends_of(person)) if (other < m_people.size()) friendly.push_back(m_people[other].house);
+		for (uint32_t other : view.behaviour.friends_of(person))
+		{
+			if (other < m_people.size() && !view.behaviour.fallen_out(person, other)) friendly.push_back(m_people[other].house);
+		}
 		for (size_t home : m_homes)
 		{
 			const Places::building& house = view.places.at(home);

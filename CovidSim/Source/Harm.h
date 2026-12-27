@@ -28,6 +28,7 @@ struct harm_day
 	uint32_t hurt = 0, in_a_bed = 0; // at the end of it
 	uint32_t no_bed = 0;             // who found none that day
 	uint32_t cars_gone = 0, places_shut = 0; // at the end of it
+	uint32_t strained = 0, fallen_out = 0;   // friendships, at the end of it
 	uint32_t breaches = 0;
 	uint32_t caught = 0, caught_in_breach = 0; // infections, and those while a breach was going on
 };

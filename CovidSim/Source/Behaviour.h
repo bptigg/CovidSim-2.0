@@ -119,6 +119,18 @@ public:
 	//Who someone knows. Friends live in other households, so that visiting one means two households meeting, which
 	//is how a disease gets from one home to another. People sharing a house with strangers are the exception.
 	const std::vector<uint32_t>& friends_of(size_t person) const { return m_people[person].friends; }
+
+	// How close two friends are, from 1, as they start, to 0, when they have fallen out for good. Only crime between
+	// friends ever lowers it, both ways alike.
+	double strength(size_t one, size_t other) const;
+	void strain(size_t one, size_t other, double lost);
+	void mend_friendships(double a_day); // call once a day
+	bool fallen_out(size_t one, size_t other) const { return strength(one, other) <= 0; }
+	// Whether they feel like seeing one another this minute: always at full strength, and by luck in proportion below.
+	bool still_keen(size_t one, size_t other, uint32_t minute_count) const;
+	void seed_friendships(unsigned int seed) { m_seed = seed; }
+	size_t strained_friendships() const; // and not yet fallen out
+	size_t fallen_friendships() const;
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
@@ -188,6 +200,7 @@ private:
 		int fear_decided_for = -1;       // the last day whose shift or lessons they have made up their mind about, out of fear
 		bool fear_keeps_home = false;
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
+		std::vector<std::pair<uint32_t, double>> strained; // those of them they are less close to than they were, and how close
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
 		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
 		std::vector<uint32_t> meeting_up; // and those they have said they will come to, and not yet set off for
@@ -208,6 +221,7 @@ private:
 	std::vector<went_without> m_no_injury_bed;
 	std::vector<absence> m_stayed_off;
 	std::map<uint32_t, meeting> m_meet_ups;
+	unsigned int m_seed = 0;
 	uint32_t m_next_meet_up = 0;
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
 	void arrange_meetings(const Places& places);

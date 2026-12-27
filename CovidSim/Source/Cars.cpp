@@ -283,6 +283,7 @@ void Cars::take_away(size_t place, uint32_t until, Places& places)
 
 void Cars::start_the_minute(uint32_t minute_count, Places& places)
 {
+	m_minute = minute_count;
 	for (car& one : m_cars)
 	{
 		if (!one.gone || minute_count < one.gone_until) continue;
@@ -700,7 +701,10 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 		return false;
 	};
 	if (home != NOWHERE && join(m_lives_at[(size_t)home], true)) return true;
-	if (join(friends, false)) return true;
+	//friends from other households who still feel like it
+	std::vector<uint32_t> keen;
+	for (uint32_t other : friends) if (behaviour.still_keen(asked.rider, other, m_minute)) keen.push_back(other);
+	if (join(keen, false)) return true;
 
 	bool sociable_hour = minute_of_day >= NO_ERRANDS_BEFORE && minute_of_day < NO_ERRANDS_AFTER;
 	if (!sociable_hour && !on_the_way_to_hospital(rider)) return false;
@@ -749,7 +753,7 @@ bool Cars::find_a_lift(const request& asked, const Places& places, const Behavio
 	if (friends.empty()) return false;
 	size_t one_of_them = friends[(size_t)rng::Random_number(0, (int)friends.size())]; //people ask one friend, not all of them
 	bool same_household = home != NOWHERE && m_people[one_of_them].house == home;
-	return !same_household && ask(one_of_them, m_settings.friend_lifts);
+	return !same_household && behaviour.still_keen(asked.rider, one_of_them, m_minute) && ask(one_of_them, m_settings.friend_lifts);
 }
 
 void Cars::get_in(car& one, size_t person, Agent& agent, Places& places)

@@ -1693,3 +1693,118 @@ TEST("crime: a stolen car is gone for some days, and a burnt one for good")
 		else CHECK(car.gone_until >= NOON + 3 * A_DAY && car.gone_until <= NOON + 14 * A_DAY);
 	}
 }
+
+TEST("crime: friends who have fallen out neither visit, ask one another along nor give lifts")
+{
+	size_t visits[2] = {}, asked[2] = {}, lifts[2] = {};
+	for (int fallen : { 0, 1 })
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "fill house 0 0 5 9", "place pub 28 5 capacity=60 staff=20", "place park 11 2",
+			"place supermarket 20 27 capacity=60 staff=9", "set cars.owned 0.6", "set cars.furthest_walk 4", "set cars.friend_lifts 1",
+			"set meet_ups 1" })
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+		}
+		simulation_options options;
+		options.seed = 5;
+		options.town = editor.town();
+		options.town.people = 200;
+		Simulation simulation(options);
+		Behaviour& behaviour = simulation.behaviour;
+		std::vector<size_t> known(options.town.people);
+		for (int count = 0; count < 30 * 1440; count++)
+		{
+			//those made since included
+			if (fallen)
+			{
+				for (size_t i = 0; i < simulation.agents.size(); i++)
+				{
+					if (behaviour.friends_of(i).size() == known[i]) continue;
+					known[i] = behaviour.friends_of(i).size();
+					for (uint32_t other : behaviour.friends_of(i)) behaviour.strain(i, other, 1);
+				}
+			}
+			simulation.step();
+			if (count % 30 != 29) continue;
+			asked[fallen] += behaviour.meet_ups().size();
+			for (size_t i = 0; i < simulation.agents.size(); i++)
+			{
+				int inside = simulation.agents[i]->get_inside(), house = simulation.population.people[i].house;
+				visits[fallen] += inside != NOWHERE && simulation.places.at((size_t)inside).is_a_home()
+					&& (house == NOWHERE || (size_t)inside != simulation.population.houses[(size_t)house]);
+			}
+		}
+		lifts[fallen] = simulation.cars.friend_lifts();
+		if (!fallen)
+		{
+			//without crime everybody is as close as ever
+			for (size_t i = 0; i < simulation.agents.size(); i++)
+			{
+				for (uint32_t other : behaviour.friends_of(i)) CHECK_EQUAL(behaviour.strength(i, other), 1.0);
+			}
+		}
+	}
+	CHECK(visits[0] > 0 && asked[0] > 0 && lifts[0] > 0);
+	CHECK_EQUAL(visits[1], 0u);
+	CHECK_EQUAL(asked[1], 0u);
+	CHECK_EQUAL(lifts[1], 0u);
+}
+
+TEST("crime: a crime between friends costs them the friendship, and time mends what is left of it")
+{
+	for (bool friends : { false, true })
+	{
+		street town;
+		town.settings.effects = true;
+		town.settings.near = 1000;
+		town.settings.injury = 0;
+		town.settings.friend_assault = 0.6;
+		size_t me = 0, you = 1;
+		while (me < 20)
+		{
+			for (you = 0; you < 20; you++) if (you != me && town.friends(me, you) == friends) break;
+			if (you < 20) break;
+			me++;
+		}
+		CHECK(me < 20);
+		town.start();
+		town.outside(me, 3, 3);
+		town.outside(you, 3, 3);
+		Behaviour& behaviour = town.simulation.behaviour;
+		Harm harm(town.settings, town.population, town.seed, 0);
+		auto again = [&](uint32_t day)
+		{
+			auto done = town.tries(me, offence::ASSAULT, day * A_DAY + NOON);
+			CHECK(done && done->discovered >= 0 && done->known == friends);
+			harm.happen(*town.crime, day * A_DAY + NOON, town.simulation.places, town.simulation.cars, behaviour,
+				town.simulation.governance.get(), nullptr, nullptr, town.simulation.agents);
+		};
+		again(0);
+		if (!friends)
+		{
+			CHECK_EQUAL(behaviour.strength(me, (uint32_t)you), 1.0);
+			CHECK_EQUAL(behaviour.strained_friendships(), 0u);
+			continue;
+		}
+		CHECK_EQUAL(behaviour.strength(me, (uint32_t)you), 0.4);
+		CHECK_EQUAL(behaviour.strength(you, (uint32_t)me), 0.4);
+		CHECK(!behaviour.fallen_out(me, (uint32_t)you));
+		CHECK_EQUAL(behaviour.strained_friendships(), 1u);
+		size_t keen = 0;
+		for (uint32_t minute = 0; minute < 10000; minute++) keen += behaviour.still_keen(me, (uint32_t)you, minute);
+		CHECK(keen > 3700 && keen < 4300);
+		for (int day = 0; day < 200; day++) behaviour.mend_friendships(0.005);
+		CHECK_EQUAL(behaviour.strength(you, (uint32_t)me), 1.0);
+		CHECK_EQUAL(behaviour.strained_friendships(), 0u);
+
+		behaviour.strain(me, you, 0.6);
+		behaviour.strain(you, me, 0.6); //which leaves nothing, and nothing does not mend
+		for (int day = 0; day < 400; day++) behaviour.mend_friendships(0.005);
+		CHECK(behaviour.fallen_out(me, (uint32_t)you) && behaviour.fallen_out(you, (uint32_t)me));
+		CHECK_EQUAL(behaviour.fallen_friendships(), 1u);
+	}
+}

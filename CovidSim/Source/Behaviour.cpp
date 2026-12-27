@@ -1,4 +1,5 @@
 #include "Behaviour.h"
+#include "Keyed.h"
 
 #include <algorithm>
 #include <map>
@@ -441,6 +442,59 @@ void Behaviour::turned_away(size_t person, uint32_t minute_count, bool not_open)
 	give_up(person);
 }
 
+double Behaviour::strength(size_t one, size_t other) const
+{
+	for (const auto& [who, left] : m_people[one].strained) if (who == other) return left;
+	return 1;
+}
+
+void Behaviour::strain(size_t one, size_t other, double lost)
+{
+	const std::vector<uint32_t>& friends = m_people[one].friends;
+	if (lost <= 0 || std::find(friends.begin(), friends.end(), (uint32_t)other) == friends.end()) return;
+	double left = strength(one, other) - lost;
+	if (left < 1e-9) left = 0;
+	for (auto [from, to] : { std::pair{ one, other }, std::pair{ other, one } })
+	{
+		auto& strained = m_people[from].strained;
+		auto found = std::find_if(strained.begin(), strained.end(), [&](const auto& entry) { return entry.first == to; });
+		if (found == strained.end()) strained.push_back({ (uint32_t)to, left });
+		else found->second = left;
+	}
+}
+
+void Behaviour::mend_friendships(double a_day)
+{
+	for (resident& who : m_people)
+	{
+		std::erase_if(who.strained, [&](std::pair<uint32_t, double>& entry)
+		{
+			if (entry.second > 0) entry.second += a_day;
+			return entry.second >= 1 - 1e-9;
+		});
+	}
+}
+
+bool Behaviour::still_keen(size_t one, size_t other, uint32_t minute_count) const
+{
+	double left = strength(one, other);
+	return left >= 1 || keyed::luck(keyed::pair(m_seed, (uint32_t)one), (uint32_t)other, minute_count, (uint32_t)keyed::purpose::FRIENDSHIP) < left;
+}
+
+size_t Behaviour::strained_friendships() const
+{
+	size_t many = 0;
+	for (const resident& who : m_people) for (const auto& entry : who.strained) many += entry.second > 0;
+	return many / 2; //each is noted at both ends
+}
+
+size_t Behaviour::fallen_friendships() const
+{
+	size_t many = 0;
+	for (const resident& who : m_people) for (const auto& entry : who.strained) many += entry.second <= 0;
+	return many / 2;
+}
+
 bool Behaviour::could_be_friends(size_t one, size_t other) const
 {
 	int here = m_people[one].plan.house, there = m_people[other].plan.house;
@@ -832,7 +886,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	{
 		size_t pick = who.friends[(size_t)rng::Random_number(0, (int)who.friends.size())];
 		int their_house = m_people[pick].plan.house;
-		if (their_house != NOWHERE && their_house != who.plan.house && may_meet(pick)) //a visit takes two
+		if (their_house != NOWHERE && their_house != who.plan.house && may_meet(pick) && still_keen(person, pick, minute_count)) //a visit takes two
 		{
 			double score = (0.1 + who.needs.company) * who.traits.sociability * CALLING_ON_A_FRIEND;
 			if (feels_ill) score *= 1.0 - who.traits.caution;

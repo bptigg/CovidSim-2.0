@@ -187,6 +187,7 @@ private:
 	};
 
 	car_settings m_settings;
+	uint32_t m_minute = 0; // as last told
 	const Routes* m_routes = nullptr;
 	std::vector<car> m_cars;
 	std::vector<traveller> m_people;
