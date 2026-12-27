@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numeric>
 
+#include "Approval.h"
 #include "Behaviour.h"
 
 namespace
@@ -196,7 +197,7 @@ void Governance::dress(Agent& agent, const Places& places)
 			who.has_ppe = true;
 		}
 		if (on_the_ward && equipment && who.has_ppe) out = in = 1 - m_settings.ppe_protects;
-		else if (masks && who.complies && who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
+		else if (masks && keeps_to(agent.number(), measure::MASKS) && who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
 		{
 			out = 1 - m_settings.mask_protects_others;
 			in = 1 - m_settings.mask_protects_wearer;
@@ -238,6 +239,18 @@ void Governance::take_stock(int day, const Places& places, const std::vector<std
 	m_today.cases_last_week = week_ending(day - 7);
 }
 
+bool Governance::keeps_to(size_t person, measure rule) const
+{
+	if (m_approval != nullptr) switch (rule)
+	{
+	case measure::MASKS: return m_approval->follows(person, choice::MASKS);
+	case measure::NO_MIXING: return m_approval->follows(person, choice::NO_MIXING);
+	case measure::STAY_AT_HOME: return m_approval->follows(person, choice::STAY_AT_HOME);
+	default: break; //the rest are not up to them
+	}
+	return m_people[person].complies;
+}
+
 bool Governance::sent_home(size_t person, const Places::building& daily_place) const
 {
 	if (!daily_place.ordered_shut) return false;
@@ -246,13 +259,16 @@ bool Governance::sent_home(size_t person, const Places::building& daily_place) c
 
 bool Governance::may_go_to(size_t person, building_type type, bool been_out_today) const
 {
-	if (!m_orders.has(measure::STAY_AT_HOME) || !m_people[person].complies) return true;
+	if (!m_orders.has(measure::STAY_AT_HOME) || !keeps_to(person, measure::STAY_AT_HOME)) return true;
 	if (been_out_today) return false; //once a day, for the shopping or some air, as England was told in March 2020
 	return type == B::SUPERMARKET || type == B::SHOP || type == B::PARK || type == B::NATURE_RESERVE;
 }
 
 bool Governance::may_mix(size_t person) const
 {
-	bool forbidden = m_orders.has(measure::NO_MIXING) || m_orders.has(measure::STAY_AT_HOME);
-	return !forbidden || !m_people[person].complies;
+	for (measure rule : { measure::NO_MIXING, measure::STAY_AT_HOME })
+	{
+		if (m_orders.has(rule) && keeps_to(person, rule)) return false; //keeping to either is enough
+	}
+	return true;
 }

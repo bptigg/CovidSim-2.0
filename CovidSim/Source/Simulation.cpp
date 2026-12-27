@@ -97,6 +97,7 @@ Simulation::Simulation(const simulation_options& options)
 	{
 		money = std::make_unique<Money>(options.town.money, population);
 		approval = std::make_unique<Approval>(options.town, behaviour, options.seed);
+		if (governance != nullptr) governance->set_approval(approval.get());
 	}
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
@@ -122,8 +123,8 @@ void Simulation::change_the_town()
 }
 
 //Once a day, at midnight, people take in what happened on the day that has just ended. The places are still shut as they
-//were ordered to be then, because the government has not spoken yet. Nothing here is drawn at random, and nothing that
-//anyone does depends on it.
+//were ordered to be then, because the government has not spoken yet. Nothing here is drawn at random. What they think decides
+//who keeps to the orders from now until the next midnight.
 void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 {
 	const uint32_t MINUTES_IN_DAY = 1440;

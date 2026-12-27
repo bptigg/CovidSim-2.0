@@ -511,7 +511,142 @@ namespace
 	}
 }
 
-TEST("approval: it is only written down, so a run with it is the same run, draw for draw")
+namespace
+{
+	struct Says : Government //the same thing every day
+	{
+		orders what;
+		explicit Says(const orders& all) : what(all) {}
+		orders decide(const situation&) override { return what; }
+	};
+
+	simulation_options told(const std::vector<measure>& measures, const approval_settings& settings)
+	{
+		orders what;
+		for (measure each : measures) what.in_force[(size_t)each] = true;
+		simulation_options options = governed_town(true);
+		options.town.approval = settings;
+		options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
+		return options;
+	}
+
+	// A day on which everyone's opinion moves by this much, and someone close to them is ill or not.
+	void a_day(Approval& approval, int day, double change, bool ill)
+	{
+		std::vector<person_news> news(PEOPLE);
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			news[i].someone_close_ill = ill;
+			for (P part : ALL_PARTS) approval.nudge(i, part, change);
+		}
+		approval.start_the_day(day, orders(), town_news(), news);
+	}
+}
+
+TEST("approval: with nothing depending on it, whoever complied keeps to every rule, however bad things are")
+{
+	approval_settings strong = switched_on();
+	for (double& strength : strong.by_approval) strength = 1;
+	for (double& strength : strong.by_worry) strength = 1;
+	simulation_options unmoved = governed_town(true), waiting = governed_town(true);
+	waiting.town.approval = strong;
+	for (const simulation_options& options : { governed_town(false), unmoved, waiting })
+	{
+		Simulation simulation(options);
+		if (options.town.approval.on && options.town.approval.by_approval[0] == 0) a_day(*simulation.approval, 1, -0.3, true);
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			for (size_t m = 0; m < government_settings::MEASURES; m++)
+			{
+				CHECK_EQUAL(simulation.governance->keeps_to(i, (measure)m), simulation.governance->complies(i));
+			}
+		}
+	}
+}
+
+TEST("approval: with some mix, people keep to one rule and not another")
+{
+	approval_settings settings = switched_on();
+	settings.mix = 1;
+	for (choice what : { choice::MASKS, choice::NO_MIXING, choice::STAY_AT_HOME }) settings.by_approval[(size_t)what] = 1;
+	for (const std::vector<measure>& ordered : { std::vector<measure>{ measure::NO_MIXING }, { measure::STAY_AT_HOME },
+		{ measure::NO_MIXING, measure::STAY_AT_HOME } })
+	{
+		Simulation simulation(told(ordered, settings));
+		simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+		a_day(*simulation.approval, 1, -0.1, false);
+		bool mixing_ordered = simulation.governance->in_force().has(measure::NO_MIXING);
+		bool home_ordered = simulation.governance->in_force().has(measure::STAY_AT_HOME);
+		size_t one_and_not_the_other = 0;
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			bool m = simulation.approval->follows(i, choice::NO_MIXING), h = simulation.approval->follows(i, choice::STAY_AT_HOME);
+			CHECK_EQUAL(simulation.governance->may_mix(i), !((mixing_ordered && m) || (home_ordered && h)));
+			CHECK_EQUAL(simulation.governance->may_go_to(i, building_type::PUB, false), !(home_ordered && h));
+			if (mixing_ordered && home_ordered && m && !h)
+			{
+				one_and_not_the_other++;
+				CHECK(simulation.governance->may_go_to(i, building_type::PUB, false) && !simulation.governance->may_mix(i));
+			}
+		}
+		if (mixing_ordered && home_ordered) CHECK(one_and_not_the_other > 0); //about 40
+	}
+}
+
+TEST("approval: people who stop following take their masks off, and fear puts none on unless they are ordered")
+{
+	auto fill_the_supermarket = [](Simulation& simulation) -> const Places::building&
+	{
+		size_t shop = 0;
+		while (simulation.places.at(shop).type != building_type::SUPERMARKET || simulation.places.at(shop).station
+			|| simulation.places.at(shop).vehicle) shop++;
+		for (auto& agent : simulation.agents) simulation.places.leave(*agent);
+		for (auto& agent : simulation.agents) simulation.places.enter(shop, *agent, false);
+		CHECK(simulation.places.at(shop).inside.size() > 40);
+		return simulation.places.at(shop);
+	};
+
+	approval_settings settings = switched_on();
+	settings.lopsided = 0;
+	settings.by_approval[(size_t)choice::MASKS] = 1;
+	Simulation simulation(told({ measure::MASKS }, settings));
+	const Places::building& shop = fill_the_supermarket(simulation);
+	auto covered_as_they_keep_to_it = [&]
+	{
+		for (const Agent* agent : shop.inside)
+		{
+			bool old_enough = simulation.population.people[agent->number()].age >= 11;
+			CHECK_EQUAL(agent->lets_out() < 1, simulation.governance->keeps_to(agent->number(), measure::MASKS) && old_enough);
+		}
+	};
+	simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+	covered_as_they_keep_to_it();
+	for (const Agent* agent : shop.inside)
+	{
+		CHECK_EQUAL(simulation.governance->keeps_to(agent->number(), measure::MASKS), simulation.governance->complies(agent->number()));
+	}
+
+	a_day(*simulation.approval, 1, -0.3, false);
+	simulation.governance->pass_a_minute(1440, simulation.places, simulation.agents);
+	covered_as_they_keep_to_it();
+	size_t stopped = 0;
+	for (const Agent* agent : shop.inside)
+	{
+		stopped += simulation.governance->complies(agent->number()) && !simulation.governance->keeps_to(agent->number(), measure::MASKS);
+	}
+	CHECK(stopped > 0);
+
+	approval_settings afraid = switched_on();
+	afraid.by_worry[(size_t)choice::MASKS] = 1;
+	afraid.worry_close = 1;
+	Simulation unordered(told({}, afraid));
+	const Places::building& other = fill_the_supermarket(unordered);
+	a_day(*unordered.approval, 1, 0, true);
+	unordered.governance->pass_a_minute(0, unordered.places, unordered.agents);
+	for (const Agent* agent : other.inside) CHECK_EQUAL(agent->lets_out(), 1.0);
+}
+
+TEST("approval: with no strengths and no mix, a run with it is the same run, draw for draw")
 {
 	auto run = [](const simulation_options& options)
 	{
@@ -531,10 +666,12 @@ TEST("approval: it is only written down, so a run with it is the same run, draw 
 	};
 	uint64_t without = run(governed_town(false));
 	CHECK_EQUAL(run(governed_town(true)), without);
-	simulation_options strong = governed_town(true); //even if it is made to matter, for now
-	for (double& strength : strong.town.approval.by_approval) strength = 1;
-	strong.town.approval.mix = 1;
-	CHECK_EQUAL(run(strong), without);
+	simulation_options vaccine = governed_town(true); //the vaccine does not listen yet
+	vaccine.town.approval.by_approval[(size_t)choice::VACCINE] = vaccine.town.approval.by_worry[(size_t)choice::VACCINE] = 1;
+	CHECK_EQUAL(run(vaccine), without);
+	simulation_options mixed = governed_town(true); //but who keeps to which order does
+	mixed.town.approval.mix = 1;
+	CHECK(run(mixed) != without);
 }
 
 TEST("approval: people hear about the day that has just ended")

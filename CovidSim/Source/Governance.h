@@ -19,6 +19,7 @@
 #include "Random.h"
 #include "Scenario.h"
 
+class Approval;
 class Behaviour;
 
 // Which measure shuts this kind of place, or measure::COUNT if nothing does. Hospitals, supermarkets, stations and open
@@ -50,6 +51,12 @@ public:
 	bool may_go_to(size_t person, building_type type, bool been_out_today) const; // on an outing of their own
 	bool may_mix(size_t person) const;                                        // with other households, on purpose
 
+	// Whose opinions decide who does as they are told, or nothing for the same people always. It must outlast this.
+	void set_approval(const Approval* approval) { m_approval = approval; }
+	// Whether this person keeps to this order when it is in force: as they think today, or as complies says if nobody's opinion counts.
+	bool keeps_to(size_t person, measure rule) const;
+
+	// Who does as they are told when approval is off.
 	bool complies(size_t person) const { return m_people[person].complies; }
 	bool vaccinated(size_t person) const { return m_people[person].dosed_on >= 0; }
 	uint32_t doses_given() const { return m_doses_given; }
@@ -68,6 +75,7 @@ private:
 		bool immunised = false; // and it has had time to work
 	};
 
+	const Approval* m_approval = nullptr;
 	government_settings m_settings;
 	rng::stream m_luck;
 	std::unique_ptr<Government> m_government;
