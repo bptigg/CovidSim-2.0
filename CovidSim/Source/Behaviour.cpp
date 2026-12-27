@@ -357,6 +357,7 @@ int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_d
 		bool may_open_yet = m_leave_in_time && minute_of_day < arranged.starts + WAITS_FOR_THE_DOORS
 			&& !places.at((size_t)arranged.where).shut() && places.within_hours((size_t)arranged.where, minute_of_day, day);
 		if (!may_open_yet && !places.serving((size_t)arranged.where, minute_of_day, day)) continue;
+		if (too_wary(person, minute_count, which, (uint32_t)today, keyed::purpose::WARY_CLUB)) continue;
 		due = (int)minute_count - minute_of_day + arranged.starts;
 		return arranged.where;
 	}
@@ -425,6 +426,7 @@ int Behaviour::club_to_leave_for(size_t person, uint32_t minute_count, int minut
 		const meeting& club = m_meetings[which];
 		if ((club.on_days & (1 << (int)day)) == 0 || minute_of_day >= club.starts || club.starts - minute_of_day > THINKS_AHEAD) continue;
 		if (places.at((size_t)club.where).shut() || !places.within_hours((size_t)club.where, club.starts, day)) continue;
+		if (too_wary(person, minute_count, which, minute_count / MINUTES_IN_DAY, keyed::purpose::WARY_CLUB)) continue;
 		if (next < 0 || club.starts < m_meetings[(size_t)next].starts) next = (int)which;
 	}
 	if (next < 0) return -1;
@@ -440,6 +442,11 @@ void Behaviour::turned_away(size_t person, uint32_t minute_count, bool not_open)
 	if (m_leave_in_time && friends.kind != appointment::what::NOTHING
 		&& (now < friends.due || (not_open && now < friends.due + WAITS_FOR_THE_DOORS))) return;
 	give_up(person);
+}
+
+bool Behaviour::too_wary(size_t person, uint32_t minute_count, uint32_t what, uint32_t when, keyed::purpose why) const
+{
+	return wary(person, minute_count) && keyed::luck(keyed::pair(m_seed, (uint32_t)person), what, when, (uint32_t)why) >= m_wary_trips;
 }
 
 double Behaviour::strength(size_t one, size_t other) const
@@ -951,6 +958,7 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	}
 	while (undecided > 0) decide(0);
 	scores[0] = 0; //staying in has had its say
+	int went_out_before = who.went_out_on_day;
 	who.went_out_on_day = today;
 	size_t pick = (size_t)rng::Discrete_distribution(scores);
 	if (where[pick] == who.plan.house || where[pick] == NOWHERE)
@@ -961,6 +969,13 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 	//Going with friends beats going alone, if there is anyone to ask; then they go when everyone has said they can
 	if (ask_friends_along(person, where[pick], hours[pick], minute_count, minute_of_day, day, weather, places, agent, feels_ill))
 	{
+		return who.plan.house;
+	}
+	building_type going = places.at((size_t)where[pick]).type;
+	if (going != building_type::SUPERMARKET && going != building_type::SHOP
+		&& too_wary(person, minute_count, (uint32_t)where[pick], minute_count, keyed::purpose::WARY_TRIP))
+	{
+		who.went_out_on_day = went_out_before;
 		return who.plan.house;
 	}
 	set_off(who, where[pick], hours[pick], minute_count, 0, places);

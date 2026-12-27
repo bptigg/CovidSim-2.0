@@ -12,7 +12,7 @@ namespace
 Harm::Harm(const crime_settings& crime, const population_plan& population, unsigned int seed, int outdoor_squares)
 	: m_settings(crime), m_seed(seed), m_outdoor_squares(outdoor_squares), m_people(population.people), m_starting(MINUTES_IN_DAY),
 	m_hurt_until(population.people.size()), m_bed_until(population.people.size()), m_kept_today(population.people.size()),
-	m_kept_yesterday(population.people.size())
+	m_kept_yesterday(population.people.size()), m_houses(population.houses)
 {
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
@@ -117,7 +117,7 @@ void Harm::break_rule(Agent& agent, choice rule, uint32_t minute_count, const Pl
 }
 
 void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Cars& cars, Behaviour& behaviour, Governance* governance,
-	Approval*, Money* money, const std::vector<std::shared_ptr<Agent>>& agents)
+	Approval* approval, Money* money, const std::vector<std::shared_ptr<Agent>>& agents)
 {
 	for (const crime_news& news : crime.news())
 	{
@@ -126,8 +126,43 @@ void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Car
 		{
 			break_rule(*agents[offence.offender], (choice)offence.rule, minute_count, places, *governance);
 		}
-		if (!m_settings.effects) continue;
 		uint32_t day = offence.minute / MINUTES_IN_DAY;
+		if (m_settings.wariness && news.discovered && (offence.what == offence::THEFT || offence.what == offence::ASSAULT))
+		{
+			uint32_t days = (uint32_t)between(offence.offender, (uint32_t)offence.victim, day, keyed::purpose::CRIME_WARY, 0, m_settings.wary_to);
+			if (days > 0) behaviour.make_wary((size_t)offence.victim, minute_count + days * MINUTES_IN_DAY);
+		}
+		if (!m_settings.effects) continue;
+		if (!news.hurt.empty()) m_unfound_hurt.push_back({ news.listed, news.hurt });
+		if (news.discovered)
+		{
+			//the victim, whoever was hurt, and everyone they live with, each once
+			std::vector<uint32_t> theirs;
+			auto of = [&](size_t who)
+			{
+				theirs.push_back((uint32_t)who);
+				int house = m_people[who].house;
+				if (house == NOWHERE) return;
+				for (uint32_t other : m_living_in[m_houses[(size_t)house]]) theirs.push_back(other);
+			};
+			if (offence.victim != NOWHERE) of((size_t)offence.victim);
+			if (offence.household >= 0 && (size_t)offence.household < m_living_in.size())
+			{
+				for (uint32_t other : m_living_in[(size_t)offence.household]) theirs.push_back(other);
+			}
+			std::erase_if(m_unfound_hurt, [&](const auto& one)
+			{
+				if (one.first != news.listed) return false;
+				for (uint32_t who : one.second) of(who);
+				return true;
+			});
+			std::sort(theirs.begin(), theirs.end());
+			theirs.erase(std::unique(theirs.begin(), theirs.end()), theirs.end());
+			if (governance != nullptr && approval != nullptr)
+			{
+				for (uint32_t who : theirs) approval->nudge(who, approval_part::TRUST, -m_settings.trust_loss);
+			}
+		}
 		for (uint32_t who : news.hurt)
 		{
 			//a harm whose most days is 0 is turned off
@@ -198,6 +233,11 @@ void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Car
 		if (agents[who]->get_infection_state() == Agent::infection_state::DEAD) continue;
 		today.hurt++;
 		today.in_a_bed += agents[who]->in_a_bed() ? 1 : 0;
+	}
+	today.wary = 0;
+	for (size_t i = 0; i < agents.size() && i < m_people.size(); i++)
+	{
+		today.wary += behaviour.wary(i, minute_count) && agents[i]->get_infection_state() != Agent::infection_state::DEAD ? 1 : 0;
 	}
 	today.strained = (uint32_t)behaviour.strained_friendships();
 	today.fallen_out = (uint32_t)behaviour.fallen_friendships();

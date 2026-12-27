@@ -1808,3 +1808,94 @@ TEST("crime: a crime between friends costs them the friendship, and time mends w
 		CHECK_EQUAL(behaviour.fallen_friendships(), 1u);
 	}
 }
+
+TEST("crime: victims and the hurt, and their households, think less of the government")
+{
+	for (bool governed : { true, false })
+	{
+		street town;
+		town.settings.effects = true;
+		town.settings.near = 1000;
+		town.settings.injury = 1;
+		town.settings.trust_loss = 0.02;
+		town.lives(1, NEXT_DOOR);
+		town.lives(2, NEXT_DOOR);
+		town.lives(21, NEXT_DOOR);
+		town.start();
+		town.outside(0, 3, 3);
+		town.outside(1, 3, 3);
+		scenario with = street::options({}).town;
+		with.approval.on = true;
+		with.approval.lopsided = with.approval.trust_steady = 0; //so that a nudge moves them by what it says
+		Approval changed(with, town.simulation.behaviour, 11), same(with, town.simulation.behaviour, 11);
+		std::vector<person_news> news(town.population.people.size());
+		changed.start_the_day(0, orders(), town_news(), news);
+		same.start_the_day(0, orders(), town_news(), news);
+		Harm harm(town.settings, town.population, town.seed, 0);
+		auto done = town.tries(0, offence::ASSAULT);
+		CHECK(done && done->discovered >= 0 && done->hurt == 1);
+		harm.happen(*town.crime, NOON, town.simulation.places, town.simulation.cars, town.simulation.behaviour,
+			governed ? town.simulation.governance.get() : nullptr, &changed, nullptr, town.simulation.agents);
+		changed.start_the_day(1, orders(), town_news(), news);
+		same.start_the_day(1, orders(), town_news(), news);
+		for (size_t i = 0; i < town.population.people.size(); i++)
+		{
+			double fell = same.part(i, approval_part::TRUST) - changed.part(i, approval_part::TRUST);
+			bool theirs = governed && (i == 1 || i == 2 || i == 21);
+			//once, though the victim is also the one hurt
+			if (theirs) CHECK(std::abs(fell - std::min(0.02, same.part(i, approval_part::TRUST))) < 1e-6);
+			else CHECK_EQUAL(fell, 0.0);
+		}
+	}
+}
+
+TEST("crime: the wary make about half their optional trips, and still go to work and to the shops")
+{
+	double trips[2] = {}, work[2] = {}, shopping[2] = {};
+	for (int wary : { 0, 1 })
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "fill house 0 0 5 9", "place pub 28 5 capacity=200 staff=20", "place park 11 2", "place park 3 20",
+			"place cafe 14 14 capacity=200 staff=9", "place supermarket 20 27 capacity=100 staff=9", "place work 28 28 staff=60 capacity=60",
+			"place primary-school 9 25 staff=9", "set meet_ups 1", "set disease.infection_chance 0", "set crime.offences on",
+			"set crime.wariness on", "set crime.rates 1e-12,0,0,0,0,0,0,0" })
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+		}
+		simulation_options options;
+		options.seed = 5;
+		options.town = editor.town();
+		options.town.people = 200;
+		Simulation simulation(options);
+		if (wary) for (size_t i = 0; i < 200; i++) simulation.behaviour.make_wary(i, UINT32_MAX);
+		std::vector<int> was(200, NOWHERE);
+		for (int count = 0; count < 14 * 1440; count++)
+		{
+			simulation.step();
+			for (size_t i = 0; i < 200; i++)
+			{
+				int inside = simulation.agents[i]->get_inside();
+				const person_plan& plan = simulation.population.people[i];
+				int home = plan.house == NOWHERE ? NOWHERE : (int)simulation.population.houses[(size_t)plan.house];
+				if (inside != NOWHERE && inside != home && inside != plan.daily_place)
+				{
+					const Places::building& place = simulation.places.at((size_t)inside);
+					if (!place.station && !place.vehicle)
+					{
+						if (place.type == building_type::SUPERMARKET || place.type == building_type::SHOP) shopping[wary]++;
+						else trips[wary] += inside != was[i];
+					}
+				}
+				else if (inside != NOWHERE && inside == plan.daily_place) work[wary]++;
+				was[i] = inside;
+			}
+		}
+	}
+	CHECK(trips[0] > 500);
+	CHECK(trips[1] > 0.35 * trips[0] && trips[1] < 0.65 * trips[0]);
+	CHECK(work[1] > 0.97 * work[0]);
+	CHECK(shopping[1] > 0.95 * shopping[0]);
+}

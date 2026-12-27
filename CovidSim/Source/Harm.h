@@ -29,6 +29,7 @@ struct harm_day
 	uint32_t no_bed = 0;             // who found none that day
 	uint32_t cars_gone = 0, places_shut = 0; // at the end of it
 	uint32_t strained = 0, fallen_out = 0;   // friendships, at the end of it
+	uint32_t wary = 0;                       // people, at the end of it
 	uint32_t breaches = 0;
 	uint32_t caught = 0, caught_in_breach = 0; // infections, and those while a breach was going on
 };
@@ -81,8 +82,10 @@ private:
 	std::vector<std::vector<uint32_t>> m_starting;   // the staff whose shift begins at each minute of the day
 	std::vector<uint32_t> m_hurt_until, m_bed_until; // for each person
 	std::vector<uint32_t> m_injured;                 // who is hurt now
+	std::vector<std::pair<size_t, std::vector<uint32_t>>> m_unfound_hurt; // who was hurt by what is not yet found out
 	std::vector<std::pair<size_t, uint32_t>> m_burnt; // the places shut by fire, and until when
 	std::vector<bool> m_kept_today, m_kept_yesterday;
+	std::vector<size_t> m_houses; // the place number of each house
 	size_t m_no_bed_before = 0;
 
 	harm_day& on(uint32_t minute_count);

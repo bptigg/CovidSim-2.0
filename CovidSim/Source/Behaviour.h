@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Agent.h"
+#include "Keyed.h"
 #include "Places.h"
 #include "Population.h"
 #include "Scenario.h"
@@ -129,6 +130,12 @@ public:
 	// Whether they feel like seeing one another this minute: always at full strength, and by luck in proportion below.
 	bool still_keen(size_t one, size_t other, uint32_t minute_count) const;
 	void seed_friendships(unsigned int seed) { m_seed = seed; }
+
+	// Whoever is wary, after being a victim, makes only this share of their optional trips until that minute count.
+	// Work, school and the shopping are not optional.
+	void set_wary_trips(double share) { m_wary_trips = share; }
+	void make_wary(size_t person, uint32_t until) { m_people[person].wary_until = std::max(m_people[person].wary_until, until); }
+	bool wary(size_t person, uint32_t minute_count) const { return minute_count < m_people[person].wary_until; }
 	size_t strained_friendships() const; // and not yet fallen out
 	size_t fallen_friendships() const;
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
@@ -201,6 +208,7 @@ private:
 		bool fear_keeps_home = false;
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
 		std::vector<std::pair<uint32_t, double>> strained; // those of them they are less close to than they were, and how close
+		uint32_t wary_until = 0;
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
 		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
 		std::vector<uint32_t> meeting_up; // and those they have said they will come to, and not yet set off for
@@ -222,6 +230,9 @@ private:
 	std::vector<absence> m_stayed_off;
 	std::map<uint32_t, meeting> m_meet_ups;
 	unsigned int m_seed = 0;
+	double m_wary_trips = 1;
+	// Whether being wary keeps them from this one: a trip decided this minute, or a club decided once for the day.
+	bool too_wary(size_t person, uint32_t minute_count, uint32_t what, uint32_t when, keyed::purpose why) const;
 	uint32_t m_next_meet_up = 0;
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
 	void arrange_meetings(const Places& places);

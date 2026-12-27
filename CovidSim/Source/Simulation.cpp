@@ -109,6 +109,7 @@ Simulation::Simulation(const simulation_options& options)
 	{
 		int squares = reach_outdoors(options.town.disease.infection_radius, options.town.metres_per_square).squares;
 		harm = std::make_unique<Harm>(asked, population, options.seed, squares);
+		behaviour.set_wary_trips(asked.wary_trips);
 	}
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
