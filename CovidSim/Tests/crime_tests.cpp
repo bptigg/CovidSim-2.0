@@ -6,6 +6,7 @@
 
 #include "harness.h"
 
+#include "../Tools/crime_rates.h"
 #include "../Tools/fingerprint.h"
 #include "Crime.h"
 #include "Editor.h"
@@ -825,4 +826,19 @@ TEST("crime: a run writes what happened beside what the police recorded, and a t
 	fs::current_path(start);
 	fs::remove_all(folder);
 	fs::remove(path);
+}
+
+TEST("crime: the base rate is in step with the target, and one that cannot be met is refused")
+{
+	double once = 0, twice = 0;
+	CHECK_EQUAL(solve_rate(0.001, 5, 20, once), "");
+	CHECK_EQUAL(solve_rate(0.001, 10, 20, twice), "");
+	CHECK(std::abs(once - 0.00025) < 1e-12);
+	CHECK(std::abs(twice - 2 * once) < 1e-12);
+	double untouched = 7;
+	CHECK(!solve_rate(0.5, 100, 20, untouched).empty()); //a rate of 2.5
+	CHECK(!solve_rate(0.001, 5, 0, untouched).empty());  //nothing was recorded to scale
+	CHECK(!solve_rate(0, 5, 20, untouched).empty());
+	CHECK(!solve_rate(0.001, -1, 20, untouched).empty());
+	CHECK_EQUAL(untouched, 7.0);
 }

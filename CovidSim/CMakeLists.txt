@@ -44,3 +44,6 @@ target_link_libraries(punctuality PRIVATE covidsim_core)
 
 add_executable(fingerprint Tools/fingerprint.cpp)
 target_link_libraries(fingerprint PRIVATE covidsim_core)
+
+add_executable(crime_rates Tools/crime_rates.cpp)
+target_link_libraries(crime_rates PRIVATE covidsim_core)

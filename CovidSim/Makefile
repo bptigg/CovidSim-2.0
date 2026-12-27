@@ -28,6 +28,7 @@ FITTER  := $(BUILD)/calibrate
 RIVALS  := $(BUILD)/governments
 ON_TIME := $(BUILD)/punctuality
 SAME    := $(BUILD)/fingerprint
+RATES   := $(BUILD)/crime_rates
 
 # Two source folders have spaces in their names, which make splits into separate words.
 # Keeping only the words that end in .cpp, without their folders, puts the names back together.
@@ -45,10 +46,11 @@ FIT_OBJ   := $(BUILD)/tools/calibrate.o
 RIVAL_OBJ := $(BUILD)/tools/governments.o
 TIME_OBJ  := $(BUILD)/tools/punctuality.o
 SAME_OBJ  := $(BUILD)/tools/fingerprint.o
+RATE_OBJ  := $(BUILD)/tools/crime_rates.o
 
 .PHONY: all test run benchmark clean
 
-all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER) $(RIVALS) $(ON_TIME) $(SAME)
+all: $(PROGRAM) $(TOOL) $(TESTS) $(FITTER) $(RIVALS) $(ON_TIME) $(SAME) $(RATES)
 
 test: all
 	./$(TESTS)
@@ -82,6 +84,13 @@ $(ON_TIME): $(TIME_OBJ) $(CORE_OBJS)
 
 $(SAME): $(SAME_OBJ) $(CORE_OBJS)
 	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(RATES): $(RATE_OBJ) $(CORE_OBJS)
+	$(CXX) $(ALL_CXXFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+
+$(RATE_OBJ): Tools/crime_rates.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(ALL_CXXFLAGS) -c "$<" -o $@
 
 $(SAME_OBJ): Tools/fingerprint.cpp
 	@mkdir -p $(@D)
@@ -131,4 +140,4 @@ $(TEST_OBJS): $(BUILD)/tests/%.o: Tests/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -DCOVIDSIM_EXE='"$(abspath $(PROGRAM))"' -DCVSN_EXE='"$(abspath $(TOOL))"' -DCOVIDSIM_MAKE_FOLDER='"$(CURDIR)"' -DCOVIDSIM_BUILD='"$(BUILD)"' $(ALL_CXXFLAGS) -c "$<" -o $@
 
--include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d) $(FIT_OBJ:.o=.d) $(RIVAL_OBJ:.o=.d) $(TIME_OBJ:.o=.d) $(SAME_OBJ:.o=.d)
+-include $(MAIN_OBJ:.o=.d) $(CORE_OBJS:.o=.d) $(TEST_OBJS:.o=.d) $(BENCH_OBJ:.o=.d) $(TOOL_OBJ:.o=.d) $(FIT_OBJ:.o=.d) $(RIVAL_OBJ:.o=.d) $(TIME_OBJ:.o=.d) $(SAME_OBJ:.o=.d) $(RATE_OBJ:.o=.d)
