@@ -100,6 +100,12 @@ namespace
 		{
 			if (more()) throw mistake("There is something extra: " + quote(m_words[m_next]) + ". Use: " + m_usage);
 		}
+		uint32_t moment() // a day, of which the first is 1, and a time
+		{
+			uint32_t day = number();
+			if (day < 1 || day > 100000) throw mistake("The first day of a run is day 1.");
+			return (day - 1) * 1440 + to_minutes(word());
+		}
 		place_details details()
 		{
 			place_details details;
@@ -167,6 +173,14 @@ namespace
 		return value;
 	}
 
+	double to_share(const std::string& text)
+	{
+		double value = 0;
+		auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+		if (error != std::errc() || end != text.data() + text.size()) throw mistake(quote(text) + " is not a share of the usual speed, such as 0.5 for half of it.");
+		return value;
+	}
+
 	void list_roads(const scenario& town, std::ostream& out)
 	{
 		if (town.roads.empty()) out << "There are no roads, so people cross open ground.\n";
@@ -187,11 +201,24 @@ namespace
 
 	void list_changes(const scenario& town, std::ostream& out)
 	{
-		if (town.changes.empty()) out << "Nothing changes during a run.\n";
+		if (town.changes.empty()) out << (town.slowdowns.empty() ? "Nothing changes during a run.\n" : "No road closes or reopens during a run.\n");
+		if (!town.slowdowns.empty()) out << "Some roads are slowed down: type slowdowns to list them.\n";
 		for (size_t i = 0; i < town.changes.size(); i++)
 		{
 			const scenario_change& change = town.changes[i];
 			out << i + 1 << ". Day " << moment(change.minute) << ": " << change.road << (change.type == change_type::ROAD_CLOSES ? " closes" : " reopens") << "\n";
+		}
+	}
+
+	void list_slowdowns(const scenario& town, std::ostream& out)
+	{
+		if (town.slowdowns.empty()) out << "No road is slowed down during a run.\n";
+		for (size_t i = 0; i < town.slowdowns.size(); i++)
+		{
+			const scenario_slowdown& one = town.slowdowns[i];
+			std::string from = std::to_string(one.from.x) + " " + std::to_string(one.from.y), to = std::to_string(one.to.x) + " " + std::to_string(one.to.y);
+			out << i + 1 << ". Day " << moment(one.starts) << " to day " << moment(one.ends) << ": " << one.road << " goes at " << number(one.speed) << " of its usual speed, "
+				<< (one.part == slowed_part::WHOLE_ROAD ? "all along it" : one.part == slowed_part::ONE_WAY ? "from " + from + " to " + to + " only" : "between " + from + " and " + to) << "\n";
 		}
 	}
 
@@ -285,6 +312,7 @@ namespace
 		out << describe_scenario(town) << "\n" << town.buildings.size() << " buildings, " << town.stations.size() << " stations, " << town.lines.size() << " transport lines";
 		if (!town.roads.empty()) out << ", " << town.roads.size() << (town.roads.size() == 1 ? " road" : " roads");
 		if (!town.changes.empty()) out << ", " << town.changes.size() << (town.changes.size() == 1 ? " change during a run" : " changes during a run");
+		if (!town.slowdowns.empty()) out << ", " << town.slowdowns.size() << (town.slowdowns.size() == 1 ? " slowdown" : " slowdowns");
 		out << "\n";
 		std::map<building_type, size_t> counts;
 		for (auto& building : town.buildings) counts[building.type]++;
@@ -372,6 +400,9 @@ namespace
 			{ "reopen-road", "reopen-road <road> <day> <time>" },
 			{ "remove-change", "remove-change <number>" },
 			{ "changes", "changes" },
+			{ "slow-road", "slow-road <road> <share of usual speed> <day> <time> <last day> <time> [x1 y1 x2 y2 [both]]" },
+			{ "remove-slowdown", "remove-slowdown <number>" },
+			{ "slowdowns", "slowdowns" },
 			{ "junctions", "junctions" },
 			{ "add-junction", "add-junction <road> <x> <y>" },
 			{ "move-junction", "move-junction <x> <y> <new x> <new y>" },
@@ -574,11 +605,35 @@ namespace
 			scenario_change change;
 			change.type = command == "close-road" ? change_type::ROAD_CLOSES : change_type::ROAD_REOPENS;
 			change.road = in.word();
-			uint32_t day = in.number();
-			if (day < 1 || day > 100000) throw mistake("The first day of a run is day 1.");
-			change.minute = (day - 1) * 1440 + to_minutes(in.word());
+			change.minute = in.moment();
 			in.done();
 			return editor.add_change(change);
+		}
+		if (command == "slow-road")
+		{
+			scenario_slowdown slowdown;
+			slowdown.road = in.word();
+			slowdown.speed = to_share(in.word());
+			slowdown.starts = in.moment();
+			slowdown.ends = in.moment();
+			if (in.more())
+			{
+				slowdown.part = slowed_part::ONE_WAY;
+				for (auto* part : { &slowdown.from.x, &slowdown.from.y, &slowdown.to.x, &slowdown.to.y }) *part = in.number();
+				if (in.more())
+				{
+					if (in.word() != "both") return "Use: " + usage->second;
+					slowdown.part = slowed_part::BOTH_WAYS;
+				}
+			}
+			in.done();
+			return editor.add_slowdown(slowdown);
+		}
+		if (command == "remove-slowdown")
+		{
+			uint32_t position = in.number();
+			in.done();
+			return editor.remove_slowdown(position);
 		}
 		if (command == "remove-change")
 		{
@@ -679,6 +734,7 @@ namespace
 		if (command == "roads") list_roads(town, out);
 		if (command == "doors") show_doors(town, out);
 		if (command == "changes") list_changes(town, out);
+		if (command == "slowdowns") list_slowdowns(town, out);
 		if (command == "car-parks")
 		{
 			for (auto& park : town.car_parks) out << park.where.x << " " << park.where.y << ": " << park.spaces << (park.spaces == 1 ? " space\n" : " spaces\n");
@@ -791,6 +847,12 @@ std::string write_script(const scenario& town)
 	}
 	for (auto& park : town.car_parks) say("car-park " + std::to_string(park.where.x) + " " + std::to_string(park.where.y) + " spaces=" + std::to_string(park.spaces));
 	for (auto& change : town.changes) say(command_for(change.type) + (" " + quote(change.road)) + " " + moment(change.minute));
+	for (auto& slowdown : town.slowdowns)
+	{
+		std::string command = "slow-road " + quote(slowdown.road) + " " + number(slowdown.speed) + " " + moment(slowdown.starts) + " " + moment(slowdown.ends);
+		if (slowdown.part != slowed_part::WHOLE_ROAD) for (uint32_t part : { slowdown.from.x, slowdown.from.y, slowdown.to.x, slowdown.to.y }) command += " " + std::to_string(part);
+		say(command + (slowdown.part == slowed_part::BOTH_WAYS ? " both" : ""));
+	}
 	return script;
 }
 

@@ -43,6 +43,7 @@ it does not know, and uses the default values for any section that is missing.
 | `DOOR` | u32 count, then for each door that somebody chose: u32 x and y of the building or station, u32 x and y of the square of road it opens onto. Every other door is on the nearest road that people can walk along. Left out when there are none |
 | `CPRK` | u32 count, then for each square where the number of parking spaces was chosen: u32 x, u32 y, u32 spaces. Left out when there are none |
 | `CHNG` | u32 count, then for each change during a run: u8 kind (0 a road closes, 1 it reopens), u32 minutes since the start of the run, text name of the road. In any order. Left out when there are none |
+| `SLOW` | u32 count, then for each time that a road is slower than usual: text name of the road, real share of the usual speed that is left (0.01 to 1), u32 minutes since the start of the run when it starts, u32 the same when it ends, u8 which part (0 the whole road both ways, 1 from one of its junctions to another for traffic going that way, 2 both ways between them), u32 x and y of the first junction, u32 x and y of the second (all four 0 for a whole road). In any order, and they may overlap: the slowest counts. Left out when there are none. All of them belong to the scenario: what a government or a director does during a run is not saved here |
 
 `GOVT` is left out when every setting in it has its usual value, which means no government. The kinds of government and
 the order of the measures are listed in `GovernmentSettings.h`.

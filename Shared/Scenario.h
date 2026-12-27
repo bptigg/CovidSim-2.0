@@ -123,6 +123,30 @@ struct scenario_change
 	bool operator==(const scenario_change&) const = default;
 };
 
+// A road, or part of one, along which cars and buses go slower than usual for a while. Where several apply the slowest
+// counts. People on foot are never slowed down, and the speed limit of the road stays what it was.
+// The number of each is saved in scenario files. Add new ones at the end, and never renumber.
+enum class slowed_part : uint8_t
+{
+	WHOLE_ROAD = 0, // both ways
+	ONE_WAY = 1,    // from one of its junctions to another, for whoever is going that way
+	BOTH_WAYS = 2,  // between them
+	COUNT
+};
+
+const double SLOWEST_SHARE = 0.01; // of the usual speed; to stop a road altogether, close it
+
+struct scenario_slowdown
+{
+	std::string road;
+	double speed = 1;              // the share of the usual speed that is left: 0.5 takes twice as long
+	uint32_t starts = 0, ends = 0; // minutes since the start of the run, both before anyone moves that minute
+	slowed_part part = slowed_part::WHOLE_ROAD;
+	road_point from, to;           // unless it is the whole road
+
+	bool operator==(const scenario_slowdown&) const = default;
+};
+
 // How many people fall in each age band, as percentages that add up to 100. The bands are the ones the old CovidSim
 // used, and the usual values are roughly those of the UK.
 struct age_bands
@@ -303,6 +327,7 @@ struct scenario
 	std::vector<scenario_door> doors; // only those that somebody chose
 	std::vector<scenario_car_park> car_parks; // none, unless somebody lays them out
 	std::vector<scenario_change> changes; // in any order; none, unless some are planned
+	std::vector<scenario_slowdown> slowdowns; // and the same goes for these
 
 	bool operator==(const scenario&) const = default;
 };

@@ -29,6 +29,28 @@ const scenario_road* road_at(const scenario& town, road_point where, road_user w
 	return nullptr;
 }
 
+bool part_of_road(const scenario_road& road, road_point from, road_point to, uint32_t& begins, uint32_t& ends)
+{
+	std::vector<uint32_t> froms, tos;
+	uint32_t along = 0;
+	for (size_t i = 0; i < road.points.size(); i++)
+	{
+		if (i > 0) along += apart(road.points[i - 1].x, road.points[i].x) + apart(road.points[i - 1].y, road.points[i].y);
+		if (road.points[i] == from) froms.push_back(along);
+		if (road.points[i] == to) tos.push_back(along);
+	}
+	if (from == to || froms.empty() || tos.empty()) return false;
+	begins = froms[0];
+	ends = tos[0];
+	for (uint32_t one : froms) for (uint32_t other : tos)
+	{
+		if (apart(one, other) >= apart(begins, ends)) continue;
+		begins = one;
+		ends = other;
+	}
+	return true;
+}
+
 void join_roads(scenario& town)
 {
 	// Every part of every road, by the row or column it runs along

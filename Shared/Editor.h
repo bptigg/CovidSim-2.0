@@ -69,6 +69,8 @@ public:
 
 	std::string add_change(const scenario_change& change); // kept in order of time
 	std::string remove_change(size_t position);            // the first is 1
+	std::string add_slowdown(const scenario_slowdown& slowdown); // kept in order of when they start; town().slowdowns lists them
+	std::string remove_slowdown(size_t position);                // the first is 1
 
 	std::string undo();
 	std::string redo();

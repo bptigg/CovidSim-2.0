@@ -602,6 +602,35 @@ namespace
 		}
 	}
 
+	void write_slowdowns(writer& out, const scenario& town)
+	{
+		if (town.slowdowns.empty()) return;
+		out.number((uint32_t)town.slowdowns.size());
+		for (auto& slowdown : town.slowdowns)
+		{
+			out.text(slowdown.road);
+			out.real(slowdown.speed);
+			out.number(slowdown.starts);
+			out.number(slowdown.ends);
+			out.number((uint8_t)slowdown.part);
+			for (auto& point : { slowdown.from, slowdown.to }) { out.number(point.x); out.number(point.y); }
+		}
+	}
+	void read_slowdowns(reader& in, scenario& town)
+	{
+		for (uint32_t left = in.number<uint32_t>(); left > 0; left--)
+		{
+			scenario_slowdown slowdown;
+			slowdown.road = in.text();
+			slowdown.speed = in.real();
+			slowdown.starts = in.number<uint32_t>();
+			slowdown.ends = in.number<uint32_t>();
+			slowdown.part = in.type<slowed_part>();
+			for (auto* point : { &slowdown.from, &slowdown.to }) { point->x = in.number<uint32_t>(); point->y = in.number<uint32_t>(); }
+			town.slowdowns.push_back(slowdown);
+		}
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -624,6 +653,7 @@ namespace
 		{ "DOOR", write_doors, read_doors },
 		{ "CHNG", write_changes, read_changes },
 		{ "CPRK", write_car_parks, read_car_parks },
+		{ "SLOW", write_slowdowns, read_slowdowns },
 	};
 
 	// The settings that can be read and changed by name.
@@ -1017,6 +1047,19 @@ std::string check_scenario(const scenario& town)
 		if (change.type >= change_type::COUNT) return "A change to the town is of an unknown kind.";
 		if (!names.count(change.road)) return "There is no road called " + change.road + " to close or reopen.";
 		if (!changed.insert({ change.road, change.minute }).second) return "The road " + change.road + " closes or reopens twice in the same minute.";
+	}
+	for (auto& slowdown : town.slowdowns)
+	{
+		auto road = std::find_if(town.roads.begin(), town.roads.end(), [&](auto& road) { return road.name == slowdown.road; });
+		if (road == town.roads.end()) return "There is no road called " + slowdown.road + " to slow down.";
+		if (!between(slowdown.speed, SLOWEST_SHARE, 1)) return "A slowdown leaves a share of the usual speed between 0.01 and 1. To stop a road altogether, close it.";
+		if (slowdown.ends <= slowdown.starts) return "The slowdown of " + slowdown.road + " needs to end after it starts.";
+		if (slowdown.part >= slowed_part::COUNT) return "A slowdown is of an unknown part of a road.";
+		uint32_t begins, ends;
+		if (slowdown.part != slowed_part::WHOLE_ROAD && !part_of_road(*road, slowdown.from, slowdown.to, begins, ends))
+		{
+			return "The slowdown of " + slowdown.road + " needs to go from one junction of it to another. Add a junction where there is none.";
+		}
 	}
 	return "";
 }

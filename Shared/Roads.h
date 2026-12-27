@@ -18,6 +18,10 @@ void join_roads(scenario& town);
 // A road through this square that this user may go along, or null.
 const scenario_road* road_at(const scenario& town, road_point where, road_user who);
 
+// Where along a road one of its junctions is and where another is, in squares from the beginning of the road. If it goes
+// through either more than once they are the two that are nearest together. False if it has no such junctions.
+bool part_of_road(const scenario_road& road, road_point from, road_point to, uint32_t& begins, uint32_t& ends);
+
 // Every square where a road begins, ends, turns, joins another or was given a junction, and the roads that go through it.
 struct road_junction
 {

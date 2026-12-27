@@ -60,6 +60,25 @@ namespace
 		std::erase_if(town.doors, [&](auto& door) { return road_at(town, door.onto, road_user::FOOT) == nullptr; });
 	}
 
+	// Checks a town in which a road has moved, and joins its roads up again. Slowdowns that begin or end at a junction that is
+	// no longer there go. They are kept out of the check, as some of those junctions are only put back by the joining.
+	std::string check_and_join(scenario& town)
+	{
+		std::vector<scenario_slowdown> slowdowns;
+		std::swap(slowdowns, town.slowdowns);
+		std::string problem = check_scenario(town); // before following any road, as one could lead anywhere
+		if (!problem.empty()) return problem;
+		join_roads(town);
+		std::erase_if(slowdowns, [&](auto& slowdown)
+		{
+			const scenario_road* road = find_road(town, slowdown.road);
+			uint32_t begins, ends;
+			return road && slowdown.part != slowed_part::WHOLE_ROAD && !part_of_road(*road, slowdown.from, slowdown.to, begins, ends);
+		});
+		town.slowdowns = slowdowns;
+		return "";
+	}
+
 	// Whether a square is on the straight line from one to another. Nothing is on a slanting one.
 	bool on_the_way(const road_point& from, const road_point& to, const road_point& where)
 	{
@@ -413,6 +432,7 @@ std::string scenario_editor::remove_road(const std::string& name)
 	{
 		if (std::erase_if(town.roads, [&](auto& road) { return road.name == name; }) == 0) return "There is no road called " + name + ".";
 		std::erase_if(town.changes, [&](auto& change) { return change.road == name; });
+		std::erase_if(town.slowdowns, [&](auto& slowdown) { return slowdown.road == name; });
 		drop_lost_doors(town);
 		return "";
 	});
@@ -426,10 +446,9 @@ std::string scenario_editor::change_road(const std::string& name, const scenario
 		if (!old) return "There is no road called " + name + ".";
 		*old = road;
 		for (auto& change : town.changes) if (change.road == name) change.road = road.name;
+		for (auto& slowdown : town.slowdowns) if (slowdown.road == name) slowdown.road = road.name;
 		drop_lost_doors(town);
-		std::string problem = check_scenario(town); // before following it, as it could lead anywhere
-		if (problem.empty()) join_roads(town);
-		return problem;
+		return check_and_join(town);
 	});
 }
 
@@ -475,9 +494,12 @@ std::string scenario_editor::move_junction(road_point from, road_point to)
 		}
 		if (!found) return "There is no junction at " + square(from.x, from.y) + ".";
 		drop_lost_doors(town);
-		std::string problem = check_scenario(town);
-		if (problem.empty()) join_roads(town);
-		return problem;
+		for (auto& slowdown : town.slowdowns)
+		{
+			if (slowdown.part == slowed_part::WHOLE_ROAD) continue;
+			for (road_point* end : { &slowdown.from, &slowdown.to }) if (*end == from) *end = to;
+		}
+		return check_and_join(town);
 	});
 }
 
@@ -540,6 +562,28 @@ std::string scenario_editor::remove_change(size_t position)
 	{
 		if (position < 1 || position > town.changes.size()) return "There is no change number " + std::to_string(position) + ".";
 		town.changes.erase(town.changes.begin() + (position - 1));
+		return "";
+	});
+}
+
+std::string scenario_editor::add_slowdown(const scenario_slowdown& slowdown)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		const scenario_road* road = find_road(town, slowdown.road);
+		if (road && !road->by_car && !road->by_bus) return "Neither cars nor buses use " + slowdown.road + ", and nobody else is slowed down.";
+		auto later = [](const scenario_slowdown& one, const scenario_slowdown& other) { return one.starts < other.starts; };
+		town.slowdowns.insert(std::upper_bound(town.slowdowns.begin(), town.slowdowns.end(), slowdown, later), slowdown);
+		return "";
+	});
+}
+
+std::string scenario_editor::remove_slowdown(size_t position)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		if (position < 1 || position > town.slowdowns.size()) return "There is no slowdown number " + std::to_string(position) + ".";
+		town.slowdowns.erase(town.slowdowns.begin() + (position - 1));
 		return "";
 	});
 }
