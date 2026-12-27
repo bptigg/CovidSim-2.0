@@ -406,6 +406,45 @@ and had every car home again at the end, after about a thousand journeys parked 
 without roads and cars, came out the same to the last digit as before.
 In the town of 10,000, two long roads closed for a day made no difference to the running time that could be told from chance. What closures do to the disease has not been measured.
 
+### Slowing a road
+
+A scenario can make a road slower than usual for a while: `slow-road "High Street" 0.5 3 08:00 3 10:30` leaves it half its usual speed, both ways,
+so that it takes twice as long (`slowdowns`, `remove-slowdown`; `add_slowdown` and `remove_slowdown` in `Shared/Editor.h`). With two of
+its junctions after that, as in `... 5 5 20 5`, only traffic going from the first to the second is slowed, and with `both` as well, both ways
+between them. `add-junction` makes a junction wherever one is wanted. The share left can be anything from 0.01 to 1. What share road works
+or a broken-down lorry would leave is not known here, and none is suggested.
+
+- **Who is slowed.** Cars, and buses on roads. Not people on foot, nor trains, light rail or rapid transit. The speed limit of the road
+  stays what it is: the share is of what each vehicle would do there, limit and all.
+- **Several at once.** The lowest share counts, never one on top of another. If another road runs along the same squares and is not slowed itself,
+  vehicles use that, as they do when a road is closed.
+- **Everybody knows at once,** as with closures, and until people have beliefs of their own. From that minute everyone plans by how
+  fast the roads really are: they go round if that is quicker, leave earlier for work, clubs and meet-ups if the scenario has people
+  leave in time, and choose between bus and walking by it. Nobody plans for a slowdown that has not begun, or for the end of one.
+- **Journeys under way.** A car or bus takes up the new pace at once, wherever it is on its stretch of road, and from the next
+  junction goes round if that is quicker. When the slowdown ends it speeds up in the same way. What happens behind it makes no difference.
+- **Buses.** A line that goes there and back can take longer one way than the other. Buses may be bunched for a while afterwards.
+- **Parking.** Drivers still make for the nearest space to where they are going, however slow the road to it is.
+
+**Who asked for it.** Every slowdown and every closure belongs to the scenario, a government or a director (`Source/RoadOrders.h`). A road opens only
+when everybody who closed it has opened it again, and nobody can lift another's slowdown. So far only scenarios give such orders. Places that a government
+shuts have no owners yet.
+
+This is not traffic. Cars do not hold one another up, there are no queues, and a slow road is no more crowded than any other. A driver who can park at
+the door does not think of walking instead, even where the road is so slow (less than about a fifth of the usual speed) that it would be quicker. One who would have to walk
+from where they park weighs the two up, as they always have.
+
+The program prints how many cars went another way during a journey and how many bus lines began to. Measured on 27 December 2026:
+
+- **With none planned** nothing changes: 72 runs of four days of 24 versions of the market town, with and without roads, cars, buses at real speeds,
+  a government and closed roads, had everybody in the same place every minute as before, and so did a town of 10,000.
+- **Nothing gets lost.** Four runs of nine days of a small town with 60 slowdowns in each, two of them with 15 closures as well, lost no car, left nobody stuck and
+  had every bus running at the end.
+- **Running time.** In a town of 10,000 with a street every four squares, three runs of three days with two slowdowns a day took no longer than chance
+  would explain, and with 25 a day about a fifth longer. With none it costs nothing that could be measured.
+
+What slow roads do to the disease has not been measured, and nothing has been fitted again.
+
 ## How long people stay
 
 Someone who goes out has in mind how long to stay, drawn lopsidedly: most visits are around the usual length for that
@@ -522,9 +561,9 @@ one, which overstated outdoor spread nine times. See "Outdoors" above.
 
 **Leaving in time (done in stage 8, off unless a scenario asks).** See "Getting there on time" above.
 
-**The rest of the roads (TBC).** Following roads, and closing and reopening them, are done (see "Roads"). Still to come:
+**The rest of the roads (TBC).** Following roads, closing and reopening them, and slowing them down for a while are done (see "Roads"). Still to come:
 people find out about a closure by meeting it, hearing of it or reading the news, and remember it, instead of all knowing at
-once; closing only part of a road, or only to some users; adding or removing a road, and delays, during a run; roads that
+once; closing only part of a road, or only to some users; adding or removing a road during a run; roads that
 fill with traffic. Rivers and railways are crossed only at bridges, and roads can be laid automatically without touching the
 ones drawn by hand. Zoning and
 pedestrian streets are separate layers that can overlap.

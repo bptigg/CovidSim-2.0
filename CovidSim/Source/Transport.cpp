@@ -601,6 +601,7 @@ void Transport::call_where_it_can(line& along, const Routes* laid, const Places&
 		const Places::building& there = places.at(along.stops[next].station);
 		along.stops[i].minutes_to_next = m_routes->ride_minutes(along.type, here.x, here.y, there.x, there.y);
 		if (!same_both_ways && !along.loop) along.stops[i].minutes_back = m_routes->ride_minutes(along.type, there.x, there.y, here.x, here.y);
+		if (along.stops[i].minutes_back == along.stops[i].minutes_to_next) along.stops[i].minutes_back = 0;
 		bool neighbours = along.stops[next].drawn == (along.stops[i].drawn + 1) % count;
 		if (!neighbours || along.diverted) continue;
 		auto goes_round = [&](const Places::building& from, const Places::building& to)
