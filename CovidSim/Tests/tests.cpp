@@ -619,8 +619,10 @@ TEST("everything that uses a header is built again when the header changes")
 }
 #endif
 
-int main()
+//covidsim_tests [part of a name]: only the tests with that in their names, or all of them
+int main(int argc, char* argv[])
 {
+	if (argc > 1) std::erase_if(harness::tests(), [&](auto& test) { return test.name.find(argv[1]) == std::string::npos; });
 	int failed_tests = 0;
 	for (auto& test : harness::tests())
 	{
@@ -631,5 +633,5 @@ int main()
 		std::cout << (passed ? "PASS  " : "FAIL  ") << test.name << "\n";
 	}
 	std::cout << harness::tests().size() - failed_tests << " of " << harness::tests().size() << " tests passed\n";
-	return failed_tests == 0 ? 0 : 1;
+	return failed_tests == 0 && !harness::tests().empty() ? 0 : 1;
 }
