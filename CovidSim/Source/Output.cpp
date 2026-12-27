@@ -23,7 +23,37 @@ void output::record()
 	if (m_dead.is_open()) { m_dead << m_infection->num_dead() << '\n'; }
 	if (m_level.is_open()) { m_level << m_governance->in_force().level << '\n'; }
 	if (m_equipment.is_open()) { m_equipment << (long long)m_governance->ppe_in_store() << '\n'; }
+	if (m_approval != nullptr && m_approval->day() != m_approval_written)
+	{
+		m_approval_written = m_approval->day();
+		write_approval(m_approval_file, *m_approval);
+	}
 	if (m_vaccinated.is_open()) { m_vaccinated << m_governance->doses_given() << '\n'; }
+}
+
+void write_approval_headings(std::ostream& file)
+{
+	file << "day,approval,trust,worry,patience,money,fairness,fear,share with most fear,share of parts at 0 or 1,masks,no mixing,stay at home,"
+		"vaccine,no mixing unasked,stay at home unasked,visibly ill,cases reported,share with no bed\n";
+}
+
+void write_approval(std::ostream& file, const Approval& approval)
+{
+	approval_summary now = approval.summary();
+	file << approval.day() << ',' << now.approval;
+	for (double part : now.parts) file << ',' << part;
+	file << ',' << now.fear << ',' << now.most_afraid << ',' << now.at_an_end;
+	for (double share : now.follow) file << ',' << share;
+	file << ',' << now.unasked[(size_t)choice::NO_MIXING] << ',' << now.unasked[(size_t)choice::STAY_AT_HOME] << ',' << now.news.visibly_ill << ','
+		<< now.news.reported << ',' << now.news.no_bed << '\n';
+}
+
+void output::add_approval(const Approval* approval)
+{
+	m_approval = approval;
+	m_approval_file.open(m_filepath + "/approval.csv");
+	if (!m_approval_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
+	write_approval_headings(m_approval_file);
 }
 
 void output::write_transport(const RideRecord& rides, const scenario& town)

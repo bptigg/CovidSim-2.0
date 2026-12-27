@@ -91,6 +91,7 @@ int main(int argc, char* argv[])
 		simulation.infection);
 
 	if (simulation.governance != nullptr) data_out.add_governance(simulation.governance.get());
+	if (simulation.approval != nullptr) data_out.add_approval(simulation.approval.get());
 
 	Log::info("MODEL STARTS");
 

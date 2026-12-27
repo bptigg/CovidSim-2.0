@@ -93,6 +93,12 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_governance(governance.get());
 	}
 
+	if (options.town.approval.on)
+	{
+		money = std::make_unique<Money>(options.town.money, population);
+		approval = std::make_unique<Approval>(options.town, behaviour, options.seed);
+	}
+
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
 
@@ -113,6 +119,72 @@ void Simulation::change_the_town()
 	if (!what.closures && !slower) return;
 	cars.roads_changed(before, places);
 	transport.roads_changed(before, places, *world);
+}
+
+//Once a day, at midnight, people take in what happened on the day that has just ended. The places are still shut as they
+//were ordered to be then, because the government has not spoken yet. Nothing here is drawn at random, and nothing that
+//anyone does depends on it.
+void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
+{
+	const uint32_t MINUTES_IN_DAY = 1440;
+	if (approval == nullptr || m_minute_count % MINUTES_IN_DAY != 0) return;
+	int day = (int)(m_minute_count / MINUTES_IN_DAY);
+	double people = (double)agents.size();
+
+	town_news town;
+	std::vector<person_news> news(agents.size());
+	std::vector<uint32_t> ill_at_home(population.houses.size()), no_bed_at_home(population.houses.size());
+	std::vector<bool> ill(agents.size()), no_bed(agents.size());
+	//Everyone has already moved this minute, so the day that counts is the last 1440 minutes with this one in it. That way
+	//each minute belongs to one day and no other.
+	uint32_t since = day == 0 ? 0 : m_minute_count - (MINUTES_IN_DAY - 1);
+	uint32_t needed_a_bed = 0, had_none = 0;
+	for (size_t i = 0; i < agents.size(); i++)
+	{
+		const Agent& agent = *agents[i];
+		news[i].dead = agent.get_infection_state() == Agent::infection_state::DEAD;
+		ill[i] = visibly_ill(agent);
+		no_bed[i] = !news[i].dead && behaviour.had_no_bed(i, since);
+		town.visibly_ill += ill[i] ? 1 / people : 0;
+		had_none += no_bed[i] ? 1 : 0;
+		needed_a_bed += no_bed[i] || agent.in_hospital() || (agent.needs_care() && agent.ready_for_care()) ? 1 : 0;
+		int house = population.people[i].house;
+		if (house == NOWHERE) continue;
+		ill_at_home[(size_t)house] += ill[i] ? 1 : 0;
+		no_bed_at_home[(size_t)house] += no_bed[i] ? 1 : 0;
+	}
+	if (day == 0)
+	{
+		approval->start_the_day(0, orders(), town, news);
+		return;
+	}
+	town.no_bed = needed_a_bed == 0 ? 0 : (double)had_none / needed_a_bed;
+	town.governed = governance != nullptr;
+	if (governance != nullptr) town.reported = governance->what_it_knows().cases_this_week / people; //as it was yesterday
+
+	auto ended = (CONSTANTS::DAY_OF_THE_WEEK)(((int)today + 6) % 7);
+	money->end_the_day(places, ended, agents);
+	for (size_t i = 0; i < agents.size(); i++)
+	{
+		person_news& one = news[i];
+		const person_plan& plan = population.people[i];
+		one.kept_away = governance != nullptr && plan.daily_place != NOWHERE && !plan.rests_on(ended)
+			&& governance->sent_home(i, places.at((size_t)plan.daily_place));
+		one.pay_lost = money->lost(i);
+		one.pay_covered = money->covered(i);
+		one.no_bed_close = no_bed[i];
+		if (plan.house != NOWHERE)
+		{
+			one.someone_close_ill = ill_at_home[(size_t)plan.house] > (ill[i] ? 1u : 0u); //besides themselves
+			one.no_bed_close = no_bed_at_home[(size_t)plan.house] > 0;
+		}
+		for (uint32_t friend_of : behaviour.friends_of(i))
+		{
+			one.someone_close_ill = one.someone_close_ill || ill[friend_of];
+			one.no_bed_close = one.no_bed_close || no_bed[friend_of];
+		}
+	}
+	approval->start_the_day(day, governance != nullptr ? governance->in_force() : orders(), town, news);
 }
 
 void Simulation::step()
@@ -206,6 +278,7 @@ void Simulation::step()
 		behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 	}
 
+	take_the_mood(today); //before the government speaks, so that what people think today is about yesterday
 	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);

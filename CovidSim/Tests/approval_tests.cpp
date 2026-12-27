@@ -6,6 +6,7 @@
 
 #include "harness.h"
 
+#include "../Tools/fingerprint.h"
 #include "Approval.h"
 #include "Editor.h"
 #include "EditorCommands.h"
@@ -395,4 +396,124 @@ TEST("approval: the dead are left out of the averages")
 	hall.news[0].dead = true;
 	hall.days(1);
 	CHECK_EQUAL(hall.approval.summary().approval, 0.0);
+}
+
+namespace
+{
+	// Somewhere with an office, a pub, a school and a hospital with two beds, under orders from the first day.
+	simulation_options governed_town(bool with_approval)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "fill house 0 0 5 9", "place pub 12 5 capacity=60 staff=20", "place supermarket 13 9 capacity=60 staff=9",
+			"place primary-school 9 9 hours=09:00-15:00", "place work 9 5 staff=40 capacity=40", "place hospital 15 5 staff=9 capacity=2",
+			"set government rules", "set government.cases_for_level 0,0,0", "set government.vaccine_ready 1", "set government.vaccine_a_day 0.05",
+			"set disease.hospital_chance 1,1,1,1,1", "set disease.admitted_after 0" })
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+		}
+		simulation_options options;
+		options.seed = 17;
+		options.town = editor.town();
+		options.town.people = 200;
+		options.town.approval.on = with_approval;
+		return options;
+	}
+}
+
+TEST("approval: it is only written down, so a run with it is the same run, draw for draw")
+{
+	auto run = [](const simulation_options& options)
+	{
+		Simulation simulation(options);
+		CHECK_EQUAL(simulation.approval != nullptr, options.town.approval.on);
+		simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
+		fingerprint so_far;
+		for (int minute = 0; minute < 3 * 1440; minute++)
+		{
+			simulation.step();
+			if (minute % 60 == 59) so_far.add_everyone(simulation);
+		}
+		CHECK_EQUAL(orders_in_force(simulation), "11111111"); //a match while nothing is ordered would prove little
+		CHECK(simulation.governance->doses_given() > 0);
+		so_far.add_next_draw();
+		return so_far.value();
+	};
+	uint64_t without = run(governed_town(false));
+	CHECK_EQUAL(run(governed_town(true)), without);
+	simulation_options strong = governed_town(true); //even if it is made to matter, for now
+	for (double& strength : strong.town.approval.by_approval) strength = 1;
+	strong.town.approval.mix = 1;
+	CHECK_EQUAL(run(strong), without);
+}
+
+TEST("approval: people hear about the day that has just ended")
+{
+	Simulation simulation(governed_town(true));
+	auto midnight = [&] { do simulation.step(); while (simulation.minute_of_day() != 1); }; //to the end of the first minute of the next day
+	midnight();
+	CHECK_EQUAL(simulation.approval->day(), 0);
+
+	//The first day is a Monday, and by its end the pub, the school and most of the office have been shut to them for it
+	simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
+	for (int i = 0; i < 20; i++) simulation.agents[(size_t)i]->set_ready_for_care(true);
+	midnight();
+	CHECK_EQUAL(simulation.approval->day(), 1);
+	size_t lost_pay = 0;
+	for (size_t i = 0; i < simulation.agents.size(); i++)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		bool shut = plan.daily_place != NOWHERE && !plan.rests_on(CONSTANTS::DAY_OF_THE_WEEK::MONDAY)
+			&& simulation.governance->sent_home(i, simulation.places.at((size_t)plan.daily_place));
+		double usual = simulation.approval->usual(i);
+		CHECK(simulation.approval->part(i, P::PATIENCE) < usual); //everyone is told to stay at home
+		CHECK(simulation.approval->part(i, P::FAIRNESS) <= usual + 1e-9);
+		if (shut) CHECK(simulation.approval->part(i, P::FAIRNESS) < usual);
+		CHECK_EQUAL(simulation.approval->part(i, P::MONEY) < usual, simulation.money->lost(i) > 0);
+		lost_pay += simulation.money->lost(i) > 0;
+	}
+	CHECK(lost_pay > 0);
+	approval_summary now = simulation.approval->summary();
+	CHECK(now.news.governed);
+	CHECK(now.news.visibly_ill > 0.05);
+	CHECK(now.news.no_bed > 0.5); //twenty of them, and two beds
+	CHECK(now.fear > 0);
+}
+
+TEST("approval: a run writes a line a day, and a town without it writes nothing")
+{
+	namespace fs = std::filesystem;
+	std::string path = temp_file("covidsim_approval_run.cvsn");
+	fs::path start = fs::current_path(), folder = fs::temp_directory_path() / "covidsim_approval_run";
+	for (bool on : { true, false })
+	{
+		CHECK_EQUAL(save_scenario(governed_town(on).town, path), "");
+		fs::remove_all(folder);
+		fs::create_directories(folder);
+		fs::current_path(folder);
+		std::string command = std::string("\"") + COVIDSIM_EXE + "\" --seed 1 --days 2 --scenario \"" + path + "\" > run.txt";
+#ifdef _WIN32
+		command = "\"" + command + "\"";
+#endif
+		CHECK_EQUAL(std::system(command.c_str()), 0);
+		std::vector<std::string> lines;
+		for (auto& entry : fs::recursive_directory_iterator(folder))
+		{
+			if (entry.path().filename() != "approval.csv") continue;
+			std::ifstream file(entry.path());
+			for (std::string line; std::getline(file, line);) lines.push_back(line);
+		}
+		CHECK_EQUAL(lines.size(), on ? 3u : 0u);
+		if (lines.size() == 3)
+		{
+			CHECK_EQUAL(lines[0].rfind("day,approval,trust,worry,patience,money,fairness,fear,", 0), 0u);
+			CHECK_EQUAL(lines[2].rfind("1,", 0), 0u);
+			CHECK_EQUAL(std::count(lines[1].begin(), lines[1].end(), ','), std::count(lines[0].begin(), lines[0].end(), ','));
+		}
+		fs::current_path(start);
+	}
+	fs::remove_all(folder);
+	fs::remove(path);
 }

@@ -6,8 +6,10 @@
 #include <vector>
 
 #include "Agent.h"
+#include "Approval.h"
 #include "Enviroment.h"
 #include "Infection.h"
+#include "Money.h"
 #include "Movement.h"
 #include "Behaviour.h"
 #include "Cars.h"
@@ -48,6 +50,8 @@ public:
 	std::unique_ptr<Travel> travel;         //how long it takes anyone to get anywhere
 	Punctuality punctuality;                //who has been late for what
 	std::unique_ptr<Governance> governance; //nobody, unless the scenario has a government
+	std::unique_ptr<Money> money;           //the pay that households lose; both only if the scenario asks for approval
+	std::unique_ptr<Approval> approval;     //what people think of the government, and how frightened they are
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;
@@ -59,6 +63,7 @@ private:
 	std::unique_ptr<Movement> m_movement;
 
 	void change_the_town();
+	void take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today);
 public:
 	Simulation(const simulation_options& options);
 	Simulation(const Simulation&) = delete; //its parts know where each other are, so it stays where it was made

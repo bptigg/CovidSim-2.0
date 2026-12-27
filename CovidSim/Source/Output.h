@@ -1,11 +1,16 @@
 #pragma once
 #include <fstream>
 
+#include "Approval.h"
 #include "Behaviour.h"
 #include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
 #include "Transport.h"
+
+//The headings of approval.csv, and the line for the day that approval has reached.
+void write_approval_headings(std::ostream& file);
+void write_approval(std::ostream& file, const Approval& approval);
 
 class output
 {
@@ -30,11 +35,17 @@ private:
 
 	std::shared_ptr<Infection> m_infection;
 	const Governance* m_governance = nullptr;
+	std::ofstream m_approval_file;
+	const Approval* m_approval = nullptr;
+	int m_approval_written = -1; //the last day there is a line for
 private:
 	void open(std::ofstream& file, DATA state, const std::string& name);
 public:
 	//Writes down what the government does as well: the lockdown level, the sets of equipment left, and the vaccinated.
 	void add_governance(const Governance* governance);
+
+	//Writes down what people think of it and how frightened they are, once a day, in approval.csv.
+	void add_approval(const Approval* approval);
 
 	//Writes down who caught it on public transport, and what became of the trips, for a town that has any. Call it at the end.
 	void write_transport(const RideRecord& rides, const scenario& town);
