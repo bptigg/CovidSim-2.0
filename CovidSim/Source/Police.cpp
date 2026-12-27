@@ -1,0 +1,240 @@
+#include "Police.h"
+
+#include <algorithm>
+
+namespace
+{
+	const uint32_t MINUTES_IN_DAY = 1440;
+	const double ROUNDING = 1e-9; // minutes are added up in shares
+
+	bool dead(const Agent& agent) { return agent.get_infection_state() == Agent::infection_state::DEAD; }
+}
+
+police_plan plan_for(const crime_settings& settings, bool governed)
+{
+	police_plan plan;
+	if (!governed)
+	{
+		plan.first[(size_t)offence::ASSAULT] = true;
+		return plan;
+	}
+	plan.level = settings.police_level;
+	for (size_t i = 0; i < crime_settings::DRAWN; i++) plan.first[i] = settings.police_first[i] != 0;
+	plan.rule_fines = settings.rule_fines;
+	return plan;
+}
+
+const char* name_of(case_stage stage)
+{
+	const char* const NAMES[] = { "new", "screened", "to arrest", "held", "closed" };
+	return NAMES[(size_t)stage];
+}
+
+const char* name_of(case_end end)
+{
+	const char* const NAMES[] = { "open", "nothing to go on", "withdrawn", "not identified", "not caught", "suspect died",
+		"out of time", "no action", "fine", "prison" };
+	return NAMES[(size_t)end];
+}
+
+Police::Police(const scenario& town, const Places& places, const population_plan& population, bool governed, unsigned int seed)
+	: m_settings(town.crime), m_plan(plan_for(town.crime, governed)), m_seed(seed)
+{
+	for (size_t i = 0; i < population.people.size(); i++)
+	{
+		const person_plan& person = population.people[i];
+		if (!person.staff || person.daily_place == NOWHERE || !places.at((size_t)person.daily_place).is_a_police_station()) continue;
+		m_officers.push_back({ (uint32_t)i, (size_t)person.daily_place });
+	}
+}
+
+police_day& Police::on(uint32_t count)
+{
+	size_t day = count / MINUTES_IN_DAY;
+	while (day >= m_days.size())
+	{
+		//whatever is open or held stays so until something is done about it
+		police_day next;
+		next.open = (uint32_t)m_open.size();
+		next.held = (uint32_t)m_held.size();
+		m_days.push_back(next);
+	}
+	return m_days[day];
+}
+
+void Police::take_on(uint32_t count, const Crime& crime)
+{
+	const std::vector<police_record>& records = crime.records();
+	police_day& today = on(count);
+	while (m_taken < records.size() && records[m_taken].reported <= count)
+	{
+		const police_record& record = records[m_taken++];
+		if (record.what == offence::RULE_BREAKING) continue; //which is never an arrest
+		police_case one;
+		one.record = record;
+		one.touched = record.reported;
+		m_open.push_back(m_cases.size());
+		m_cases.push_back(one);
+		today.taken_on++;
+		today.open = (uint32_t)m_open.size();
+	}
+}
+
+bool Police::on_duty(const officer& one, const crime_moment& moment, const police_view& view) const
+{
+	const Agent& agent = *view.agents[one.person];
+	return !dead(agent) && agent.get_inside() == (int)one.police_station && agent.working_here()
+		&& view.behaviour.working_now(one.person, (int)one.police_station, moment.of_day, moment.today);
+}
+
+//Whether an officer with nothing to do could take it up now
+bool Police::can_be_worked(const police_case& one) const
+{
+	return one.officer == NOWHERE && (one.stage == case_stage::NEW || one.stage == case_stage::SCREENED);
+}
+
+//The oldest that nobody has looked at, and then the offences that come first, those with a name, and the oldest
+int Police::choose(const police_view& view) const
+{
+	int best = NOWHERE;
+	auto rank = [&](const police_case& one)
+	{
+		return (m_plan.first[(size_t)one.record.what] ? 2 : 0) + (one.record.suspect >= 0 ? 1 : 0);
+	};
+	for (size_t i : m_open) //which is in the order they were reported
+	{
+		const police_case& one = m_cases[i];
+		if (!can_be_worked(one)) continue;
+		if (one.stage == case_stage::NEW) return (int)i;
+		if (best == NOWHERE || rank(one) > rank(m_cases[(size_t)best])) best = (int)i;
+	}
+	return best;
+}
+
+void Police::free_the_officer(police_case& one)
+{
+	for (officer& who : m_officers)
+	{
+		if (one.officer == (int)who.person) who.on_case = NOWHERE;
+	}
+	one.officer = NOWHERE;
+}
+
+void Police::close(size_t which, case_end end, uint32_t count)
+{
+	police_case& one = m_cases[which];
+	free_the_officer(one);
+	one.stage = case_stage::CLOSED;
+	one.end = end;
+	one.ended = count;
+	std::erase(m_open, which);
+	police_day& today = on(count);
+	today.open = (uint32_t)m_open.size();
+	uint32_t* const tallies[] = { nullptr, &today.nothing_to_go_on, &today.withdrawn, &today.not_identified, &today.not_caught,
+		&today.suspect_died, &today.out_of_time, &today.no_action, &today.fined, &today.prison };
+	(*tallies[(size_t)end])++;
+}
+
+void Police::a_minute_of(officer& who, uint32_t count, const Crime& crime)
+{
+	size_t which = (size_t)who.on_case;
+	police_case& one = m_cases[which];
+	size_t record = one.record.number - 1;
+	//the victim is asked as the casework begins
+	if (one.stage == case_stage::SCREENED && one.done == 0 && crime.withdraws(record))
+	{
+		close(which, case_end::WITHDRAWN, count);
+		return;
+	}
+	one.done += m_plan.level;
+	one.touched = count;
+	one.minutes += 1;
+	auto found = [&]()
+	{
+		std::optional<uint32_t> suspect = crime.identify(record);
+		if (suspect) one.record.suspect = (int)*suspect;
+		return suspect.has_value();
+	};
+	auto next = [&](case_stage stage)
+	{
+		free_the_officer(one);
+		one.stage = stage;
+		one.done = 0;
+	};
+	if (one.stage == case_stage::NEW && one.done >= m_settings.screen_minutes - ROUNDING)
+	{
+		if (one.record.description || one.record.suspect >= 0 || found()) next(case_stage::SCREENED);
+		else close(which, case_end::NOTHING_TO_GO_ON, count);
+	}
+	else if (one.stage == case_stage::SCREENED && one.done >= m_settings.case_minutes - ROUNDING)
+	{
+		if (one.record.suspect >= 0 || found()) next(case_stage::TO_ARREST);
+		else close(which, case_end::NOT_IDENTIFIED, count);
+	}
+}
+
+void Police::work(const crime_moment& moment, const Crime& crime, const police_view& view)
+{
+	take_on(moment.count, crime);
+	police_day& today = on(moment.count);
+
+	//once an hour, whatever has been left too long, or can come to nothing
+	if (moment.count % 60 == 0)
+	{
+		std::vector<size_t> open = m_open;
+		for (size_t i : open)
+		{
+			const police_case& one = m_cases[i];
+			if (one.stage == case_stage::HELD) continue;
+			if (one.record.suspect >= 0 && dead(*view.agents[(size_t)one.record.suspect]))
+			{
+				close(i, case_end::SUSPECT_DIED, moment.count);
+			}
+			else if (one.officer == NOWHERE && (double)moment.count - one.touched >= m_settings.case_days * MINUTES_IN_DAY)
+			{
+				close(i, one.stage == case_stage::TO_ARREST ? case_end::NOT_CAUGHT : case_end::OUT_OF_TIME, moment.count);
+			}
+		}
+	}
+
+	//officers choose in turn, and each works the minute out before the next chooses
+	bool anyone_on = false, anyone_free = false;
+	std::vector<officer*> working;
+	for (officer& who : m_officers)
+	{
+		if (!on_duty(who, moment, view))
+		{
+			//the case keeps what has been done on it, for whoever takes it next
+			if (who.on_case != NOWHERE) free_the_officer(m_cases[(size_t)who.on_case]);
+			continue;
+		}
+		anyone_on = true;
+		today.officer_hours += 1.0 / 60;
+		if (who.on_case == NOWHERE && moment.count >= who.busy_until)
+		{
+			int which = m_plan.level > 0 ? choose(view) : NOWHERE; //with no duty time for crime, none is taken up
+			if (which != NOWHERE)
+			{
+				who.on_case = which;
+				m_cases[(size_t)which].officer = (int)who.person;
+			}
+			else anyone_free = true;
+		}
+		if (who.on_case != NOWHERE || moment.count < who.busy_until)
+		{
+			today.hours_working += 1.0 / 60;
+			if (who.on_case != NOWHERE) working.push_back(&who);
+		}
+	}
+	bool waiting = std::any_of(m_open.begin(), m_open.end(), [&](size_t i) { return can_be_worked(m_cases[i]); });
+	if (waiting)
+	{
+		today.days_waiting = 1;
+		if (anyone_on && !anyone_free)
+		{
+			today.minutes_bound++;
+			m_ever_bound = true;
+		}
+	}
+	for (officer* who : working) a_minute_of(*who, moment.count, crime);
+}

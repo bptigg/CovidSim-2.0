@@ -10,6 +10,7 @@
 #include "Harm.h"
 #include "Governance.h"
 #include "Parking.h"
+#include "Police.h"
 #include "Random.h"
 #include "Editor.h"
 #include "EditorCommands.h"
@@ -370,4 +371,299 @@ TEST("police: with police on, crime is recorded where there is a station and not
 			}
 		}
 	}
+}
+
+namespace
+{
+	const uint32_t EIGHT = 480; // when the first of two officers comes on, until four, when the second does
+
+	// A town with police that is never stepped: a test puts people where it wants them, and calls the police itself. It is a
+	// Friday, which every one of two officers works.
+	struct desk
+	{
+		Simulation simulation;
+		size_t police_station = 0;
+		std::vector<size_t> officers; // in the order their shifts begin
+		std::vector<size_t> others;   // grown-ups who are not officers, none of them friends
+		DAY today = DAY::FRIDAY;
+
+		explicit desk(const std::function<void(crime_settings&)>& change = [](crime_settings&) {}, int staff = 2, bool governed = true)
+			: simulation(setup(change, staff, governed))
+		{
+			for (size_t i = 0; i < simulation.places.count(); i++)
+			{
+				if (simulation.places.at(i).is_a_police_station()) police_station = i;
+			}
+			const std::vector<person_plan>& people = simulation.population.people;
+			for (size_t i = 0; i < people.size(); i++)
+			{
+				if (people[i].staff && people[i].daily_place == (int)police_station) officers.push_back(i);
+			}
+			std::stable_sort(officers.begin(), officers.end(), [&](size_t a, size_t b) { return people[a].shift_starts < people[b].shift_starts; });
+			for (size_t i = 0; i < people.size() && others.size() < 12; i++)
+			{
+				if (people[i].age < 18 || std::find(officers.begin(), officers.end(), i) != officers.end()) continue;
+				bool known = false;
+				for (size_t other : others) known = known || friends(i, other) || friends(other, i);
+				if (!known) others.push_back(i);
+			}
+			for (size_t i = 0; i < people.size(); i++) simulation.places.leave(agent(i));
+		}
+		static simulation_options setup(const std::function<void(crime_settings&)>& change, int staff, bool governed)
+		{
+			simulation_options options = a_policed_town("place police 3 9 staff=" + std::to_string(staff));
+			crime_settings& crime = options.town.crime;
+			crime.offences = crime.police = true;
+			for (double& rate : crime.rates) rate = 0;
+			for (double& chance : crime.reports) chance = 1;
+			crime.near = 1000;
+			crime.injury = 0;
+			crime.staff_notice = crime.victim_sees = crime.other_sees = 0;
+			change(crime);
+			if (!governed)
+			{
+				options.town.government.model = government_model::NONE;
+				options.government = nullptr;
+			}
+			return options;
+		}
+		Agent& agent(size_t i) { return *simulation.agents[i]; }
+		bool friends(size_t one, size_t other) const
+		{
+			const auto& list = simulation.behaviour.friends_of(one);
+			return std::find(list.begin(), list.end(), (uint32_t)other) != list.end();
+		}
+		Police& police() { return *simulation.police; }
+		void on(size_t officer) { CHECK(simulation.places.enter(police_station, agent(officers[officer]), true)); }
+		void off(size_t officer) { simulation.places.leave(agent(officers[officer])); }
+		crime_view looking()
+		{
+			return { simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.governance.get(),
+				simulation.approval.get(), simulation.money.get(), simulation.agents };
+		}
+		police_view acting() { return { simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents }; }
+		crime_moment moment(uint32_t count) const { return { count, (int)(count % A_DAY), today }; }
+
+		// Something done out of doors at this minute by one of the others to another: a theft, unless said.
+		void done(uint32_t count, offence what = offence::THEFT, size_t offender = 0, size_t victim = 1)
+		{
+			for (size_t who : { others[offender], others[victim] })
+			{
+				simulation.places.leave(agent(who));
+				simulation.world->edit_agent_location({ 1, 14 }, agent(who));
+			}
+			CHECK(simulation.crime->attempt(others[offender], what, moment(count), looking()).has_value());
+			for (size_t who : { others[offender], others[victim] }) simulation.world->edit_agent_location({ 2, 14 + (uint32_t)who % 2 }, agent(who));
+		}
+		void work(uint32_t from, uint32_t until)
+		{
+			for (uint32_t count = from; count < until; count++) police().work(moment(count), *simulation.crime, acting());
+		}
+		const police_case& file(size_t i) { return police().cases().at(i); }
+	};
+
+	uint32_t closed_on(const police_day& day)
+	{
+		return day.nothing_to_go_on + day.withdrawn + day.not_identified + day.not_caught + day.suspect_died + day.out_of_time
+			+ day.no_action + day.fined + day.prison;
+	}
+}
+
+TEST("police: each way a case can end before an arrest")
+{
+	struct ending { case_end end; case_stage stage; std::function<void(crime_settings&)> change; };
+	const ending endings[] = {
+		{ case_end::NOTHING_TO_GO_ON, case_stage::CLOSED, [](crime_settings& c) { c.found_unseen = 0; } },
+		{ case_end::WITHDRAWN, case_stage::CLOSED, [](crime_settings& c) { c.found_unseen = 1; c.withdraw = 1; } },
+		{ case_end::NOT_IDENTIFIED, case_stage::CLOSED, [](crime_settings& c) { c.victim_sees = 1; c.found_stranger = 0; c.withdraw = 0; } },
+		{ case_end::NOT_CAUGHT, case_stage::CLOSED, [](crime_settings& c) { c.victim_sees = 1; c.found_stranger = 1; c.withdraw = 0; c.case_days = 1; } },
+	};
+	for (const ending& each : endings)
+	{
+		desk town(each.change);
+		CHECK_EQUAL(town.officers.size(), 2u);
+		town.on(0);
+		town.done(EIGHT);
+		town.work(EIGHT, EIGHT + 4 * A_DAY);
+		CHECK_EQUAL(town.police().cases().size(), 1u);
+		CHECK_EQUAL((int)town.file(0).stage, (int)each.stage);
+		CHECK_EQUAL((int)town.file(0).end, (int)each.end);
+		CHECK(town.file(0).ended > EIGHT);
+		CHECK_EQUAL(town.file(0).officer, NOWHERE);
+	}
+	//nobody works it, so it is left until it is too old
+	desk idle([](crime_settings& c) { c.case_days = 1; });
+	idle.done(EIGHT);
+	idle.work(EIGHT, EIGHT + A_DAY);
+	CHECK_EQUAL((int)idle.file(0).stage, (int)case_stage::NEW);
+	idle.work(EIGHT + A_DAY, EIGHT + A_DAY + 61);
+	CHECK_EQUAL((int)idle.file(0).end, (int)case_end::OUT_OF_TIME);
+	//and the one who was known to have done it dies
+	desk died([](crime_settings& c) { c.victim_sees = 1; c.found_stranger = 1; c.withdraw = 0; c.case_minutes = 100; });
+	died.on(0);
+	died.done(EIGHT);
+	died.work(EIGHT, EIGHT + 600);
+	CHECK_EQUAL((int)died.file(0).stage, (int)case_stage::TO_ARREST);
+	CHECK_EQUAL(died.file(0).record.suspect, (int)died.others[0]);
+	died.agent(died.others[0]).set_infection_state(Agent::infection_state::DEAD);
+	died.work(EIGHT + 600, EIGHT + 661);
+	CHECK_EQUAL((int)died.file(0).end, (int)case_end::SUSPECT_DIED);
+}
+
+TEST("police: a job takes its minutes over the level of duty spent on crime, and police with no government use the usual one")
+{
+	for (bool governed : { true, false })
+	{
+		desk town([](crime_settings& c) { c.police_level = 0.2; c.found_unseen = 1; c.withdraw = 0; }, 2, governed);
+		town.done(EIGHT);
+		town.on(0);
+		uint32_t needed = governed ? 50 : 20; //10 minutes at 0.2, or at 0.5
+		town.work(EIGHT, EIGHT + needed - 1);
+		CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::NEW);
+		town.work(EIGHT + needed - 1, EIGHT + needed);
+		CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::SCREENED);
+	}
+	crime_settings settings;
+	settings.police_level = 0.8;
+	settings.rule_fines = true;
+	for (double& first : settings.police_first) first = 1;
+	police_plan governed = plan_for(settings, true), alone = plan_for(settings, false);
+	CHECK_EQUAL(governed.level, 0.8);
+	CHECK(governed.rule_fines && governed.first[(size_t)offence::THEFT]);
+	CHECK_EQUAL(alone.level, 0.5);
+	CHECK(!alone.rule_fines && !alone.first[(size_t)offence::THEFT] && alone.first[(size_t)offence::ASSAULT]);
+}
+
+TEST("police: new cases are screened first, then the priority, then a named suspect, then the oldest")
+{
+	desk town([](crime_settings& c) { c.found_unseen = 1; c.withdraw = c.withdraw_assault = 0; c.victim_sees = 0; });
+	town.done(EIGHT, offence::THEFT);         // case 0: the oldest
+	town.done(EIGHT + 1, offence::THEFT);     // case 1
+	town.done(EIGHT + 2, offence::ASSAULT);   // case 2: comes first of all once screened
+	town.on(0);
+	std::vector<size_t> screened, worked;
+	std::vector<case_stage> before(3, case_stage::NEW);
+	for (uint32_t count = EIGHT + 2; count < EIGHT + 5 * A_DAY; count++)
+	{
+		town.police().work(town.moment(count), *town.simulation.crime, town.acting());
+		for (size_t i = 0; i < 3; i++)
+		{
+			case_stage now = town.file(i).stage;
+			if (now == before[i]) continue;
+			(before[i] == case_stage::NEW ? screened : worked).push_back(i);
+			before[i] = now;
+		}
+	}
+	CHECK(screened == (std::vector<size_t>{ 0, 1, 2 }));
+	CHECK(worked == (std::vector<size_t>{ 2, 0, 1 }));
+
+	//of two alike, the one with a name goes before an older one without
+	desk named([](crime_settings& c) { c.found_unseen = 1; c.withdraw = 0; c.victim_sees = 1; c.found_stranger = 1; });
+	size_t me = 0, you = 0;
+	for (size_t i = 0; i < named.simulation.population.people.size() && me == you; i++)
+	{
+		for (uint32_t other : named.simulation.behaviour.friends_of(i))
+		{
+			if (named.simulation.population.people[i].age >= 18 && named.simulation.population.people[other].age >= 18) { me = i; you = other; break; }
+		}
+	}
+	CHECK(me != you);
+	named.done(EIGHT, offence::THEFT);
+	named.others.push_back(me);
+	named.others.push_back(you);
+	named.done(EIGHT + 1, offence::THEFT, named.others.size() - 2, named.others.size() - 1);
+	named.on(0);
+	named.work(EIGHT + 1, EIGHT + 41);  // both screened
+	named.work(EIGHT + 41, EIGHT + 42); // and the first minute of casework
+	CHECK(named.file(1).record.suspect >= 0);
+	CHECK_EQUAL(named.file(0).officer, NOWHERE);
+	CHECK(named.file(1).officer != NOWHERE);
+}
+
+TEST("police: when a shift ends the next officer goes on with the case")
+{
+	desk town([](crime_settings& c) { c.found_unseen = 1; c.found_stranger = 1; c.withdraw = 0; c.case_minutes = 400; });
+	town.done(EIGHT);
+	town.on(0);
+	town.work(EIGHT, EIGHT + 480); // 20 minutes of screening, then 460 of 800
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::SCREENED);
+	CHECK_EQUAL(town.file(0).officer, (int)town.officers[0]);
+	CHECK(std::abs(town.file(0).done - 230) < 0.001);
+	town.off(0);
+	town.work(EIGHT + 480, EIGHT + 481);
+	CHECK_EQUAL(town.file(0).officer, NOWHERE);
+	CHECK(std::abs(town.file(0).done - 230) < 0.001);
+	town.on(1);
+	town.work(960, 960 + 340); // the rest
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::TO_ARREST);
+}
+
+TEST("police: with no officer on duty nothing is screened, and cases close after 28 days")
+{
+	desk town([](crime_settings& c) { c.found_unseen = 1; });
+	town.done(EIGHT);
+	town.agent(town.officers[0]).set_infection_state(Agent::infection_state::DEAD);
+	town.on(0); // however they got there
+	town.work(EIGHT, EIGHT + 27 * A_DAY);
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::NEW);
+	CHECK_EQUAL(town.file(0).done, 0.0);
+	town.work(EIGHT + 27 * A_DAY, EIGHT + 28 * A_DAY + 61);
+	CHECK_EQUAL((int)town.file(0).end, (int)case_end::OUT_OF_TIME);
+	CHECK(!town.police().ever_bound());
+}
+
+TEST("police: every case is open or closed one way, and raising the level or the officers finishes more when there are too many")
+{
+	simulation_options options = a_policed_town("place police 3 9 staff=6");
+	crime_settings& crime = options.town.crime;
+	crime.offences = crime.police = true;
+	for (double& rate : crime.rates) rate = 0.05;
+	Simulation simulation(options);
+	for (int minute = 0; minute < 10 * 1440; minute++) simulation.step();
+
+	uint32_t taken = 0, closed = 0;
+	for (const police_day& day : simulation.police->days())
+	{
+		taken += day.taken_on;
+		closed += closed_on(day);
+		CHECK_EQUAL(taken, day.open + closed);
+	}
+	uint32_t crimes = 0;
+	for (const police_record& one : simulation.crime->records()) crimes += one.what != offence::RULE_BREAKING;
+	CHECK_EQUAL(simulation.police->cases().size(), (size_t)crimes);
+	CHECK_EQUAL(taken, crimes);
+	CHECK(closed > 0);
+
+	//the same crimes, worked again by police who do more, or are more
+	size_t police_station = 0;
+	for (size_t i = 0; i < simulation.places.count(); i++) if (simulation.places.at(i).is_a_police_station()) police_station = i;
+	std::vector<uint32_t> officers;
+	for (const officer& one : simulation.police->officers()) officers.push_back(one.person);
+	CHECK_EQUAL(officers.size(), 6u);
+	std::stable_sort(officers.begin(), officers.end(), [&](uint32_t a, uint32_t b)
+		{ return simulation.population.people[a].shift_starts < simulation.population.people[b].shift_starts; });
+	for (uint32_t one : officers) simulation.places.leave(*simulation.agents[one]);
+	auto finished = [&](double level, size_t many)
+	{
+		for (size_t i = 0; i < many; i++) CHECK(simulation.places.enter(police_station, *simulation.agents[officers[i]], true));
+		options.town.crime.police_level = level;
+		Police police(options.town, simulation.places, simulation.population, true, options.seed);
+		police_view view{ simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents };
+		for (uint32_t count = 0; count < 10 * 1440; count++)
+		{
+			police.work({ count, (int)(count % 1440), (DAY)(count / 1440 % 7) }, *simulation.crime, view);
+		}
+		for (size_t i = 0; i < many; i++) simulation.places.leave(*simulation.agents[officers[i]]);
+		CHECK(police.ever_bound());
+		size_t done = 0;
+		for (const police_case& one : police.cases()) done += one.stage == case_stage::CLOSED || one.stage == case_stage::TO_ARREST;
+		return done;
+	};
+	//every other officer, so that the two are not both on the same shift
+	std::vector<uint32_t> by_shift = officers;
+	officers = { by_shift[0], by_shift[2], by_shift[1], by_shift[3], by_shift[4], by_shift[5] };
+	size_t low = finished(0.2, 2), high = finished(0.8, 2), more = finished(0.2, 6);
+	std::cout << "    cases finished in 10 days: " << low << " at 0.2 with 2, " << high << " at 0.8, " << more << " with 6 officers, of " << crimes << "\n";
+	CHECK(high * 2 >= low * 3);
+	CHECK(more * 2 >= low * 3);
 }

@@ -1,0 +1,125 @@
+#pragma once
+
+// What the police do about recorded crime. Each offence written down, but for breaking a rule, becomes a case, which an
+// officer screens and then works on until there is somebody to arrest or it is closed. The police never see who really did
+// anything: they have the record, and what Crime answers when asked about it. See "Police" in CovidSim/MODEL.md.
+//
+// No draw is made from the town's dice, so police who only look change nothing that anyone does.
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "Agent.h"
+#include "Behaviour.h"
+#include "Cars.h"
+#include "Crime.h"
+#include "Enviroment.h"
+#include "Places.h"
+#include "Population.h"
+#include "Scenario.h"
+
+// What the police are told to do. With no government they spend half their duty time on crime, take violence first and fine
+// nobody for breaking rules, whatever the scenario says.
+struct police_plan
+{
+	double level = 0.5;
+	bool first[crime_settings::DRAWN] = {};
+	bool rule_fines = false;
+};
+police_plan plan_for(const crime_settings& settings, bool governed);
+
+enum class case_stage : uint8_t { NEW, SCREENED, TO_ARREST, HELD, CLOSED };
+enum class case_end : uint8_t { OPEN, NOTHING_TO_GO_ON, WITHDRAWN, NOT_IDENTIFIED, NOT_CAUGHT, SUSPECT_DIED, OUT_OF_TIME,
+	NO_ACTION, FINE, PRISON };
+const char* name_of(case_stage stage);
+const char* name_of(case_end end);
+
+struct police_case
+{
+	police_record record; // with the suspect filled in once the police have one
+	case_stage stage = case_stage::NEW;
+	case_end end = case_end::OPEN;
+	uint32_t touched = 0, ended = 0; // minute counts: when it was last worked, and when it closed
+	double done = 0;                 // of the minutes this stage takes
+	int officer = NOWHERE;           // the person working it
+	double minutes = 0;              // of officers' duty spent on it
+	int arrested = -1, let_go = -1;  // minute counts
+};
+
+struct officer
+{
+	uint32_t person = 0;
+	size_t police_station = 0;
+	int on_case = NOWHERE;   // its place in cases()
+	uint32_t busy_until = 0; // a minute count: seeing to a breach of the rules
+};
+
+struct detainee
+{
+	uint32_t person = 0;
+	size_t police_station = 0;
+	uint32_t since = 0, until = 0; // minute counts
+};
+
+// What happened on one day.
+struct police_day
+{
+	uint32_t taken_on = 0;
+	uint32_t open = 0; // at the end of it
+	double officer_hours = 0, hours_working = 0;
+	uint32_t minutes_bound = 0;  // a case that could be worked waited, with officers on duty and none free
+	uint32_t days_waiting = 0;   // 1 if any case that could be worked had no officer at some minute
+	uint32_t nothing_to_go_on = 0, withdrawn = 0, not_identified = 0, not_caught = 0, suspect_died = 0, out_of_time = 0;
+	uint32_t arrests = 0, held = 0; // held: at the end of it
+	uint32_t no_action = 0, fined = 0, prison = 0; // cases, by how they ended
+};
+
+// The town, which arrests change.
+struct police_view
+{
+	Places& places;
+	Enviroment& world;
+	const Cars& cars;
+	Behaviour& behaviour;
+	const std::vector<std::shared_ptr<Agent>>& agents;
+};
+
+class Police
+{
+public:
+	Police(const scenario& town, const Places& places, const population_plan& population, bool governed, unsigned int seed);
+
+	// Takes on whatever has been written down by this minute count.
+	void take_on(uint32_t count, const Crime& crime);
+
+	// Call once a minute, before anyone moves: officers choose their jobs and do a minute of them.
+	void work(const crime_moment& moment, const Crime& crime, const police_view& view);
+
+	const std::vector<police_case>& cases() const { return m_cases; }
+	const std::vector<officer>& officers() const { return m_officers; }
+	const std::vector<detainee>& held() const { return m_held; }
+	const std::vector<police_day>& days() const { return m_days; }
+	const police_plan& plan() const { return m_plan; }
+	bool ever_bound() const { return m_ever_bound; } // whether a case ever waited for want of a free officer
+
+private:
+	crime_settings m_settings;
+	police_plan m_plan;
+	uint32_t m_seed;
+	std::vector<police_case> m_cases; // one for each record taken on, in the order they were reported
+	std::vector<size_t> m_open;       // those not closed
+	std::vector<officer> m_officers;  // in person order
+	std::vector<detainee> m_held;
+	std::vector<police_day> m_days;
+	size_t m_taken = 0; // records looked at
+	bool m_ever_bound = false;
+
+	police_day& on(uint32_t count);
+	bool on_duty(const officer& one, const crime_moment& moment, const police_view& view) const;
+	bool can_be_worked(const police_case& one) const;
+	int choose(const police_view& view) const; // the case the next free officer takes, or NOWHERE
+	void a_minute_of(officer& one, uint32_t count, const Crime& crime);
+	void close(size_t which, case_end end, uint32_t count);
+	void free_the_officer(police_case& one);
+};

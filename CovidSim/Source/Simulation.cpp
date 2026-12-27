@@ -105,6 +105,7 @@ Simulation::Simulation(const simulation_options& options)
 
 	const crime_settings& asked = options.town.crime;
 	if (asked.offences) crime = std::make_unique<Crime>(options.town, places, population, options.seed);
+	if (asked.offences && asked.police) police = std::make_unique<Police>(options.town, places, population, governance != nullptr, options.seed);
 	if (asked.offences && (asked.breaches || asked.effects || asked.wariness))
 	{
 		int squares = reach_outdoors(options.town.disease.infection_radius, options.town.metres_per_square).squares;
@@ -263,6 +264,8 @@ void Simulation::step()
 	transport.run_vehicles(places, *world);
 	cars.run_cars(places, *world, behaviour, agents, minute);
 	behaviour.clear_away_meet_ups(m_minute_count);
+	//before anyone moves, and with the cars gone that are going
+	if (police != nullptr) police->work({ m_minute_count, minute, today }, *crime, { places, *world, cars, behaviour, agents });
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{
@@ -371,6 +374,7 @@ void Simulation::step()
 		{
 			harm->happen(*crime, m_minute_count, places, cars, behaviour, governance.get(), approval.get(), money.get(), agents);
 		}
+		if (police != nullptr) police->take_on(m_minute_count, *crime); //so that each day has what was written down in it
 	}
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
