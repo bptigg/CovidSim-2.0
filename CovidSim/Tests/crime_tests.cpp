@@ -9,6 +9,7 @@
 #include "../Tools/crime_rates.h"
 #include "../Tools/fingerprint.h"
 #include "Crime.h"
+#include "Harm.h"
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Scenario.h"
@@ -1180,5 +1181,145 @@ TEST("crime: a home burgled lately draws the next burglar more, when asked to")
 		double ratio = (double)same / other;
 		if (effects) CHECK(ratio > 3.6 && ratio < 4.4);
 		else CHECK(ratio > 0.9 && ratio < 1.1);
+	}
+}
+
+TEST("crime: whoever breaks a rule really breaks it until midnight")
+{
+	const std::vector<measure> all = { measure::MASKS, measure::NO_MIXING, measure::STAY_AT_HOME };
+	street town(all);
+	town.settings.breaches = true;
+	town.settings.near = 1000;
+	town.start();
+	Governance& government = *town.simulation.governance;
+	Places& places = town.simulation.places;
+	Behaviour& behaviour = town.simulation.behaviour;
+	size_t me = 0;
+	while (me < 20 && !(government.keeps_to(me, measure::MASKS) && government.keeps_to(me, measure::NO_MIXING)
+		&& government.keeps_to(me, measure::STAY_AT_HOME))) me++;
+	CHECK(me < 20);
+	if (me == 20) return;
+	auto out_and_about = [&] { return behaviour.may_go_to(me, building_type::PUB, true); };
+
+	town.inside(me, SHOP);
+	government.pass_a_minute(1, places, town.simulation.agents);
+	CHECK(town.agent(me).lets_out() < 1); //masked
+	CHECK(!behaviour.may_meet(me));
+	CHECK(!out_and_about());
+
+	government.break_rule(town.agent(me), places, choice::MASKS);
+	CHECK_EQUAL(town.agent(me).lets_out(), 1.0); //that same minute
+	CHECK(!government.keeps_to(me, measure::MASKS));
+	CHECK(!behaviour.may_meet(me) && !out_and_about()); //and nothing else
+
+	government.stop_breaking(me);
+	government.break_rule(town.agent(me), places, choice::NO_MIXING);
+	//they were still staying at home, which by itself keeps them from mixing
+	CHECK(!behaviour.may_meet(me));
+	CHECK(!government.keeps_to(me, measure::NO_MIXING) && government.keeps_to(me, measure::STAY_AT_HOME));
+
+	//with both ordered, whoever breaks staying at home may call on friends too
+	government.stop_breaking(me);
+	Harm harm(town.settings, town.population, town.seed, 0);
+	harm.break_rule(town.agent(me), choice::STAY_AT_HOME, NOON, places, government);
+	CHECK(out_and_about());
+	CHECK(behaviour.may_meet(me));
+	CHECK(government.keeps_to(me, measure::MASKS));
+	CHECK(government.breaking(me));
+
+	//and it all ends at midnight and not before
+	auto midnight = [&](uint32_t count)
+	{
+		harm.end_what_is_over(count, places, town.simulation.cars, behaviour, &government, town.simulation.agents);
+	};
+	midnight(A_DAY - 1);
+	CHECK(out_and_about());
+	midnight(A_DAY);
+	CHECK(!out_and_about() && !behaviour.may_meet(me) && !government.breaking(me));
+
+	//a rule broken as a crime goes the same way, by way of the news
+	town.outside(me, 3, 3);
+	std::optional<true_offence> done;
+	for (uint32_t day = 0; day < 40 && !(done && done->rule == (int)choice::STAY_AT_HOME); day++)
+	{
+		done = town.tries(me, offence::RULE_BREAKING, day * A_DAY + NOON);
+		CHECK(done && done->result == came_to::DONE);
+	}
+	CHECK(done && done->rule == (int)choice::STAY_AT_HOME);
+	CHECK(!government.breaking(me)); //looking changes nothing
+	auto happen = [&](Harm& which)
+	{
+		which.happen(*town.crime, NOON, places, town.simulation.cars, behaviour, &government, nullptr, nullptr, town.simulation.agents);
+	};
+	happen(harm);
+	CHECK(government.breaking(me));
+	CHECK(out_and_about() && behaviour.may_meet(me));
+	//and not where breaches are off
+	government.stop_breaking(me);
+	crime_settings off = town.settings;
+	off.breaches = false;
+	off.effects = true;
+	Harm other(off, town.population, town.seed, 0);
+	happen(other);
+	CHECK(!government.breaking(me));
+}
+
+TEST("crime: whoever is too frightened to go out stays in, breach or no breach")
+{
+	simulation_options options = a_town({ measure::STAY_AT_HOME, measure::NO_MIXING });
+	options.town.approval.on = true;
+	options.town.approval.worry_close = 1;
+	for (double& strength : options.town.approval.by_worry) strength = 1;
+	options.town.crime.offences = options.town.crime.breaches = true;
+	Simulation simulation(options);
+	std::vector<person_news> news(simulation.agents.size());
+	for (person_news& one : news) one.someone_close_ill = true;
+	simulation.approval->start_the_day(0, orders(), town_news(), news);
+	simulation.approval->start_the_day(1, orders(), town_news(), news);
+	simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+	size_t frightened = 0;
+	for (size_t i = 0; i < simulation.agents.size(); i++)
+	{
+		if (!simulation.approval->stays_in_unasked(i)) continue;
+		frightened++;
+		simulation.governance->break_rule(*simulation.agents[i], simulation.places, choice::STAY_AT_HOME);
+		CHECK(!simulation.behaviour.may_go_to(i, building_type::PUB, true));
+		CHECK(!simulation.behaviour.may_meet(i));
+	}
+	CHECK(frightened > 0);
+}
+
+TEST("crime: infections during a breach are counted, whichever side of it")
+{
+	enum { NEITHER, CAUGHT_IN_BREACH, GIVER_IN_BREACH_INDOORS, GIVER_OUTDOORS_NEAR, GIVER_OUTDOORS_FAR, BOTH_KINDS };
+	for (int how : { NEITHER, CAUGHT_IN_BREACH, GIVER_IN_BREACH_INDOORS, GIVER_OUTDOORS_NEAR, GIVER_OUTDOORS_FAR, BOTH_KINDS })
+	{
+		street town({ measure::STAY_AT_HOME });
+		town.settings.breaches = true;
+		town.start();
+		Governance& government = *town.simulation.governance;
+		const size_t caught = 0, giver = 1, bystander = 2;
+		if (how == GIVER_OUTDOORS_NEAR || how == GIVER_OUTDOORS_FAR)
+		{
+			town.outside(caught, 10, 10);
+			town.outside(giver, how == GIVER_OUTDOORS_NEAR ? 11 : 14, 10);
+		}
+		else
+		{
+			town.inside(caught, SHOP);
+			town.inside(giver, SHOP);
+		}
+		town.outside(bystander, 20, 20);
+		town.agent(giver).set_infection_state(Agent::infection_state::INFECTED);
+		Harm harm(town.settings, town.population, town.seed, 1);
+		auto breaks = [&](size_t who) { harm.break_rule(town.agent(who), choice::STAY_AT_HOME, NOON, town.simulation.places, government); };
+		if (how == CAUGHT_IN_BREACH || how == BOTH_KINDS) breaks(caught);
+		if (how == GIVER_IN_BREACH_INDOORS || how == GIVER_OUTDOORS_NEAR || how == GIVER_OUTDOORS_FAR || how == BOTH_KINDS) breaks(giver);
+		breaks(bystander); //who is nowhere near
+		harm.note_infections(NOON, { &town.agent(caught) }, &government, town.simulation.agents);
+		CHECK_EQUAL(harm.days().size(), 1u);
+		if (harm.days().empty()) continue;
+		CHECK_EQUAL(harm.days()[0].caught, 1u);
+		CHECK_EQUAL(harm.days()[0].caught_in_breach, (how == NEITHER || how == GIVER_OUTDOORS_FAR) ? 0u : 1u);
 	}
 }

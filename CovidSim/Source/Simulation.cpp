@@ -102,7 +102,13 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_approval(approval.get()); //with or without a government, for the frightened
 	}
 
-	if (options.town.crime.offences) crime = std::make_unique<Crime>(options.town, places, population, options.seed);
+	const crime_settings& asked = options.town.crime;
+	if (asked.offences) crime = std::make_unique<Crime>(options.town, places, population, options.seed);
+	if (asked.offences && (asked.breaches || asked.effects || asked.wariness))
+	{
+		int squares = reach_outdoors(options.town.disease.infection_radius, options.town.metres_per_square).squares;
+		harm = std::make_unique<Harm>(asked, population, options.seed, squares);
+	}
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 }
@@ -239,6 +245,7 @@ void Simulation::wear_masks_unasked()
 void Simulation::step()
 {
 	change_the_town();
+	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
 	m_weather = (world->get_weather_score() - world->min_weather_score) / (world->max_weather_score - world->min_weather_score);
@@ -336,9 +343,14 @@ void Simulation::step()
 	{
 		crime->pass_a_minute({ m_minute_count, minute, today },
 			{ places, *world, cars, behaviour, governance.get(), approval.get(), money.get(), agents });
+		if (harm != nullptr)
+		{
+			harm->happen(*crime, m_minute_count, places, cars, behaviour, governance.get(), approval.get(), money.get(), agents);
+		}
 	}
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
+	if (harm != nullptr) harm->note_infections(m_minute_count, infection->just_caught_it(), governance.get(), agents);
 	world->update_world_clock();
 	m_minute_count++;
 }

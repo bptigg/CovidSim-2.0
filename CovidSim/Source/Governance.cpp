@@ -259,8 +259,26 @@ void Governance::take_stock(int day, const Places& places, const std::vector<std
 	m_today.cases_last_week = week_ending(day - 7);
 }
 
+void Governance::break_rule(Agent& agent, const Places& places, choice rule)
+{
+	subject& who = m_people[agent.number()];
+	who.broken |= (uint8_t)(1 << (int)rule);
+	if (rule == choice::STAY_AT_HOME && m_orders.has(measure::STAY_AT_HOME) && m_orders.has(measure::NO_MIXING))
+	{
+		who.broken |= (uint8_t)(1 << (int)choice::NO_MIXING);
+	}
+	if (rule == choice::MASKS) dress(agent, places); //people are otherwise dressed only as they go in and out
+}
+
 bool Governance::keeps_to(size_t person, measure rule) const
 {
+	uint8_t broken = m_people[person].broken;
+	if (broken != 0)
+	{
+		if (rule == measure::MASKS && (broken >> (int)choice::MASKS & 1)) return false;
+		if (rule == measure::NO_MIXING && (broken >> (int)choice::NO_MIXING & 1)) return false;
+		if (rule == measure::STAY_AT_HOME && (broken >> (int)choice::STAY_AT_HOME & 1)) return false;
+	}
 	if (m_approval != nullptr) switch (rule)
 	{
 	case measure::MASKS: return m_approval->follows(person, choice::MASKS);

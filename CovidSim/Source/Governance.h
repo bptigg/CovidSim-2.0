@@ -14,6 +14,7 @@
 
 #include "Agent.h"
 #include "Government.h"
+#include "ApprovalSettings.h"
 #include "Places.h"
 #include "Population.h"
 #include "Random.h"
@@ -62,6 +63,12 @@ public:
 	// Whether this person keeps to this order when it is in force: as they think today, or as complies says if nobody's opinion counts.
 	bool keeps_to(size_t person, measure rule) const;
 
+	// Someone breaks a rule, and ignores it until told to stop: any mask comes off there and then. Where staying at home
+	// and no mixing are both ordered, breaking the first breaks the second too. Whatever fear keeps them from is as before.
+	void break_rule(Agent& agent, const Places& places, choice rule);
+	void stop_breaking(size_t person) { m_people[person].broken = 0; }
+	bool breaking(size_t person) const { return m_people[person].broken != 0; }
+
 	// Who does as they are told when approval is off.
 	bool complies(size_t person) const { return m_people[person].complies; }
 	bool vaccinated(size_t person) const { return m_people[person].dosed_on >= 0; }
@@ -77,6 +84,7 @@ private:
 		bool old_enough_for_a_mask = true;
 		bool counted = false;  // this illness has been heard of, or missed, already
 		bool has_ppe = false;  // a set of equipment, for the shift they are on
+		uint8_t broken = 0;    // the rules they are breaking, one bit for each, as choice numbers them
 		int dosed_on = -1;     // the day they were vaccinated
 		bool immunised = false; // and it has had time to work
 	};
