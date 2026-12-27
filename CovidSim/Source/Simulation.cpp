@@ -105,7 +105,11 @@ Simulation::Simulation(const simulation_options& options)
 
 	const crime_settings& asked = options.town.crime;
 	if (asked.offences) crime = std::make_unique<Crime>(options.town, places, population, options.seed);
-	if (asked.offences && asked.police) police = std::make_unique<Police>(options.town, places, population, governance != nullptr, options.seed);
+	if (asked.offences && asked.police)
+	{
+		police = std::make_unique<Police>(options.town, places, population, governance != nullptr, options.seed);
+		crime->set_deterrence(police->deterrence());
+	}
 	if (asked.offences && (asked.breaches || asked.effects || asked.wariness))
 	{
 		int squares = reach_outdoors(options.town.disease.infection_radius, options.town.metres_per_square).squares;

@@ -1424,3 +1424,146 @@ TEST("police: a breach is not seen to at home, with no officer free, or with rul
 	}
 	CHECK(!plan_for(crime_settings(), false).rule_fines);
 }
+
+TEST("police: deterrence cuts only what people are pushed to, by how much police time there is for each resident")
+{
+	auto pushed_on_the_first_day = [](double deterrence, bool station, double& usual, double& strength)
+	{
+		simulation_options options = station ? a_policed_town() : a_town({ measure::MASKS });
+		options.town.approval.on = true;
+		crime_settings& crime = options.town.crime;
+		crime.offences = crime.police = true;
+		crime.deterrence = deterrence;
+		crime.by_approval = 5;
+		for (double& rate : crime.rates) rate = 0.02;
+		Simulation simulation(options);
+		simulation.step();
+		strength = simulation.police->deterrence_strength();
+		double pushed = 0;
+		usual = 0;
+		for (size_t o = 0; o < crime_settings::DRAWN; o++)
+		{
+			usual += simulation.crime->days()[0].usual[o];
+			pushed += simulation.crime->days()[0].pushed[o];
+		}
+		return pushed;
+	};
+	double usual, strength, usual_without, none;
+	double without = pushed_on_the_first_day(0, true, usual_without, strength);
+	CHECK(without > 0);
+	//two officers, forty hours each, half of it on crime, for 200 people: three times two for 600
+	CHECK(std::abs(strength - 3) < 1e-9);
+	for (auto [deterrence, left] : { std::pair<double, double>{ 0.1, 0.7 }, { 0.25, 0.25 }, { 1, 0 } })
+	{
+		double pushed = pushed_on_the_first_day(deterrence, true, usual, none);
+		CHECK_EQUAL(usual, usual_without);
+		CHECK(std::abs(pushed - without * left) < 1e-9);
+	}
+	//with nowhere for police to be, nobody is put off
+	double unpoliced = pushed_on_the_first_day(1, false, usual, strength);
+	CHECK_EQUAL(strength, 0.0);
+	CHECK(unpoliced > 0);
+}
+
+TEST("police: less is reported as approval falls, and only ever less of the same")
+{
+	// Which of many thefts, burglaries and damage to a shop get reported.
+	auto reported = [](bool police, double by_approval, bool unpopular, std::vector<double>& moods)
+	{
+		desk town([&](crime_settings& c)
+			{
+				c.police = police;
+				c.reports_by_approval = by_approval;
+				for (double& chance : c.reports) chance = 0.8;
+				c.victim_sees = c.other_sees = 1;
+				c.reach = 0;
+				c.about_halves = 0;
+				c.arson = 0;
+				c.someone_in = 1;
+			}, 2, true, [](simulation_options& options) { options.town.approval.on = true; });
+		Simulation& simulation = town.simulation;
+		Approval& approval = *simulation.approval;
+		std::vector<person_news> news(simulation.agents.size());
+		approval.start_the_day(0, orders(), town_news(), news);
+		if (unpopular)
+		{
+			for (size_t i = 0; i < simulation.agents.size(); i++)
+			{
+				for (size_t part = 0; part < (size_t)approval_part::COUNT; part++) approval.nudge(i, (approval_part)part, -0.3);
+			}
+			approval.start_the_day(1, orders(), town_news(), news);
+		}
+		size_t thief = town.others[0], victim = town.others[1], burglar = town.others[2], resident = 0;
+		//someone whose home neither the burglar nor any friend of theirs lives in
+		std::set<size_t> friendly = { house_of(simulation, burglar) };
+		for (uint32_t friend_of : simulation.behaviour.friends_of(burglar))
+		{
+			if (simulation.population.people[friend_of].house != NOWHERE) friendly.insert(house_of(simulation, friend_of));
+		}
+		while (simulation.population.people[resident].age < 18 || simulation.population.people[resident].house == NOWHERE
+			|| friendly.count(house_of(simulation, resident))) resident++;
+		size_t house = house_of(simulation, resident), shop = 0;
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			const Places::building& place = simulation.places.at(i);
+			if (!place.station && !place.vehicle && place.type == building_type::SHOP) shop = i;
+		}
+		auto stand_at = [&](size_t person, size_t place)
+		{
+			simulation.places.leave(town.agent(person));
+			simulation.world->edit_agent_location({ simulation.places.at(place).x, simulation.places.at(place).y }, town.agent(person));
+		};
+		simulation.places.leave(town.agent(resident));
+		CHECK(simulation.places.enter(house, town.agent(resident), false));
+		double household = 0;
+		size_t at_home = 0;
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			if (simulation.population.people[i].age < 18 || simulation.population.people[i].house == NOWHERE || house_of(simulation, i) != house) continue;
+			household += approval.of(i);
+			at_home++;
+		}
+		double everyone = 0;
+		size_t adults = 0;
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			if (simulation.population.people[i].age < 18) continue;
+			everyone += approval.of(i);
+			adults++;
+		}
+		moods = { approval.of(victim), household / (double)at_home, everyone / (double)adults };
+		std::vector<bool> told;
+		for (uint32_t day = 0; day < 600; day++)
+		{
+			uint32_t count = day * A_DAY + 720;
+			town.done(count);
+			told.push_back(simulation.crime->all().back().reported >= 0);
+			stand_at(burglar, house);
+			CHECK(simulation.crime->attempt(burglar, offence::BURGLARY, town.moment(count), town.looking()).has_value());
+			CHECK_EQUAL(simulation.crime->all().back().household, (int)house);
+			told.push_back(simulation.crime->all().back().reported >= 0);
+			stand_at(thief, shop);
+			stand_at(victim, shop); //somebody to see it
+			CHECK(simulation.crime->attempt(thief, offence::DAMAGE, town.moment(count), town.looking()).has_value());
+			CHECK_EQUAL(simulation.crime->all().back().place, (int)shop);
+			told.push_back(simulation.crime->all().back().reported >= 0);
+		}
+		return told;
+	};
+	std::vector<double> moods, low;
+	std::vector<bool> all = reported(true, 0, true, low), liked = reported(true, 1, false, moods), disliked = reported(true, 1, true, low);
+	std::vector<bool> off = reported(false, 1, true, low);
+	CHECK_EQUAL(all.size(), 1800u);
+	CHECK(off == all); //without police nothing falls with approval
+	size_t more = 0;
+	for (size_t i = 0; i < all.size(); i++) more += (disliked[i] && !liked[i]) || (liked[i] && !all[i]);
+	CHECK_EQUAL(more, 0u);
+	for (size_t kind = 0; kind < 3; kind++)
+	{
+		double told = 0;
+		for (size_t day = 0; day < 600; day++) told += disliked[day * 3 + kind];
+		double expected = 0.8 * (1 - std::max(0.0, 0.5 - low[kind]) / 0.5);
+		CHECK(low[kind] < 0.45);
+		CHECK(std::abs(told / 600 - expected) < 0.07);
+	}
+}

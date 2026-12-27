@@ -6,6 +6,7 @@
 //
 // No draw is made from the town's dice, so police who only look change nothing that anyone does.
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -133,6 +134,12 @@ public:
 	const police_plan& plan() const { return m_plan; }
 	bool ever_bound() const { return m_ever_bound; } // whether a case ever waited for want of a free officer
 
+	// How much police time there is for each resident, 1 being two officers at half their time for 600 people, and what
+	// that leaves of the push to offend. Both are settled at the start, from the officers' rota.
+	double deterrence_strength() const { return m_strength; }
+	double deterrence() const { return 1 - std::min(1.0, m_settings.deterrence * m_strength); }
+	double officer_hours_a_week() const { return m_hours_a_week; }
+
 private:
 	crime_settings m_settings;
 	police_plan m_plan;
@@ -147,6 +154,7 @@ private:
 	std::vector<police_day> m_days;
 	size_t m_taken = 0; // records looked at
 	bool m_ever_bound = false;
+	double m_hours_a_week = 0, m_strength = 0;
 
 	police_day& on(uint32_t count);
 	bool on_duty(const officer& one, const crime_moment& moment, const police_view& view) const;

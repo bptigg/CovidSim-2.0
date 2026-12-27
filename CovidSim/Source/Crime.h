@@ -192,6 +192,9 @@ public:
 	// Alive, and not asleep, which is being at home at night.
 	bool awake(const Agent& agent, int of_day) const;
 
+	// What police leave of the push to offend: times this, from the next day that begins. Never what people do unpushed.
+	void set_deterrence(double times) { m_deterrence = times; }
+
 	// For finding base rates: every adult tries every offence every day, and each try counts by the chance they had of
 	// meaning to. Nothing goes on any list.
 	void pretend(bool on) { m_pretending = on; }
@@ -238,7 +241,12 @@ private:
 	crime_expected m_expected;
 	bool m_pretending = false;
 	double m_weight = 1; // of the try being made while pretending
+	double m_deterrence = 1;
+	double m_town_mood = 0.5; // the average approval of the town's adults, worked out once a day when wanted
+	int m_town_mood_day = -1;
 
+	// What approval leaves of the chance of reporting this.
+	double how_ready_to_report(const true_offence& offence, const crime_moment& moment, const crime_view& view);
 	double police_luck(const police_record& record, keyed::purpose why) const;
 	void start_the_day(const crime_moment& moment, const crime_view& view);
 	crime_day& on(uint32_t minute_count);

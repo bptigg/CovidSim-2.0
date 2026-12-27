@@ -410,6 +410,37 @@ bool Crime::can_ever_be_found(const unfound& one, const crime_view& view) const
 	}
 }
 
+//With police on, less is reported by those who think little of the government: by the victim, or else the grown-ups of
+//the household that lost by it, or else the town's. The same draw decides it, so this only ever takes reports away.
+double Crime::how_ready_to_report(const true_offence& offence, const crime_moment& moment, const crime_view& view)
+{
+	if (!m_settings.police || m_settings.reports_by_approval <= 0 || view.approval == nullptr) return 1;
+	double sum = 0;
+	size_t many = 0;
+	auto add = [&](uint32_t person)
+	{
+		if (!m_people[person].adult || dead(*view.agents[person])) return;
+		sum += view.approval->of(person);
+		many++;
+	};
+	if (offence.victim != NOWHERE) add((uint32_t)offence.victim);
+	if (many == 0 && offence.household != NOWHERE) for (uint32_t person : m_living_in[(size_t)offence.household]) add(person);
+	double mood = 0;
+	if (many > 0) mood = sum / (double)many;
+	else
+	{
+		int day = (int)(moment.count / MINUTES_IN_DAY);
+		if (day != m_town_mood_day)
+		{
+			for (uint32_t person = 0; person < (uint32_t)m_people.size(); person++) add(person);
+			m_town_mood = many > 0 ? sum / (double)many : 0.5;
+			m_town_mood_day = day;
+		}
+		mood = m_town_mood;
+	}
+	return 1 - m_settings.reports_by_approval * std::max(0.0, 0.5 - mood) / 0.5;
+}
+
 //Reporting and recording are settled the moment it is found out, on the luck of the day it was done
 void Crime::discovered(unfound& one, const crime_moment& moment, const crime_view& view)
 {
@@ -418,6 +449,7 @@ void Crime::discovered(unfound& one, const crime_moment& moment, const crime_vie
 	if (!m_pretending) m_news.push_back({ one.where_listed, false, true, {} });
 	double reports = offence.arson ? m_settings.reports_arson : m_settings.reports[(size_t)offence.what];
 	double writes_down = m_settings.writes_down[(size_t)offence.what];
+	reports *= how_ready_to_report(offence, moment, view);
 	size_t o = (size_t)offence.what;
 	if (m_pretending)
 	{
@@ -729,6 +761,8 @@ void Crime::start_the_day(const crime_moment& moment, const crime_view& view)
 		double baseline[DRAWN], pressed[DRAWN];
 		chances_today(m_settings, who.traits, view.approval != nullptr ? view.approval->of(i) : 0.5,
 			view.money != nullptr ? view.money->hardship(i) : 0, seen_friend, baseline, pressed);
+
+		for (double& push : pressed) push *= m_deterrence;
 
 		if (m_pretending)
 		{

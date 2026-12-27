@@ -65,7 +65,13 @@ Police::Police(const scenario& town, const Places& places, const population_plan
 		const person_plan& person = population.people[i];
 		if (!person.staff || person.daily_place == NOWHERE || !places.at((size_t)person.daily_place).is_a_police_station()) continue;
 		m_officers.push_back({ (uint32_t)i, (size_t)person.daily_place });
+		uint32_t shift = (person.shift_ends + MINUTES_IN_DAY - person.shift_starts) % MINUTES_IN_DAY;
+		for (int day = 0; day < 7; day++)
+		{
+			if (!person.rests_on((CONSTANTS::DAY_OF_THE_WEEK)day)) m_hours_a_week += (shift == 0 ? MINUTES_IN_DAY : shift) / 60.0;
+		}
 	}
+	if (!m_officers.empty()) m_strength = (m_plan.level * m_hours_a_week / (double)population.people.size()) / (0.5 * 80 / 600);
 }
 
 police_day& Police::on(uint32_t count)
