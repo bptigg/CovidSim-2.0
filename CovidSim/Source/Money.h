@@ -1,0 +1,44 @@
+#pragma once
+
+// The pay each household loses because the government has shut the places it works in, day by day. Nobody spends or owes
+// anything here: it is a tally, for whoever needs to know how hard pressed a household is.
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "Agent.h"
+#include "ApprovalSettings.h"
+#include "Places.h"
+#include "Population.h"
+
+// Whether this person had a day's work that day, and lost it because the place was shut by order. Only pubs, shops and the
+// like stop paying: offices work from home, and schools are assumed to go on paying. Ask before the orders change.
+bool lost_a_days_work(const person_plan& person, const Places& places, CONSTANTS::DAY_OF_THE_WEEK day);
+
+class Money
+{
+public:
+	Money(const money_settings& settings, const population_plan& population);
+
+	// Call once a day at midnight, before the government speaks, with the day of the week that has just ended.
+	void end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents);
+
+	// All of these are for the household this person lives in, and in days' pay for each of its earners: 1 means that
+	// everyone there who works lost the whole of the day.
+	double lost(size_t person) const { return m_households[m_lives_in[person]].lost; }       // on the day that ended
+	double covered(size_t person) const { return m_households[m_lives_in[person]].covered; } // by furlough, that day
+	double hardship(size_t person) const { return m_households[m_lives_in[person]].hardship; } // what they have lost so far, fading
+
+private:
+	struct household
+	{
+		uint32_t earners = 0;
+		double lost = 0, covered = 0, hardship = 0;
+	};
+
+	money_settings m_settings;
+	std::vector<person_plan> m_people;
+	std::vector<size_t> m_lives_in;
+	std::vector<household> m_households; // and one each for people with no home
+};
