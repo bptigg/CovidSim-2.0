@@ -84,6 +84,7 @@ bool Behaviour::free_then(size_t person, uint32_t starts, uint32_t lasts, uint32
 {
 	const resident& who = m_people[person];
 	uint32_t ends = starts + lasts;
+	if (who.held_at != NOWHERE) return false;
 	if (who.going_to != NOWHERE && (int)starts < who.outing_ends) return false;
 	bool has_to_go_in = who.plan.daily_place != NOWHERE
 		&& !shut_out(person, places.at((size_t)who.plan.daily_place));

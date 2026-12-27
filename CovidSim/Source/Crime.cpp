@@ -221,6 +221,7 @@ bool Crime::may_offend(size_t person, const crime_moment& moment, const crime_vi
 	//Those added later are numbered past the end of the people there were
 	if (person >= m_people.size() || !m_people[person].adult) return false;
 	const Agent& agent = *view.agents[person];
+	if (view.behaviour.held((size_t)person)) return false;
 	if (!awake(agent, moment.of_day) || agent.working_here() || agent.in_a_bed() || agent.hurt()) return false;
 	if (agent.needs_care() && agent.ready_for_care()) return false;
 	return agent.get_inside() == NOWHERE || !view.places.at((size_t)agent.get_inside()).car;

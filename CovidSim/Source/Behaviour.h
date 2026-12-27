@@ -145,6 +145,12 @@ public:
 	//a minute, and has a look round once an hour.
 	void clear_away_meet_ups(uint32_t minute_count);
 
+	// Someone the police are holding stays in the station, and drops whatever they had on: they work, visit, meet and
+	// offend nowhere until let go.
+	void hold(size_t person, size_t police_station);
+	void let_go(size_t person) { m_people[person].held_at = NOWHERE; }
+	bool held(size_t person) const { return m_people[person].held_at != NOWHERE; }
+
 	// They could not get in, so they will think again.
 	void give_up(size_t person);
 
@@ -209,6 +215,7 @@ private:
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
 		std::vector<std::pair<uint32_t, double>> strained; // those of them they are less close to than they were, and how close
 		uint32_t wary_until = 0;
+		int held_at = NOWHERE;          // the police station holding them
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
 		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
 		std::vector<uint32_t> meeting_up; // and those they have said they will come to, and not yet set off for

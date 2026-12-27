@@ -762,3 +762,144 @@ TEST("police: a run writes what the police did, warns of a town with no station,
 	fs::remove_all(folder);
 	fs::remove(path);
 }
+
+namespace
+{
+	// Puts someone straight into the police station, as an arrest does, and has them held there.
+	void lock_up(Simulation& simulation, size_t person, size_t police_station)
+	{
+		Agent& agent = *simulation.agents[person];
+		const Places::building& place = simulation.places.at(police_station);
+		simulation.behaviour.give_up(person);
+		simulation.places.leave(agent);
+		simulation.world->edit_agent_location({ place.x, place.y }, agent);
+		simulation.places.enter(police_station, agent, false);
+		simulation.behaviour.hold(person, police_station);
+	}
+
+	size_t station_in(const Places& places)
+	{
+		for (size_t i = 0; i < places.count(); i++) if (places.at(i).is_a_police_station()) return i;
+		CHECK(false);
+		return 0;
+	}
+
+	void run(Simulation& simulation, int minutes) { for (int i = 0; i < minutes; i++) simulation.step(); }
+}
+
+TEST("police: someone held stays where they are, and does none of what the free do")
+{
+	simulation_options options = a_policed_town();
+	options.town.government.model = government_model::NONE;
+	options.government = nullptr;
+	options.town.crime.offences = true;
+	for (double& rate : options.town.crime.rates) rate = 0.125;
+	options.town.crime.near = 1000;
+	Simulation simulation(options);
+	size_t police_station = station_in(simulation.places);
+	//every grown-up with a job but the police, a few of them
+	std::vector<size_t> held;
+	for (size_t i = 0; i < simulation.population.people.size() && held.size() < 8; i++)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		if (plan.age >= 18 && plan.daily_place != NOWHERE && plan.daily_place != (int)police_station) held.push_back(i);
+	}
+	run(simulation, 600); //mid morning, when they are out and about
+	std::vector<size_t> friends;
+	for (size_t i : held)
+	{
+		lock_up(simulation, i, police_station);
+		friends.push_back(simulation.behaviour.friends_of(i).size());
+		CHECK(simulation.behaviour.held(i));
+		CHECK(!simulation.behaviour.may_meet(i));
+		CHECK(!simulation.behaviour.working_now(i, simulation.population.people[i].daily_place == NOWHERE ? 0
+			: (int)simulation.places.count(), 600, DAY::MONDAY));
+	}
+	size_t offences = simulation.crime->all().size(), astray = 0, on_duty = 0, offended = 0;
+	double rested = 0;
+	for (int minute = 600; minute < 4 * 1440; minute++)
+	{
+		simulation.step();
+		for (size_t i : held)
+		{
+			const Agent& agent = *simulation.agents[i];
+			astray += agent.get_inside() != (int)police_station;
+			on_duty += agent.working_here();
+			on_duty += simulation.behaviour.expected_at(i).kind != appointment::what::NOTHING;
+		}
+		if (minute % 1440 == 1380) for (size_t i : held) rested -= simulation.behaviour.needs(i).tiredness;
+		if (minute % 1440 == 360) for (size_t i : held) rested += simulation.behaviour.needs(i).tiredness;
+	}
+	for (size_t i = offences; i < simulation.crime->all().size(); i++)
+	{
+		const true_offence& one = simulation.crime->all()[i];
+		offended += one.result != came_to::NO_SETTING && std::find(held.begin(), held.end(), one.offender) != held.end();
+	}
+	CHECK_EQUAL(astray, 0u);
+	CHECK_EQUAL(on_duty, 0u);
+	CHECK_EQUAL(offended, 0u);
+	CHECK(rested < 0); //they sleep at night
+	for (size_t j = 0; j < held.size(); j++) CHECK_EQUAL(simulation.behaviour.friends_of(held[j]).size(), friends[j]);
+
+	//let go, they make their own way off
+	for (size_t i : held) simulation.behaviour.let_go(i);
+	std::set<size_t> home;
+	for (int minute = 0; minute < 1440; minute++)
+	{
+		simulation.step();
+		for (size_t i : held)
+		{
+			int house = simulation.population.people[i].house;
+			if (house != NOWHERE && simulation.agents[i]->get_inside() == (int)simulation.population.houses[(size_t)house]) home.insert(i);
+		}
+	}
+	CHECK_EQUAL(home.size(), held.size());
+}
+
+TEST("police: someone held forgets what they had arranged with friends")
+{
+	simulation_options options = a_policed_town();
+	options.town.government.model = government_model::NONE;
+	options.government = nullptr;
+	options.town.meet_ups = 1;
+	Simulation simulation(options);
+	size_t police_station = station_in(simulation.places);
+	//wait for somebody to have asked friends along to something a few hours off
+	size_t who = 0;
+	int where = NOWHERE, due = 0;
+	for (int minute = 0; minute < 10 * 1440 && where == NOWHERE; minute++)
+	{
+		simulation.step();
+		for (const auto& [number, plan] : simulation.behaviour.meet_ups())
+		{
+			int at = plan.day_arranged * 1440 + plan.starts;
+			if (plan.day_arranged >= 0 && at > minute + 180 && !plan.who.empty()) { who = plan.who[0]; where = plan.where; due = at; }
+		}
+	}
+	CHECK(where != NOWHERE);
+	if (where == NOWHERE) return;
+	lock_up(simulation, who, police_station);
+	simulation.step();
+	simulation.behaviour.let_go(who);
+	size_t set_off = 0;
+	for (int minute = 0; minute < 3 * 1440; minute++)
+	{
+		simulation.step();
+		const appointment& expected = simulation.behaviour.expected_at(who);
+		set_off += expected.kind == appointment::what::MEET_UP && expected.where == where && expected.due == due;
+	}
+	CHECK_EQUAL(set_off, 0u);
+}
+
+TEST("police: an officer held in their own station is not on duty")
+{
+	desk town([](crime_settings& c) { c.found_unseen = 1; });
+	town.done(EIGHT);
+	town.on(0);
+	town.simulation.behaviour.hold(town.officers[0], town.police_station);
+	town.work(EIGHT, EIGHT + 100);
+	CHECK_EQUAL(town.file(0).minutes, 0.0);
+	town.simulation.behaviour.let_go(town.officers[0]);
+	town.work(EIGHT + 100, EIGHT + 110);
+	CHECK_EQUAL(town.file(0).minutes, 10.0);
+}

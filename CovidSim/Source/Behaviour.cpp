@@ -518,6 +518,7 @@ void Behaviour::set_caution_for_everyone(double caution)
 bool Behaviour::working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
 	const resident& who = m_people[person];
+	if (who.held_at != NOWHERE) return false; //even an officer held in their own station
 	//staff who are early let themselves in
 	if (m_leave_early_for_work && who.expected.kind == appointment::what::WORK && who.expected.where == place) return true;
 	return who.plan.staff && place == who.plan.daily_place && !who.plan.rests_on(day)
@@ -531,6 +532,7 @@ bool Behaviour::shut_out(size_t person, const Places::building& daily_place) con
 
 bool Behaviour::may_meet(size_t person) const
 {
+	if (held(person)) return false;
 	if (m_approval != nullptr && m_approval->keeps_apart_unasked(person)) return false; //too frightened, whatever the orders are
 	return m_governance == nullptr || m_governance->may_mix(person);
 }
@@ -558,6 +560,16 @@ void Behaviour::give_up(size_t person)
 	m_people[person].going_to = NOWHERE;
 	m_people[person].outing_ends = -1;
 	m_people[person].meeting = appointment();
+}
+
+void Behaviour::hold(size_t person, size_t police_station)
+{
+	resident& who = m_people[person];
+	who.held_at = (int)police_station;
+	give_up(person);
+	who.setting_off_for = appointment();
+	who.asked_to.clear();
+	who.meeting_up.clear();
 }
 
 uint32_t Behaviour::minutes_to(size_t person, int where, const Agent& agent) const
@@ -620,6 +632,14 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		}
 		give_up(person);
 		return who.plan.house;
+	}
+
+	//Whoever the police hold stays where they are held. Only needing a bed comes before it.
+	if (who.held_at != NOWHERE)
+	{
+		who.kept_away_at = (int)minute_count;
+		give_up(person);
+		return who.held_at;
 	}
 
 	//Anyone hurt goes home, or to hospital if they need a bed, until they are better
@@ -1027,7 +1047,8 @@ void Behaviour::pass_a_minute(size_t person, Agent& agent, uint32_t minute_count
 
 	//People meet people. Somewhere other than home, among others, now and then two of them come to know each other.
 	bool at_their_own_home = inside == who.plan.house;
-	if (inside != NOWHERE && !at_their_own_home && who.plan.age >= MAKES_THEIR_OWN_FRIENDS
+	//nor do the held, who must be asked first, before the dice are thrown
+	if (who.held_at == NOWHERE && inside != NOWHERE && !at_their_own_home && who.plan.age >= MAKES_THEIR_OWN_FRIENDS
 		&& who.friends.size() < KNOWS_AT_MOST && with_others && rng::Chance(MAKES_A_NEW_FRIEND))
 	{
 		const Places::building& place = places.at((size_t)inside);
@@ -1042,7 +1063,7 @@ void Behaviour::pass_a_minute(size_t person, Agent& agent, uint32_t minute_count
 		}
 	}
 
-	bool at_home = here == building_type::HOUSE;
+	bool at_home = here == building_type::HOUSE || who.held_at != NOWHERE; //who sleep and eat where they are held
 	bool asleep = at_home && (minute_of_day >= NIGHT_STARTS || minute_of_day < NIGHT_ENDS);
 	wants.tiredness += asleep ? -RESTED_PER_SLEEPING_MINUTE : TIRED_PER_WAKING_MINUTE;
 
