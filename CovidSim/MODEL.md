@@ -557,6 +557,40 @@ The levels are set by shares of the town and of its beds. In a town of a few tho
 stops mattering, but one made bigger by raising `people` alone still has one hospital, and a few patients will trip
 `beds_for_level`.
 
+## Approval
+
+Off unless a scenario asks (`set approval on`). **So far it is only written down: nobody does anything differently because
+of it**, and a run with it is the same run as without. Nothing is drawn at random for it either. `approval.csv` has a line
+a day.
+
+Each person's approval is the plain average of five parts from 0 to 1. Each part starts at the person's usual level (0.3
+to 0.7, by keyed luck and nothing about who they are), goes 5% of the way back to it every day, and is moved at midnight
+by the day that has just ended:
+
+| Part | Falls | Rises |
+| --- | --- | --- |
+| Trust | when an order is reversed within a fortnight of its last change; with no hospital bed for them, their household or a friend, or for others in the town (both 0 for now) | slowly, once orders have not changed for a fortnight |
+| Worry | | when more people are visibly ill than a week ago, when cases are reported, and while someone they live with or know is ill |
+| Patience | while a ban on mixing or an order to stay at home is in force, kept to or not, or their work or school is shut to them | |
+| Money | when the pub, shop or the like where someone in the household works is shut by order; offices and schools go on paying | when furlough covers it |
+| Fairness | when they have lost more days of work or school lately than others have | |
+
+Those who disapprove mind losses more and are won over less: a loss counts 1.5 less their approval, and a gain 0.5 more
+than it. A scenario is refused if the way back is too weak to stop that carrying people to one end or the other.
+
+**Fear** is kept apart from approval. The same things raise it as raise worry, and it does not matter what the person
+thinks of the government. A town with no government has fear too, from what people see, but nobody there is blamed.
+
+**Who would keep to each rule** is worked out from both, and written down. `approval.by_approval` and `approval.by_worry`
+say how much each matters and `approval.mix` how far different rules are kept to by different people. All are 0, which
+gives the same people as `government.compliance` does.
+
+**None of these figures comes from data.** They are guesses, in `Shared/ApprovalSettings.h`, to be varied. The model can
+say what would follow if approval mattered this much. It cannot say how much it matters.
+
+What the settings do on their own: with orders that never change, trust settles a tenth above usual, and so approval
+about 0.02 above.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
