@@ -255,6 +255,8 @@ void Simulation::step()
 {
 	change_the_town();
 	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
+	//let go before the cars are run and anyone moves
+	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents });
 	if (harm != nullptr) cars.start_the_minute(m_minute_count, places);
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();

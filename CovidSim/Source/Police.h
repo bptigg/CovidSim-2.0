@@ -93,8 +93,20 @@ public:
 	// Takes on whatever has been written down by this minute count.
 	void take_on(uint32_t count, const Crime& crime);
 
-	// Call once a minute, before anyone moves: officers choose their jobs and do a minute of them.
+	// Call once a minute, before anyone moves: whoever's time is up, has died or needs a bed is let go.
+	void end_what_is_over(uint32_t count, const Crime& crime, const police_view& view);
+
+	// Call once a minute, straight after the cars have been run and before anyone moves, so that nobody about to drive off is
+	// taken: officers choose their jobs, make their arrests and do a minute of work.
 	void work(const crime_moment& moment, const Crime& crime, const police_view& view);
+
+	// Indoors, though not in anything that moves, a bus stop or a hospital; not at work, waiting for a lift or needing a
+	// bed; and not held already.
+	bool can_be_arrested(size_t person, const police_view& view) const;
+	// The nearest station with a cell free, if there is one.
+	std::optional<size_t> station_for(size_t person, const police_view& view) const;
+	// Takes them there and holds them. Only for someone who can be arrested and has a station to go to.
+	void arrest(size_t person, uint32_t count, const police_view& view);
 
 	const std::vector<police_case>& cases() const { return m_cases; }
 	const std::vector<officer>& officers() const { return m_officers; }
@@ -110,6 +122,7 @@ private:
 	std::vector<police_case> m_cases; // one for each record taken on, in the order they were reported
 	std::vector<size_t> m_open;       // those not closed
 	std::vector<officer> m_officers;  // in person order
+	std::vector<size_t> m_stations;   // place numbers
 	std::vector<detainee> m_held;
 	std::vector<police_day> m_days;
 	size_t m_taken = 0; // records looked at
@@ -117,8 +130,9 @@ private:
 
 	police_day& on(uint32_t count);
 	bool on_duty(const officer& one, const crime_moment& moment, const police_view& view) const;
-	bool can_be_worked(const police_case& one) const;
+	bool can_be_worked(const police_case& one, const police_view& view) const;
 	int choose(const police_view& view) const; // the case the next free officer takes, or NOWHERE
+	void release(size_t which, case_end end, uint32_t count, const police_view& view); // the one so far down those held
 	void a_minute_of(officer& one, uint32_t count, const Crime& crime);
 	void close(size_t which, case_end end, uint32_t count);
 	void free_the_officer(police_case& one);

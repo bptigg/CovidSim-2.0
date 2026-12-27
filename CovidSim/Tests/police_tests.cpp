@@ -903,3 +903,318 @@ TEST("police: an officer held in their own station is not on duty")
 	town.work(EIGHT + 100, EIGHT + 110);
 	CHECK_EQUAL(town.file(0).minutes, 10.0);
 }
+
+namespace
+{
+	// A desk at which whoever is seen is found at once, and the case is ready for an arrest after two minutes of work.
+	void quick(crime_settings& crime)
+	{
+		crime.victim_sees = 1;
+		crime.found_stranger = 1;
+		crime.withdraw = crime.withdraw_assault = 0;
+		crime.screen_minutes = 0;
+		crime.case_minutes = 0;
+	}
+
+	size_t house_of(const Simulation& simulation, size_t person)
+	{
+		return simulation.population.houses[(size_t)simulation.population.people[person].house];
+	}
+
+	// At home, out of anyone's way.
+	void go_home(desk& town, size_t person)
+	{
+		Agent& agent = town.agent(person);
+		const Places::building& home = town.simulation.places.at(house_of(town.simulation, person));
+		town.simulation.places.leave(agent);
+		town.simulation.world->edit_agent_location({ home.x, home.y }, agent);
+		CHECK(town.simulation.places.enter(house_of(town.simulation, person), agent, false));
+	}
+
+	// Whether everyone alive is on the list of the square they are on, once, and on no other. (Whoever got off a bus or out of a
+	// car straight into a place keeps the square they got on at, so being inside says nothing of the square.)
+	void check_squares(const Simulation& simulation, int grid)
+	{
+		std::vector<int> found(simulation.agents.size());
+		size_t astray = 0;
+		for (int x = 0; x < grid; x++)
+		{
+			for (int y = 0; y < grid; y++)
+			{
+				for (const agent_body* body = simulation.world->pass_grid(x, y).first; body != nullptr; body = body->next_on_square)
+				{
+					found[body->agent->number()]++;
+					astray += body->agent->get_location() != std::make_pair((unsigned int)x, (unsigned int)y);
+				}
+			}
+		}
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			const Agent& agent = *simulation.agents[i];
+			if (agent.get_infection_state() == Agent::infection_state::DEAD) continue;
+			astray += found[i] != 1;
+			if (agent.get_inside() == NOWHERE || !simulation.places.at((size_t)agent.get_inside()).is_a_police_station()) continue;
+			const Places::building& place = simulation.places.at((size_t)agent.get_inside());
+			astray += simulation.behaviour.held(i) && agent.get_location() != std::make_pair(place.x, place.y);
+		}
+		CHECK_EQUAL(astray, 0u);
+	}
+}
+
+TEST("police: only someone indoors, off work, not travelling and well enough can be arrested")
+{
+	desk town(quick);
+	Simulation& simulation = town.simulation;
+	size_t who = town.others[0];
+	Agent& agent = town.agent(who);
+	auto can = [&]() { return town.police().can_be_arrested(who, town.acting()); };
+	auto put = [&](size_t place, bool as_staff)
+	{
+		simulation.places.leave(agent);
+		simulation.world->edit_agent_location({ simulation.places.at(place).x, simulation.places.at(place).y }, agent);
+		CHECK(simulation.places.enter(place, agent, as_staff));
+		agent.set_in_hospital(false);
+	};
+	auto of_type = [&](building_type type)
+	{
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			const Places::building& place = simulation.places.at(i);
+			if (!place.station && !place.vehicle && place.type == type) return i;
+		}
+		CHECK(false);
+		return (size_t)0;
+	};
+	CHECK(!can()); //out of doors, where the desk left them
+	put(house_of(simulation, who), false);
+	CHECK(can());
+	agent.set_infection_state(Agent::infection_state::INFECTED); //mildly ill at home does not save them
+	CHECK(can());
+	agent.set_hurt(true); //nor mildly hurt
+	CHECK(can());
+	agent.set_hurt_needs_bed(true);
+	CHECK(!can());
+	agent.set_hurt_needs_bed(false);
+	agent.set_hurt(false);
+	agent.set_needs_care(true);
+	CHECK(can()); //not yet bad enough to be taken in
+	agent.set_ready_for_care(true);
+	CHECK(!can());
+	agent.set_needs_care(false);
+	agent.set_ready_for_care(false);
+	put(of_type(building_type::GENERIC_WORK), true);
+	CHECK(!can());
+	put(of_type(building_type::GENERIC_WORK), false);
+	CHECK(can());
+	put(of_type(building_type::HOSPITAL), false); //even as a visitor
+	CHECK(!can());
+	agent.set_in_injury_bed(true);
+	CHECK(!can());
+	agent.set_in_injury_bed(false);
+	size_t car = simulation.places.add_car(4), bus = simulation.places.add_vehicle(transport_type::BUS, 30);
+	for (size_t vehicle : { car, bus })
+	{
+		simulation.places.leave(agent);
+		CHECK(simulation.places.enter(vehicle, agent, false));
+		CHECK(!can());
+	}
+	for (size_t i = 0; i < simulation.places.count(); i++)
+	{
+		if (!simulation.places.at(i).station) continue;
+		put(i, false);
+		CHECK(!can());
+		break;
+	}
+	put(house_of(simulation, who), false);
+	simulation.behaviour.hold(who, town.police_station);
+	CHECK(!can());
+	simulation.behaviour.let_go(who);
+	agent.set_infection_state(Agent::infection_state::DEAD);
+	CHECK(!can());
+}
+
+TEST("police: someone waiting for a lift is not arrested")
+{
+	simulation_options options = a_policed_town();
+	options.town.crime.offences = options.town.crime.police = true;
+	for (double& rate : options.town.crime.rates) rate = 0;
+	options.town.cars.owned = 1;
+	Simulation simulation(options);
+	police_view view{ simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents };
+	size_t waiting = 0, taken = 0;
+	for (int minute = 0; minute < 3 * 1440; minute++)
+	{
+		simulation.step();
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			if (!simulation.cars.waiting(i)) continue;
+			waiting++;
+			taken += simulation.police->can_be_arrested(i, view);
+		}
+	}
+	CHECK(waiting > 0);
+	CHECK_EQUAL(taken, 0u);
+}
+
+TEST("police: an officer who takes a case with a suspect has them in a cell at once, and they are let go within the day")
+{
+	desk town(quick);
+	Simulation& simulation = town.simulation;
+	size_t who = town.others[0];
+	town.done(EIGHT);
+	town.on(0);
+	town.work(EIGHT, EIGHT + 2);
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::TO_ARREST);
+	town.work(EIGHT + 2, EIGHT + 5); //they are out of doors
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::TO_ARREST);
+	go_home(town, who);
+	town.work(EIGHT + 5, EIGHT + 6);
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::HELD);
+	CHECK_EQUAL(town.file(0).arrested, (int)EIGHT + 5);
+	CHECK_EQUAL(town.agent(who).get_inside(), (int)town.police_station);
+	CHECK(simulation.behaviour.held(who));
+	check_squares(simulation, 40);
+	CHECK_EQUAL(town.police().held().size(), 1u);
+	if (town.police().held().size() != 1) return;
+	detainee one = town.police().held()[0];
+	CHECK_EQUAL(one.person, (uint32_t)who);
+	CHECK(one.until - one.since >= 6 * 60 && one.until - one.since <= 22 * 60);
+	//the officer spends two hours on duty at half their time on it, and is then free, with the suspect still held
+	town.work(EIGHT + 6, EIGHT + 5 + 239);
+	CHECK(town.file(0).officer != NOWHERE);
+	town.work(EIGHT + 5 + 239, EIGHT + 5 + 240);
+	CHECK_EQUAL(town.file(0).officer, NOWHERE);
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::HELD);
+
+	town.police().end_what_is_over(one.until - 1, *simulation.crime, town.acting());
+	CHECK(simulation.behaviour.held(who));
+	town.police().end_what_is_over(one.until, *simulation.crime, town.acting());
+	CHECK(!simulation.behaviour.held(who));
+	CHECK_EQUAL(town.agent(who).get_inside(), NOWHERE);
+	CHECK(town.police().held().empty());
+	CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::CLOSED);
+	CHECK_EQUAL(town.file(0).let_go, (int)one.until);
+}
+
+TEST("police: someone held who falls badly ill is out at once and looks for a bed, and the dead free their cell")
+{
+	for (bool dies : { false, true })
+	{
+		desk town(quick);
+		Simulation& simulation = town.simulation;
+		size_t who = town.others[0];
+		town.done(EIGHT);
+		go_home(town, who);
+		town.on(0);
+		town.work(EIGHT, EIGHT + 3);
+		CHECK_EQUAL(town.police().held().size(), 1u);
+		if (dies) town.agent(who).set_infection_state(Agent::infection_state::DEAD);
+		else
+		{
+			town.agent(who).set_infection_state(Agent::infection_state::INFECTED);
+			town.agent(who).set_needs_care(true);
+			town.agent(who).set_ready_for_care(true);
+		}
+		town.police().end_what_is_over(EIGHT + 3, *simulation.crime, town.acting());
+		CHECK(town.police().held().empty());
+		CHECK(!simulation.behaviour.held(who));
+		CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::CLOSED);
+		CHECK_EQUAL(town.file(0).officer, NOWHERE);
+		if (dies) CHECK_EQUAL((int)town.file(0).end, (int)case_end::SUSPECT_DIED);
+		else
+		{
+			int minute = 0;
+			while (minute < 120 && !town.agent(who).in_hospital()) { simulation.step(); minute++; }
+			CHECK(town.agent(who).in_hospital());
+		}
+	}
+}
+
+TEST("police: a suspect goes to the nearest station with a free cell")
+{
+	simulation_options options = desk::setup(quick, 2, true);
+	scenario_editor editor;
+	editor.start(options.town);
+	std::ostringstream out;
+	CHECK_EQUAL(run_command(editor, "change 3 9 capacity=1", out), "");
+	CHECK_EQUAL(run_command(editor, "place police 30 30 capacity=1", out), "");
+	options.town = editor.town();
+	Simulation simulation(options);
+	std::vector<size_t> stations, officers, suspects;
+	for (size_t i = 0; i < simulation.places.count(); i++) if (simulation.places.at(i).is_a_police_station()) stations.push_back(i);
+	CHECK_EQUAL(stations.size(), 2u);
+	police_view view{ simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents };
+	for (size_t i = 0; i < simulation.population.people.size() && suspects.size() < 3; i++)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		if (plan.age >= 18 && plan.daily_place != (int)stations[0] && plan.daily_place != (int)stations[1]) suspects.push_back(i);
+	}
+	for (size_t i : suspects)
+	{
+		size_t station = simulation.police->station_for(i, view).value_or(999);
+		if (i == suspects[2]) { CHECK_EQUAL(station, 999u); break; } //both cells are taken
+		const Places::building& home = simulation.places.at(house_of(simulation, i));
+		auto away = [&](size_t which) { return std::hypot((double)simulation.places.at(which).x - home.x, (double)simulation.places.at(which).y - home.y); };
+		size_t nearest = away(stations[0]) <= away(stations[1]) ? stations[0] : stations[1];
+		if (i == suspects[0]) CHECK_EQUAL(station, nearest);
+		else CHECK(station != simulation.police->held().front().police_station);
+		simulation.police->arrest(i, 0, view);
+		CHECK_EQUAL(simulation.agents[i]->get_inside(), (int)station);
+	}
+}
+
+TEST("police: with many arrests no cell is over full, nobody is held over a day, and nobody is stranded")
+{
+	simulation_options options = a_policed_town("place police 3 9 staff=6 capacity=3");
+	options.town.people = 260; // more than the houses hold, so some have no home
+	options.town.parking.limits = true;
+	options.town.cars.owned = 0.8;
+	crime_settings& crime = options.town.crime;
+	crime.offences = crime.police = true;
+	for (double& rate : crime.rates) rate = 0.125;
+	crime.near = 1000;
+	crime.found_stranger = crime.found_unseen = 1;
+	crime.withdraw = crime.withdraw_assault = 0;
+	crime.screen_minutes = crime.case_minutes = 1;
+	crime.arrest_minutes = 10;
+	crime.police_level = 1;
+	crime.held_from = 1;
+	crime.held_to = 24;
+	Simulation simulation(options);
+	size_t police_station = station_in(simulation.places);
+	std::map<uint32_t, int> out_of_doors; // for those let go: minutes on end with nowhere to be
+	std::map<uint32_t, uint32_t> was_held;
+	size_t arrests = 0, over = 0, long_held = 0, stuck = 0, not_there = 0;
+	for (uint32_t minute = 0; minute < 6 * 1440; minute++)
+	{
+		simulation.step();
+		std::set<uint32_t> now;
+		for (const detainee& one : simulation.police->held())
+		{
+			now.insert(one.person);
+			arrests += was_held.count(one.person) == 0 || was_held[one.person] != one.since;
+			was_held[one.person] = one.since;
+			long_held += minute - one.since > 1440;
+			not_there += simulation.agents[one.person]->get_inside() != (int)police_station
+				&& simulation.agents[one.person]->get_infection_state() != Agent::infection_state::DEAD;
+		}
+		over += now.size() > 3;
+		for (auto& [person, since] : was_held)
+		{
+			const Agent& agent = *simulation.agents[person];
+			int inside = agent.get_inside();
+			bool nowhere = !now.count(person) && agent.get_infection_state() != Agent::infection_state::DEAD
+				&& (inside == NOWHERE || simulation.places.at((size_t)inside).car || simulation.cars.waiting(person)
+					|| (inside == (int)police_station && !agent.working_here()));
+			out_of_doors[person] = nowhere ? out_of_doors[person] + 1 : 0;
+			stuck += out_of_doors[person] == 1440;
+		}
+		if (minute % 360 == 0) check_squares(simulation, options.town.grid_size);
+	}
+	std::cout << "    " << arrests << " arrests in 6 days\n";
+	CHECK(arrests >= 20);
+	CHECK_EQUAL(over, 0u);
+	CHECK_EQUAL(long_held, 0u);
+	CHECK_EQUAL(not_there, 0u);
+	CHECK_EQUAL(stuck, 0u);
+}
