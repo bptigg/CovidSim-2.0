@@ -734,8 +734,8 @@ namespace
 	{
 		const crime_settings& crime = town.crime;
 		if (crime == crime_settings()) return;
-		out.number((uint8_t)4); // switches
-		for (bool on : { crime.offences, crime.breaches, crime.effects, crime.wariness }) out.number((uint8_t)on);
+		out.number((uint8_t)6); // switches
+		for (bool on : { crime.offences, crime.breaches, crime.effects, crime.wariness, crime.police, crime.rule_fines }) out.number((uint8_t)on);
 		out.number((uint8_t)crime_settings::DRAWN);
 		for (double rate : crime.rates) out.real(rate);
 		for (double chance : crime.reports) out.real(chance);
@@ -748,7 +748,7 @@ namespace
 	{
 		crime_settings& crime = town.crime;
 		size_t switches = in.number<uint8_t>();
-		bool* const known[] = { &crime.offences, &crime.breaches, &crime.effects, &crime.wariness };
+		bool* const known[] = { &crime.offences, &crime.breaches, &crime.effects, &crime.wariness, &crime.police, &crime.rule_fines };
 		if (switches > std::size(known)) throw std::runtime_error("it uses a part of crime this version does not know");
 		for (size_t i = 0; i < switches; i++) *known[i] = in.number<uint8_t>() != 0;
 		size_t offences = in.number<uint8_t>();
@@ -1071,6 +1071,32 @@ namespace
 			SETTING("crime.friend_theft", crime.friend_theft),
 			SETTING("crime.friend_damage", crime.friend_damage),
 			SETTING("crime.friend_mends", crime.friend_mends),
+			SETTING("crime.police", crime.police),
+			SETTING("crime.rule_fines", crime.rule_fines),
+			SETTING("crime.police_level", crime.police_level),
+			LIST_SETTING("crime.police_first", crime.police_first), // in the order of crime.rates
+			SETTING("crime.screen_minutes", crime.screen_minutes),
+			SETTING("crime.case_minutes", crime.case_minutes),
+			SETTING("crime.arrest_minutes", crime.arrest_minutes),
+			SETTING("crime.withdraw_assault", crime.withdraw_assault),
+			SETTING("crime.withdraw", crime.withdraw),
+			SETTING("crime.withdraw_known", crime.withdraw_known),
+			SETTING("crime.found_stranger", crime.found_stranger),
+			SETTING("crime.found_unseen", crime.found_unseen),
+			SETTING("crime.case_days", crime.case_days),
+			SETTING("crime.held_from", crime.held_from),
+			SETTING("crime.held_to", crime.held_to),
+			SETTING("crime.punished", crime.punished),
+			SETTING("crime.prison", crime.prison),
+			SETTING("crime.fine", crime.fine),
+			SETTING("crime.rule_noticed", crime.rule_noticed),
+			SETTING("crime.rule_fined", crime.rule_fined),
+			SETTING("crime.rule_minutes", crime.rule_minutes),
+			SETTING("crime.rule_fine", crime.rule_fine),
+			SETTING("crime.rule_fairness", crime.rule_fairness),
+			SETTING("crime.reports_by_approval", crime.reports_by_approval),
+			SETTING("crime.deterrence", crime.deterrence),
+			SETTING("crime.station_spread", crime.station_spread),
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),

@@ -26,6 +26,9 @@ struct crime_settings
 	bool breaches = false; // whoever breaks a rule ignores it until midnight
 	bool effects = false;  // losses, injuries, cars gone, places shut by fire, lost trust and damaged friendships
 	bool wariness = false; // victims of theft and assault go out less for a while
+	// What is done about them. Police do nothing without a police station on the map.
+	bool police = false;     // recorded crime is taken on as cases, and whoever is found is arrested
+	bool rule_fines = false; // and they warn or fine whoever they notice breaking a rule, if there is a government
 
 	// The lists are in the order of the offences above.
 	// The chance each day that an average adult intends it. [G] Placeholders until they are solved for.
@@ -80,6 +83,29 @@ struct crime_settings
 	double again_for = 30;         // [G] days
 	double friend_arson = 0.8, friend_assault = 0.6, friend_theft = 0.5, friend_damage = 0.4; // [G] strength lost
 	double friend_mends = 0.005;   // [G] a day
+
+	// Police. None of these counts unless police is on. With no government the level is 0.5, violence comes first and nobody
+	// is fined for breaking a rule: see plan_for in Police.h.
+	double police_level = 0.5; // [G] the share of duty time spent on crime
+	double police_first[DRAWN] = { 0, 0, 0, 0, 0, 1, 0, 0 }; // [R] which offences come first, 0 or 1 each: violence
+	double screen_minutes = 10, case_minutes = 240, arrest_minutes = 120; // [G] of an officer's time, at level 1
+	double withdraw_assault = 0.4; // [U] victims who drop it: assault
+	double withdraw = 0.2;         // [G] and other crimes with a victim
+	double withdraw_known = 1.5;   // [G] times that, if the victim or witness knew who did it
+	double found_stranger = 0.1;   // [G] the chance of finding a suspect whom a stranger saw
+	double found_unseen = 0.02;    // [G] or that nobody saw
+	double case_days = 28;         // [G] a case untouched for this long is closed
+	double held_from = 6, held_to = 22; // hours held: the average, 14, is [U], the spread [G]; never over 24 [R]
+	double punished = 0.5;         // [U] the share of holdings that end in a fine or prison
+	double prison = 0.2;           // [G] and that end in prison, for serious and repeat crimes
+	double fine = 1;               // [G] days' pay
+	double rule_noticed = 0.02, rule_fined = 0.5; // [G] breaches noticed by a free officer, and of those, fined
+	double rule_minutes = 15;      // [G] the officer is busy
+	double rule_fine = 0.5;        // [G] days' pay
+	double rule_fairness = 0.02;   // [G] off how fairly the person fined feels treated
+	double reports_by_approval = 0; // [G] how far reporting falls as approval falls
+	double deterrence = 0;         // [G] how far police put people off what they are pushed to
+	double station_spread = 1;     // [G] times infection indoors, in a police station
 
 	bool operator==(const crime_settings&) const = default;
 };

@@ -786,7 +786,8 @@ std::string write_script(const scenario& town)
 
 	// Every setting, written as "name = value". The shorter end of each range is lowered first and set last, so that it is
 	// never longer than the longest on the way.
-	const std::string lows[] = { "disease.latent_min", "crime.hurt_from", "crime.bed_from", "crime.no_car_from", "crime.shut_from" };
+	const std::string lows[] = { "disease.latent_min", "crime.hurt_from", "crime.bed_from", "crime.no_car_from", "crime.shut_from",
+		"crime.held_from", "crime.prison" };
 	for (const std::string& low : lows) say("set " + low + " 0");
 	std::vector<std::string> last;
 	std::string settings = describe_scenario(town);

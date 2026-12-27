@@ -35,6 +35,13 @@ TEST("crime: every setting survives being saved, opened, scripted and undone")
 		{ "crime.shut_to", "65" }, { "crime.wary_to", "66" }, { "crime.wary_trips", "0.67" }, { "crime.trust_loss", "0.68" },
 		{ "crime.again", "69" }, { "crime.again_for", "70" }, { "crime.friend_arson", "0.71" }, { "crime.friend_assault", "0.72" },
 		{ "crime.friend_theft", "0.73" }, { "crime.friend_damage", "0.74" }, { "crime.friend_mends", "0.75" },
+		{ "crime.police", "on" }, { "crime.rule_fines", "on" }, { "crime.police_level", "0.76" }, { "crime.police_first", "1,1,0,1,0,0,1,0" },
+		{ "crime.screen_minutes", "77" }, { "crime.case_minutes", "78" }, { "crime.arrest_minutes", "79" }, { "crime.withdraw_assault", "0.81" },
+		{ "crime.withdraw", "0.82" }, { "crime.withdraw_known", "1.83" }, { "crime.found_stranger", "0.84" }, { "crime.found_unseen", "0.85" },
+		{ "crime.case_days", "86" }, { "crime.held_to", "23" }, { "crime.held_from", "7" }, { "crime.punished", "0.87" }, { "crime.prison", "0.86" },
+		{ "crime.fine", "88" }, { "crime.rule_noticed", "0.89" }, { "crime.rule_fined", "0.91" }, { "crime.rule_minutes", "92" },
+		{ "crime.rule_fine", "93" }, { "crime.rule_fairness", "0.94" }, { "crime.reports_by_approval", "0.95" }, { "crime.deterrence", "96" },
+		{ "crime.station_spread", "97" },
 	};
 	scenario_editor editor;
 	editor.start(scenario());
@@ -78,52 +85,56 @@ TEST("crime: a town that says nothing about it has the file it always had")
 	town.crime.offences = true;
 	std::string with = bytes(town);
 	CHECK(with.find("CRIM") != std::string::npos);
-	//tag and length, four switches and how many, three lists of eight and how long, forty-five numbers and how many
-	CHECK_EQUAL(with.size() - without.size(), 8u + 5u + 1u + 3u * 8u * 8u + 1u + 45u * 8u);
+	//tag and length, six switches and how many, three lists of eight and how long, seventy-six numbers and how many
+	CHECK_EQUAL(with.size() - without.size(), 8u + 7u + 1u + 3u * 8u * 8u + 1u + 76u * 8u);
 	std::filesystem::remove(path);
 }
 
-TEST("crime: a file from before crime did harm opens, with no harm asked for")
+TEST("crime: a file from before crime did harm, or before police, opens with neither asked for")
 {
 	std::string path = temp_file("covidsim_crime_before.cvsn");
 	scenario town;
 	town.crime.offences = true;
 	town.crime.arson = 0.5;
 	CHECK_EQUAL(save_scenario(town, path), "");
-	std::string bytes;
+	std::string saved;
 	{
 		std::ifstream file(path, std::ios::binary);
-		bytes.assign(std::istreambuf_iterator<char>(file), {});
+		saved.assign(std::istreambuf_iterator<char>(file), {});
 	}
-	size_t tag = bytes.find("CRIM");
+	size_t tag = saved.find("CRIM");
 	CHECK(tag != std::string::npos);
 	if (tag == std::string::npos) return;
-	//as it was written: one switch and nineteen numbers
-	size_t switches = tag + 8, many = switches + 5 + 1 + 3 * 8 * 8;
-	CHECK_EQUAL((int)bytes[switches], 4);
-	CHECK_EQUAL((int)bytes[many], 45);
-	bytes[many] = 19;
-	bytes.erase(many + 1 + 19 * 8, 26 * 8);
-	bytes[switches] = 1;
-	bytes.erase(switches + 2, 3);
-	uint32_t length = 0;
-	for (int i = 3; i >= 0; i--) length = length << 8 | (unsigned char)bytes[tag + 4 + i];
-	length -= 3 + 26 * 8;
-	auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; i++) bytes[at + i] = (char)(value >> (8 * i) & 255); };
-	put(tag + 4, length);
-	//the header says how long the rest is, and has a checksum of all of it but itself
-	put(8, (uint32_t)bytes.size() - 16);
-	uint32_t crc = 0xFFFFFFFFu;
-	for (size_t i = 0; i < bytes.size(); i++)
+	//as C2 wrote it, four switches and forty-five numbers; and as C1 did, one and nineteen
+	for (auto [had_switches, had_numbers] : { std::pair<size_t, size_t>{ 4, 45 }, { 1, 19 } })
 	{
-		crc ^= i >= 12 && i < 16 ? 0 : (uint8_t)bytes[i];
-		for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+		std::string bytes = saved;
+		size_t switches = tag + 8, many = switches + 7 + 1 + 3 * 8 * 8;
+		CHECK_EQUAL((int)bytes[switches], 6);
+		CHECK_EQUAL((int)bytes[many], 76);
+		bytes[many] = (char)had_numbers;
+		bytes.erase(many + 1 + had_numbers * 8, (76 - had_numbers) * 8);
+		bytes[switches] = (char)had_switches;
+		bytes.erase(switches + 1 + had_switches, 6 - had_switches);
+		uint32_t length = 0;
+		for (int i = 3; i >= 0; i--) length = length << 8 | (unsigned char)bytes[tag + 4 + i];
+		length -= (uint32_t)(6 - had_switches + (76 - had_numbers) * 8);
+		auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; i++) bytes[at + i] = (char)(value >> (8 * i) & 255); };
+		put(tag + 4, length);
+		//the header says how long the rest is, and has a checksum of all of it but itself
+		put(8, (uint32_t)bytes.size() - 16);
+		uint32_t crc = 0xFFFFFFFFu;
+		for (size_t i = 0; i < bytes.size(); i++)
+		{
+			crc ^= i >= 12 && i < 16 ? 0 : (uint8_t)bytes[i];
+			for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+		}
+		put(12, ~crc);
+		std::ofstream(path, std::ios::binary) << bytes;
+		scenario loaded;
+		CHECK_EQUAL(load_scenario(loaded, path), "");
+		CHECK(loaded == town);
 	}
-	put(12, ~crc);
-	std::ofstream(path, std::ios::binary) << bytes;
-	scenario loaded;
-	CHECK_EQUAL(load_scenario(loaded, path), "");
-	CHECK(loaded == town);
 	std::filesystem::remove(path);
 }
 
@@ -136,7 +147,11 @@ TEST("crime: settings that make no sense are refused")
 		"set crime.reports 0,0,0,0,0,0,0,-1", "set crime.reach -1", "set crime.gathering 1", "set crime.uneven nan", "set crime.uneven 0.95",
 		"set crime.by_friends -1", "set crime.hardship_at 0", "set crime.sleeps_from 1440", "set crime.arson 1.5",
 		"set crime.hurt_from 11", "set crime.bed_to 1", "set crime.no_car_from 20", "set crime.shut_to 2", "set crime.losses 1001",
-		"set crime.violence 1.5", "set crime.need_bed nan", "set crime.wary_to 3651", "set crime.again -1", "set crime.friend_mends 2" })
+		"set crime.violence 1.5", "set crime.need_bed nan", "set crime.wary_to 3651", "set crime.again -1", "set crime.friend_mends 2",
+		"set crime.prison 0.6", "set crime.held_to 25", "set crime.held_from 23", "set crime.police_first 0,0,0,0,0,0.5,0,0",
+		"set crime.police_level 1.5", "set crime.case_days 0", "set crime.case_days 2.5", "set crime.case_minutes 10001",
+		"set crime.withdraw_known 11", "set crime.found_stranger -1", "set crime.fine 1001", "set crime.station_spread -1",
+		"set crime.deterrence nan" })
 	{
 		if (run_command(editor, nonsense, out).empty()) CHECK_EQUAL(nonsense, "refused");
 	}
