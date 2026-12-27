@@ -1567,3 +1567,55 @@ TEST("police: less is reported as approval falls, and only ever less of the same
 		CHECK(std::abs(told / 600 - expected) < 0.07);
 	}
 }
+
+TEST("police: warnings alone change nothing that anyone does, however often or however hard police work, and fines do")
+{
+	auto run = [](double noticed, double level, double fined, uint32_t& seen, std::vector<true_offence>& list)
+	{
+		simulation_options options = a_policed_town();
+		options.town.approval.on = false;
+		crime_settings& crime = options.town.crime;
+		crime.offences = crime.breaches = crime.police = crime.rule_fines = true;
+		for (double& rate : crime.rates) rate = 0;
+		crime.rates[(size_t)offence::RULE_BREAKING] = 0.25;
+		crime.rule_noticed = noticed;
+		crime.rule_fined = fined;
+		crime.police_level = level;
+		crime.deterrence = 0;
+		Simulation simulation(options);
+		fingerprint so_far;
+		for (int hour = 0; hour < 3 * 24; hour++)
+		{
+			for (int minute = 0; minute < 60; minute++) simulation.step();
+			so_far.add_everyone(simulation);
+		}
+		so_far.add_next_draw();
+		list = simulation.crime->all();
+		seen = 0;
+		for (const police_day& day : simulation.police->days()) seen += day.rules_noticed;
+		return so_far.value();
+	};
+	auto same = [](const std::vector<true_offence>& a, const std::vector<true_offence>& b)
+	{
+		if (a.size() != b.size()) return false;
+		for (size_t i = 0; i < a.size(); i++)
+		{
+			if (a[i].what != b[i].what || a[i].result != b[i].result || a[i].minute != b[i].minute || a[i].offender != b[i].offender
+				|| a[i].place != b[i].place || a[i].rule != b[i].rule) return false;
+		}
+		return true;
+	};
+	uint32_t seen = 0;
+	std::vector<true_offence> first, list;
+	uint64_t unwatched = run(0, 0.2, 0, seen, first);
+	CHECK_EQUAL(seen, 0u);
+	CHECK(first.size() > 30);
+	for (auto [noticed, level] : { std::pair<double, double>{ 0, 0.8 }, { 1, 0.2 }, { 1, 0.8 } })
+	{
+		CHECK_EQUAL(run(noticed, level, 0, seen, list), unwatched);
+		CHECK(same(list, first));
+		CHECK_EQUAL(seen > 0, noticed > 0);
+	}
+	CHECK(run(1, 0.8, 1, seen, list) != unwatched);
+	CHECK(seen > 0);
+}
