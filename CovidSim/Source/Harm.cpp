@@ -55,7 +55,26 @@ harm_day& Harm::on(uint32_t minute_count)
 	return m_days[day];
 }
 
-void Harm::end_what_is_over(uint32_t minute_count, Places&, Cars&, Behaviour&, Governance* governance,
+void Harm::burn(size_t place, uint32_t minute_count, uint32_t days, Places& places, Cars& cars)
+{
+	const Places::building& building = places.at(place);
+	if (building.car)
+	{
+		cars.take_away(place, UINT32_MAX, places);
+		return;
+	}
+	if (days == 0 || building.station || building.vehicle || building.type == building_type::HOUSE
+		|| building.type == building_type::HOSPITAL || open_to_the_sky(building.type)) return;
+	uint32_t until = minute_count + days * MINUTES_IN_DAY;
+	auto burnt = std::find_if(m_burnt.begin(), m_burnt.end(), [&](const auto& one) { return one.first == place; });
+	if (burnt == m_burnt.end()) m_burnt.push_back({ place, until });
+	else burnt->second = std::max(burnt->second, until);
+	places.damage(place, true);
+	std::vector<Agent*> inside = building.inside; //as leaving changes the list
+	for (Agent* agent : inside) places.leave(*agent);
+}
+
+void Harm::end_what_is_over(uint32_t minute_count, Places& places, Cars&, Behaviour&, Governance* governance,
 	const std::vector<std::shared_ptr<Agent>>& agents)
 {
 	std::erase_if(m_injured, [&](uint32_t who)
@@ -63,6 +82,12 @@ void Harm::end_what_is_over(uint32_t minute_count, Places&, Cars&, Behaviour&, G
 		if (minute_count >= m_bed_until[who]) agents[who]->set_hurt_needs_bed(false);
 		if (minute_count < m_hurt_until[who]) return false;
 		agents[who]->set_hurt(false);
+		return true;
+	});
+	std::erase_if(m_burnt, [&](const std::pair<size_t, uint32_t>& one)
+	{
+		if (minute_count < one.second) return false;
+		places.damage(one.first, false);
 		return true;
 	});
 	//who is kept from the work that begins this minute
@@ -73,7 +98,7 @@ void Harm::end_what_is_over(uint32_t minute_count, Places&, Cars&, Behaviour&, G
 	}
 	for (uint32_t who : m_starting[minute_count % MINUTES_IN_DAY])
 	{
-		if (agents[who]->hurt()) m_kept_today[who] = true;
+		if (agents[who]->hurt() || places.at((size_t)m_people[who].daily_place).damaged) m_kept_today[who] = true;
 	}
 
 	if (minute_count % MINUTES_IN_DAY == 0 && governance != nullptr)
@@ -90,7 +115,7 @@ void Harm::break_rule(Agent& agent, choice rule, uint32_t minute_count, const Pl
 	on(minute_count).breaches++;
 }
 
-void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Cars&, Behaviour& behaviour, Governance* governance,
+void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Cars& cars, Behaviour& behaviour, Governance* governance,
 	Approval*, Money* money, const std::vector<std::shared_ptr<Agent>>& agents)
 {
 	for (const crime_news& news : crime.news())
@@ -112,6 +137,18 @@ void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Car
 				bed = (uint32_t)between(offence.offender, who, day, keyed::purpose::CRIME_BED_DAYS, m_settings.bed_from, m_settings.bed_to);
 			}
 			injure(*agents[who], minute_count, off, bed);
+		}
+		if (news.committed && offence.what == offence::CAR_THEFT)
+		{
+			uint32_t days = (uint32_t)between(offence.offender, (uint32_t)offence.place, day, keyed::purpose::CRIME_CAR_DAYS,
+				m_settings.no_car_from, m_settings.no_car_to);
+			if (days > 0) cars.take_away((size_t)offence.place, minute_count + days * MINUTES_IN_DAY, places);
+		}
+		if (news.committed && offence.what == offence::DAMAGE && offence.arson)
+		{
+			uint32_t days = (uint32_t)between(offence.offender, (uint32_t)offence.place, day, keyed::purpose::CRIME_SHUT_DAYS,
+				m_settings.shut_from, m_settings.shut_to);
+			burn((size_t)offence.place, minute_count, days, places, cars);
 		}
 		if (news.discovered && money != nullptr)
 		{
@@ -141,6 +178,9 @@ void Harm::happen(const Crime& crime, uint32_t minute_count, Places& places, Car
 		today.hurt++;
 		today.in_a_bed += agents[who]->in_a_bed() ? 1 : 0;
 	}
+	today.places_shut = (uint32_t)m_burnt.size();
+	today.cars_gone = 0;
+	for (const Cars::car& car : cars.all()) today.cars_gone += car.gone ? 1 : 0;
 	today.no_bed = (uint32_t)(behaviour.no_injury_bed().size() - m_no_bed_before);
 	m_no_bed_before = behaviour.no_injury_bed().size();
 }

@@ -343,7 +343,12 @@ bool Crime::found_out(const unfound& one, const crime_moment& moment, const crim
 	};
 	bool of_a_car = offence.what == offence::CAR_THEFT || (offence.what == offence::DAMAGE && view.places.at((size_t)offence.place).car);
 	if (offence.what == offence::THEFT || offence.what == offence::ASSAULT) return awake(*view.agents[(size_t)offence.victim], moment.of_day);
-	if (offence.household == NOWHERE) return view.places.at((size_t)offence.place).staff_inside > 0;
+	if (offence.household == NOWHERE)
+	{
+		//a burnt place has no staff in to come upon it, but it is seen when it would have opened
+		const Places::building& place = view.places.at((size_t)offence.place);
+		return place.staff_inside > 0 || (place.damaged && view.places.within_hours((size_t)offence.place, moment.of_day, moment.today));
+	}
 	if (of_a_car)
 	{
 		for (uint32_t person : m_living_in[(size_t)offence.household])

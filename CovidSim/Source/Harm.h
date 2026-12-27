@@ -27,6 +27,7 @@ struct harm_day
 	uint32_t newly_hurt = 0;
 	uint32_t hurt = 0, in_a_bed = 0; // at the end of it
 	uint32_t no_bed = 0;             // who found none that day
+	uint32_t cars_gone = 0, places_shut = 0; // at the end of it
 	uint32_t breaches = 0;
 	uint32_t caught = 0, caught_in_breach = 0; // infections, and those while a breach was going on
 };
@@ -52,6 +53,10 @@ public:
 	// which may be none. Someone hurt again is better when the later of the two would have been.
 	void injure(Agent& agent, uint32_t minute_count, uint32_t days_off, uint32_t bed_days);
 
+	// Sets fire to a place from this minute. A car is gone for good. Anywhere else that shuts when burnt is shut for
+	// this many days, everyone in it put out; homes, hospitals, stations and open spaces do not shut.
+	void burn(size_t place, uint32_t minute_count, uint32_t days, Places& places, Cars& cars);
+
 	// Whom crime had hurt, or burnt out of work, when their shift began on the day that ended. Good from midnight until the next.
 	const std::vector<bool>& kept_from_work() const { return m_kept_yesterday; }
 	// And how many of them went without pay for it, on the day of this minute.
@@ -75,6 +80,7 @@ private:
 	std::vector<std::vector<uint32_t>> m_starting;   // the staff whose shift begins at each minute of the day
 	std::vector<uint32_t> m_hurt_until, m_bed_until; // for each person
 	std::vector<uint32_t> m_injured;                 // who is hurt now
+	std::vector<std::pair<size_t, uint32_t>> m_burnt; // the places shut by fire, and until when
 	std::vector<bool> m_kept_today, m_kept_yesterday;
 	size_t m_no_bed_before = 0;
 

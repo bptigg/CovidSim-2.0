@@ -1604,3 +1604,92 @@ TEST("crime: a car can be taken from anywhere it stands, and nobody is stranded"
 		CHECK(cars.journeys() > 0);
 	}
 }
+
+TEST("crime: what is burnt is shut until it is mended")
+{
+	hurting town({ "fill house 0 0 5 9", "place pub 12 5 capacity=60 staff=20", "place hospital 15 5 staff=9 beds=10" }, 100);
+	Simulation& simulation = *town.simulation;
+	int pub = -1, hospital = -1;
+	for (size_t i = 0; i < simulation.places.count(); i++)
+	{
+		if (simulation.places.at(i).type == building_type::PUB) pub = (int)i;
+		if (simulation.places.at(i).type == building_type::HOSPITAL) hospital = (int)i;
+	}
+	town.until(1440 + 1200);
+	CHECK(!simulation.places.at((size_t)pub).inside.empty());
+	size_t home = simulation.population.houses[0];
+	while (simulation.places.at(home).inside.empty() && town.count < 3000) town.until(town.count + 1);
+	uint32_t lit = town.count;
+	size_t at_home = simulation.places.at(home).inside.size();
+	Harm& harm = *simulation.harm;
+	auto burn = [&](size_t place, uint32_t days) { harm.burn(place, town.count, days, simulation.places, simulation.cars); };
+	burn((size_t)pub, 3);
+	burn((size_t)pub, 1); //which does not mend it any sooner
+	burn(home, 3);
+	burn((size_t)hospital, 3);
+	CHECK(simulation.places.at((size_t)pub).damaged && simulation.places.at((size_t)pub).inside.empty());
+	CHECK(!simulation.places.at(home).damaged && !simulation.places.at((size_t)hospital).damaged);
+	CHECK_EQUAL(simulation.places.at(home).inside.size(), at_home);
+	size_t inside = 0;
+	while (town.count < lit + 3 * 1440)
+	{
+		town.until(town.count + 1);
+		inside += simulation.places.at((size_t)pub).inside.size();
+	}
+	CHECK_EQUAL(inside, 0u);
+	town.until(town.count + 1);
+	CHECK(!simulation.places.at((size_t)pub).damaged);
+	town.until(town.count + 1440);
+	CHECK(!simulation.places.at((size_t)pub).inside.empty() || (simulation.places.within_hours((size_t)pub, 0, CONSTANTS::DAY_OF_THE_WEEK::MONDAY)));
+}
+
+TEST("crime: a fire that nobody saw is found when the place would next have opened")
+{
+	hurting town({ "fill house 0 0 5 9", "place pub 12 5 capacity=60 staff=20 hours=10:00-22:00",
+		"set crime.arson 1", "set crime.reach 0", "set crime.about_halves 0" }, 100);
+	Simulation& simulation = *town.simulation;
+	town.until(1440 + 180); //three in the morning
+	size_t who = 0;
+	while (town.plan(who).age < 18) who++;
+	simulation.places.leave(town.agent(who));
+	simulation.world->edit_agent_location(std::make_pair(12u, 5u), town.agent(who));
+	town.agent(who).set_hurt(false);
+	crime_view view{ simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.governance.get(),
+		nullptr, simulation.money.get(), simulation.agents };
+	auto done = simulation.crime->attempt(who, offence::DAMAGE, { town.count, 180, CONSTANTS::DAY_OF_THE_WEEK::TUESDAY }, view);
+	CHECK(done && done->result == came_to::DONE && done->arson && done->discovered < 0);
+	if (!done) return;
+	size_t which = simulation.crime->all().size() - 1;
+	simulation.harm->happen(*simulation.crime, town.count, simulation.places, simulation.cars, simulation.behaviour,
+		simulation.governance.get(), nullptr, simulation.money.get(), simulation.agents);
+	CHECK(simulation.places.at((size_t)done->place).damaged);
+	town.until(1440 + 700);
+	CHECK_EQUAL(simulation.crime->all()[which].discovered, 1440 + 600);
+}
+
+TEST("crime: a stolen car is gone for some days, and a burnt one for good")
+{
+	for (offence what : { offence::CAR_THEFT, offence::DAMAGE })
+	{
+		street town;
+		town.settings.effects = true;
+		town.settings.reach = 0;
+		town.settings.about_halves = 0;
+		town.settings.arson = 1;
+		town.start();
+		const Cars::car& car = town.simulation.cars.all().front();
+		const Places::building& parked = town.simulation.places.at(car.place);
+		town.outside(0, parked.x, parked.y);
+		Harm harm(town.settings, town.population, town.seed, 0);
+		std::optional<true_offence> done;
+		//there may be a house on the square to damage instead
+		for (uint32_t day = 0; day < 60 && !(done && done->place == (int)car.place); day++) done = town.tries(0, what, day * A_DAY + NOON);
+		CHECK(done && done->result == came_to::DONE && done->place == (int)car.place);
+		if (!done) continue;
+		harm.happen(*town.crime, NOON, town.simulation.places, town.simulation.cars, town.simulation.behaviour,
+			town.simulation.governance.get(), nullptr, nullptr, town.simulation.agents);
+		CHECK(car.gone);
+		if (what == offence::DAMAGE) CHECK_EQUAL(car.gone_until, UINT32_MAX);
+		else CHECK(car.gone_until >= NOON + 3 * A_DAY && car.gone_until <= NOON + 14 * A_DAY);
+	}
+}
