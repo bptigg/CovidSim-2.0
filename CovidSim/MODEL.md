@@ -560,7 +560,8 @@ stops mattering, but one made bigger by raising `people` alone still has one hos
 ## Approval
 
 Off unless a scenario asks (`set approval on`). With it on, every strength and `approval.mix` are 0 until set, but
-`approval.fear_absent` is not (see below): set that to 0 as well and a run is exactly the same as without. Nothing is taken
+`approval.fear_absent` and `approval.fear_mask` are not (see below): set those to 0 as well and a run is exactly the same as
+without. Nothing is taken
 from the run's random draws for it. `approval.csv` has a line a day.
 
 Each person's approval is the plain average of five parts from 0 to 1. Each part starts at the person's usual level (0.3
@@ -589,7 +590,13 @@ does not listen yet**, although the share who would accept it is written down.
 
 **Fear also acts by itself.** With `approval.by_worry` above 0 the most careful of the frightened stay in, going out once
 a day for food or air, or keep apart from other households, with no order and with or without a government. An order
-never frees them. Keeping in like this does not stop them going to work or school, and they wear no mask unasked.
+never frees them. Keeping in like this does not stop them going to work or school.
+
+**Fear can put a mask on**, with or without a government. Each midnight the chance for each person is `approval.fear_mask`
+times their fear: 0.3, so at most three in ten. Whoever it falls on wears one that day, where one would be ordered and to the
+same effect (see Government). People under eleven and patients do not. An order to wear masks adds to this and never takes
+it away. It is drawn afresh each day. `approval.csv` counts those it fell on who were not already keeping to an order, whether
+or not they went anywhere that day where a mask is worn. The figure has no source.
 
 **Fear can keep someone off work or school**, whether or not there is a government. Each shift or school day, the chance is
 `approval.fear_absent` times their fear: 0.005, so at most one in two hundred. It is settled once, as they are due, and they

@@ -5,8 +5,8 @@
 // government has this too: people there can still be frightened.
 //
 // Governance and Behaviour read it, to decide who keeps to the orders and who is too frightened to go out or mix without
-// them. The vaccine does not yet. Fear can also keep someone off work or school. With every strength, mix and fear_absent
-// at 0 nobody does anything differently.
+// them. The vaccine does not yet. Fear can also keep someone off work or school, or put a mask on them. With every strength,
+// mix, fear_absent and fear_mask at 0 nobody does anything differently.
 
 #include <array>
 #include <cstdint>
@@ -30,6 +30,7 @@ struct town_news
 	bool governed = false;  // whether there is a government to blame or thank
 	double reported = 0;    // cases it said there were in the last week, as a share of the people there were at the start
 	double stayed_off = 0;  // how many people fear kept off work or school
+	double masked_unasked = 0; // and how many it put a mask on who were not wearing one because they were told to
 };
 
 // And to one person.
@@ -80,6 +81,10 @@ public:
 	// drawn, so asking changes nobody else's luck.
 	bool stays_off(size_t person, int day) const;
 
+	// Whether fear puts a mask on this person today, without anyone telling them.
+	bool masks_unasked(size_t person) const { return m_people[person].masks_unasked; }
+	bool anyone_masks_unasked() const { return m_anyone_masks_unasked; }
+
 	approval_summary summary() const;
 
 private:
@@ -94,6 +99,7 @@ private:
 		double days_lost = 0; // lately, as a share of days
 		std::array<uint32_t, CHOICES> place{}; // in line for each choice, the most willing first
 		uint8_t follows = 0, unasked = 0;      // one bit for each choice, worked out once a day
+		bool masks_unasked = false;            // drawn once a day too
 		bool dead = false;
 	};
 
@@ -102,6 +108,7 @@ private:
 	std::vector<opinion> m_people;
 	std::array<double, CHOICES> m_ordinarily{}; // how many follow each when everyone thinks what they usually do
 	int m_day = 0;
+	bool m_anyone_masks_unasked = false;
 	town_news m_news;
 	std::vector<double> m_seen; // the share visibly ill, for each day so far
 

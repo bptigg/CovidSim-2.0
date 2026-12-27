@@ -58,6 +58,8 @@ bool allowed_while_staying_in(building_type type, bool been_out_today)
 	return type == B::SUPERMARKET || type == B::SHOP || type == B::PARK || type == B::NATURE_RESERVE;
 }
 
+bool old_enough_for_a_mask(uint32_t age) { return age >= MASK_AGE; }
+
 std::vector<uint32_t> most_willing_first(const Behaviour& behaviour, size_t people)
 {
 	std::vector<uint32_t> line(people);
@@ -87,7 +89,7 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 		const person_plan& plan = population.people[i];
 		subject& who = m_people[i];
 		who.complies = rank < comply;
-		who.old_enough_for_a_mask = plan.age >= MASK_AGE;
+		who.old_enough_for_a_mask = ::old_enough_for_a_mask(plan.age);
 		who.key_worker = m_luck.Chance(m_settings.key_workers);
 		if (plan.staff && plan.daily_place != NOWHERE && places.at((size_t)plan.daily_place).type == B::HOSPITAL) m_hospital_staff++;
 		if (rank < accept && plan.age >= VACCINE_AGE) m_queue.push_back(i);
@@ -121,7 +123,8 @@ void Governance::pass_a_minute(uint32_t minute_count, Places& places, const std:
 	//Orders, deliveries and vaccines all come at the start of a day. For the rest of it only those who have gone in or
 	//out of somewhere can have anything to put on or take off, which in a big town is few of them.
 	std::vector<Agent*>& moved = places.moved();
-	bool anything_to_wear = m_orders.has(measure::MASKS) || m_orders.has(measure::HOSPITAL_PPE) || m_doses_given > 0;
+	bool anything_to_wear = m_orders.has(measure::MASKS) || m_orders.has(measure::HOSPITAL_PPE) || m_doses_given > 0
+		|| (m_approval != nullptr && m_approval->anyone_masks_unasked());
 	if (anything_to_wear || m_something_worn)
 	{
 		places.note_who_moves();
@@ -203,7 +206,8 @@ void Governance::dress(Agent& agent, const Places& places)
 			who.has_ppe = true;
 		}
 		if (on_the_ward && equipment && who.has_ppe) out = in = 1 - m_settings.ppe_protects;
-		else if (masks && keeps_to(agent.number(), measure::MASKS) && who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
+		else if (((masks && keeps_to(agent.number(), measure::MASKS)) || (m_approval != nullptr && m_approval->masks_unasked(agent.number())))
+			&& who.old_enough_for_a_mask && !agent.in_hospital() && masks_worn_in(place))
 		{
 			out = 1 - m_settings.mask_protects_others;
 			in = 1 - m_settings.mask_protects_wearer;
