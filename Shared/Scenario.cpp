@@ -533,6 +533,73 @@ namespace
 		government.vaccine_takes = in.number<uint32_t>();
 	}
 
+	// What people think of the government, and the pay they lose. Left out when every setting has its usual value.
+	void write_approval(writer& out, const scenario& town)
+	{
+		const approval_settings& approval = town.approval;
+		if (approval == approval_settings() && town.money == money_settings()) return;
+		out.number((uint8_t)approval.on);
+		out.number((uint8_t)approval_settings::PARTS); // the lists say how long they are, so that more can be added at the end
+		for (bool moves : approval.moves) out.number((uint8_t)moves);
+		out.number((uint8_t)approval_settings::CHOICES);
+		for (double strength : approval.by_approval) out.real(strength);
+		for (double strength : approval.by_worry) out.real(strength);
+		out.real(approval.usual);
+		out.real(approval.spread);
+		out.real(approval.drift);
+		out.real(approval.lopsided);
+		out.real(approval.trust_reversal);
+		out.real(approval.trust_steady);
+		out.number(approval.trust_days);
+		out.real(approval.trust_no_bed_close);
+		out.real(approval.trust_no_bed_town);
+		out.real(approval.worry_seen);
+		out.real(approval.worry_cases);
+		out.real(approval.worry_at);
+		out.real(approval.worry_close);
+		out.real(approval.patience_restricted);
+		out.real(approval.money_lost);
+		out.real(approval.money_covered);
+		out.real(approval.fairness_hit);
+		out.number(approval.fairness_days);
+		out.real(approval.mix);
+		out.real(town.money.furlough);
+		out.real(town.money.hardship_fades);
+	}
+	void read_approval(reader& in, scenario& town)
+	{
+		approval_settings& approval = town.approval;
+		approval.on = in.number<uint8_t>() != 0;
+		size_t parts = in.number<uint8_t>();
+		if (parts > approval_settings::PARTS) throw std::runtime_error("it uses a part of approval this version does not know");
+		for (size_t i = 0; i < parts; i++) approval.moves[i] = in.number<uint8_t>() != 0;
+		size_t choices = in.number<uint8_t>();
+		if (choices > approval_settings::CHOICES) throw std::runtime_error("it uses a choice this version does not know");
+		for (size_t i = 0; i < choices; i++) approval.by_approval[i] = in.real();
+		for (size_t i = 0; i < choices; i++) approval.by_worry[i] = in.real();
+		approval.usual = in.real();
+		approval.spread = in.real();
+		approval.drift = in.real();
+		approval.lopsided = in.real();
+		approval.trust_reversal = in.real();
+		approval.trust_steady = in.real();
+		approval.trust_days = in.number<uint32_t>();
+		approval.trust_no_bed_close = in.real();
+		approval.trust_no_bed_town = in.real();
+		approval.worry_seen = in.real();
+		approval.worry_cases = in.real();
+		approval.worry_at = in.real();
+		approval.worry_close = in.real();
+		approval.patience_restricted = in.real();
+		approval.money_lost = in.real();
+		approval.money_covered = in.real();
+		approval.fairness_hit = in.real();
+		approval.fairness_days = in.number<uint32_t>();
+		approval.mix = in.real();
+		town.money.furlough = in.real();
+		town.money.hardship_fades = in.real();
+	}
+
 	// A town without roads has neither of these sections.
 	void write_roads(writer& out, const scenario& town)
 	{
@@ -679,6 +746,7 @@ namespace
 		{ "CPRK", write_car_parks, read_car_parks },
 		{ "SLOW", write_slowdowns, read_slowdowns },
 		{ "BEDS", write_beds, read_beds },
+		{ "APRV", write_approval, read_approval },
 	};
 
 	// The settings that can be read and changed by name.
@@ -879,6 +947,35 @@ namespace
 			SETTING("government.vaccine_against_catching", government.vaccine_against_catching),
 			SETTING("government.vaccine_against_illness", government.vaccine_against_illness),
 			SETTING("government.vaccine_takes", government.vaccine_takes),
+			SETTING("approval.trust", approval.moves[(size_t)approval_part::TRUST]),
+			SETTING("approval.worry", approval.moves[(size_t)approval_part::WORRY]),
+			SETTING("approval.patience", approval.moves[(size_t)approval_part::PATIENCE]),
+			SETTING("approval.money", approval.moves[(size_t)approval_part::MONEY]),
+			SETTING("approval.fairness", approval.moves[(size_t)approval_part::FAIRNESS]),
+			SETTING("approval.usual", approval.usual),
+			SETTING("approval.spread", approval.spread),
+			SETTING("approval.drift", approval.drift),
+			SETTING("approval.lopsided", approval.lopsided),
+			SETTING("approval.trust_reversal", approval.trust_reversal),
+			SETTING("approval.trust_steady", approval.trust_steady),
+			SETTING("approval.trust_days", approval.trust_days),
+			SETTING("approval.trust_no_bed_close", approval.trust_no_bed_close),
+			SETTING("approval.trust_no_bed_town", approval.trust_no_bed_town),
+			SETTING("approval.worry_seen", approval.worry_seen),
+			SETTING("approval.worry_cases", approval.worry_cases),
+			SETTING("approval.worry_at", approval.worry_at),
+			SETTING("approval.worry_close", approval.worry_close),
+			SETTING("approval.patience_restricted", approval.patience_restricted),
+			SETTING("approval.money_lost", approval.money_lost),
+			SETTING("approval.money_covered", approval.money_covered),
+			SETTING("approval.fairness_hit", approval.fairness_hit),
+			SETTING("approval.fairness_days", approval.fairness_days),
+			SETTING("approval.mix", approval.mix),
+			LIST_SETTING("approval.by_approval", approval.by_approval), // masks, mixing, staying at home, vaccine
+			LIST_SETTING("approval.by_worry", approval.by_worry),
+			SETTING("money.furlough", money.furlough),
+			SETTING("money.hardship_fades", money.hardship_fades),
+			SETTING("approval", approval.on), // after the others: some are only checked against each other when it is on
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),
@@ -948,6 +1045,9 @@ std::string check_scenario(const scenario& town)
 
 	std::string government_problem = check_government(town.government);
 	if (!government_problem.empty()) return government_problem;
+
+	std::string approval_problem = check_approval(town.approval, town.money);
+	if (!approval_problem.empty()) return approval_problem;
 
 	const disease_profile& disease = town.disease;
 	if (!between(disease.infection_radius, 0, MAX_GRID)) return "The infection radius needs to be between 0 and 10,000 metres.";

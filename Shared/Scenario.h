@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ApprovalSettings.h"
 #include "GovernmentSettings.h"
 
 // The number of each type is saved in scenario files. Add new types at the end, and never renumber.
@@ -314,6 +315,8 @@ struct scenario
 	double meet_ups = 0; // the chance that the most sociable person, about to go out, asks friends along; 0 for never
 	travel_settings travel;
 	government_settings government; // none, unless a scenario asks for one
+	approval_settings approval;     // what people think of it; nobody asks, unless a scenario does
+	money_settings money;
 
 	// Names of the data files chosen in the editor
 	std::string population_pyramid;
