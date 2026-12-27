@@ -13,11 +13,14 @@ namespace keyed
 		// Crime. 208 to 211 are kept for harm, wary, identified and outcome, and 213 for friendship. Police, prison and riots
 		// take the numbers after that.
 		CRIME = 200, CRIME_MINUTE = 201, RULE_TO_BREAK = 202, CRIME_TARGET = 203, CRIME_GO_AHEAD = 204, CRIME_NOTICED = 205,
-		CRIME_REPORT = 206, CRIME_RECORD = 207, CRIME_SEEN = 212,
+		CRIME_REPORT = 206, CRIME_RECORD = 207, CRIME_HARM = 208, CRIME_WARY = 209, CRIME_SEEN = 212, FRIENDSHIP = 213,
 		FEAR_ABSENT = 300, FEAR_MASK = 301,
 		// What each person is like, drawn once
 		CRIME_BASELINE = 400, CRIME_WILLING = 401, CRIME_MINDS_APPROVAL = 402, CRIME_MINDS_HARDSHIP = 403, CRIME_NEAR = 404,
-		CRIME_ARSON = 405 };
+		CRIME_ARSON = 405,
+		// Harm: who is struck, how, and for how long; and whether a wary person goes out after all
+		CRIME_STRUCK = 406, CRIME_VIOLENCE = 407, CRIME_HURT_DAYS = 408, CRIME_BED = 409, CRIME_BED_DAYS = 410,
+		CRIME_CAR_DAYS = 411, CRIME_SHUT_DAYS = 412, WARY_TRIP = 413, WARY_CLUB = 414 };
 
 	inline uint64_t scatter(uint64_t x) // splitmix64
 	{
@@ -26,6 +29,9 @@ namespace keyed
 		x = (x ^ (x >> 27)) * 0x94D049BB133111EBu;
 		return x ^ (x >> 31);
 	}
+
+	// The seed and one person together, for draws that are about someone else besides.
+	inline uint32_t pair(uint32_t seed, uint32_t one) { return (uint32_t)scatter(((uint64_t)seed << 32) | one); }
 
 	// From 0 up to but not including 1.
 	inline double luck(uint32_t seed, uint32_t person, uint32_t day, uint32_t why)

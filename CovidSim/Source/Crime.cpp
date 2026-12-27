@@ -12,9 +12,6 @@ namespace
 
 	double luck(uint32_t seed, uint32_t person, uint32_t day, keyed::purpose why) { return keyed::luck(seed, person, day, (uint32_t)why); }
 
-	// The seed and the offender together, for draws that are about someone else besides.
-	uint32_t mine(uint32_t seed, uint32_t offender) { return (uint32_t)keyed::scatter(((uint64_t)seed << 32) | offender); }
-
 	bool dead(const Agent& agent) { return agent.get_infection_state() == Agent::infection_state::DEAD; }
 
 	bool a_school(building_type type)
@@ -155,7 +152,7 @@ police_record record_of(const true_offence& offence, uint32_t number)
 
 Crime::Crime(const scenario& town, const Places& places, const population_plan& population, unsigned int seed)
 	: m_settings(town.crime), m_seed(seed), m_metres_per_square(town.metres_per_square), m_people(population.people.size()),
-	m_homes(population.houses), m_living_in(places.count())
+	m_homes(population.houses), m_living_in(places.count()), m_burgled(places.count(), -1)
 {
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
@@ -246,7 +243,7 @@ std::vector<uint32_t> Crime::company(uint32_t person, const crime_moment& moment
 	auto [x, y] = agent.get_location();
 	for (uint32_t other : outdoors_on(x, y, view))
 	{
-		if (other != person && luck(mine(m_seed, person), other, moment.count, keyed::purpose::CRIME_NEAR) < std::min(1.0, share)) found.push_back(other);
+		if (other != person && luck(keyed::pair(m_seed, person), other, moment.count, keyed::purpose::CRIME_NEAR) < std::min(1.0, share)) found.push_back(other);
 	}
 	return found;
 }
@@ -268,6 +265,44 @@ std::vector<uint32_t> Crime::about(uint32_t x, uint32_t y, uint32_t offender, co
 	return found;
 }
 
+//Who is hurt by what has just been done. Only grown-ups who are alive ever are.
+std::vector<uint32_t> Crime::whom_it_hurts(const true_offence& offence, const crime_moment& moment, const crime_view& view) const
+{
+	uint32_t day = moment.count / MINUTES_IN_DAY, me = keyed::pair(m_seed, offence.offender);
+	auto grown_up = [&](const Agent& agent)
+	{
+		return agent.number() < m_people.size() && agent.number() != offence.offender && m_people[agent.number()].adult && !dead(agent);
+	};
+	std::vector<uint32_t> hurt;
+	if (offence.what == offence::ASSAULT)
+	{
+		if (luck(me, (uint32_t)offence.victim, day, keyed::purpose::CRIME_HARM) < m_settings.injury) hurt.push_back((uint32_t)offence.victim);
+	}
+	else if (offence.what == offence::BURGLARY)
+	{
+		std::vector<uint32_t> up;
+		for (const Agent* other : view.places.at((size_t)offence.place).inside)
+		{
+			if (grown_up(*other) && awake(*other, moment.of_day)) up.push_back(other->number());
+		}
+		uint32_t home = (uint32_t)offence.place;
+		if (!up.empty() && luck(me, home, day, keyed::purpose::CRIME_VIOLENCE) < m_settings.violence)
+		{
+			std::sort(up.begin(), up.end()); //so that the order they came in does not matter
+			hurt.push_back(up[(size_t)(luck(me, home, day, keyed::purpose::CRIME_STRUCK) * up.size())]);
+		}
+	}
+	else if (offence.what == offence::DAMAGE && offence.arson)
+	{
+		for (const Agent* other : view.places.at((size_t)offence.place).inside)
+		{
+			if (grown_up(*other) && luck(me, other->number(), day, keyed::purpose::CRIME_HARM) < m_settings.hurt_by_fire) hurt.push_back(other->number());
+		}
+		std::sort(hurt.begin(), hurt.end());
+	}
+	return hurt;
+}
+
 //Which of those present see it, and whether any of them know who did it
 void Crime::see(true_offence& offence, const std::vector<uint32_t>& present, bool in_the_home, const crime_moment& moment, const crime_view& view)
 {
@@ -281,7 +316,7 @@ void Crime::see(true_offence& offence, const std::vector<uint32_t>& present, boo
 		bool resident = in_the_home && view.agents[witness]->get_inside() == offence.household;
 		bool always = resident || (victim && offence.what == offence::ASSAULT);
 		double chance = victim ? m_settings.victim_sees : m_settings.other_sees;
-		if (!always && luck(mine(m_seed, offence.offender), witness, day, keyed::purpose::CRIME_SEEN) >= chance) continue;
+		if (!always && luck(keyed::pair(m_seed, offence.offender), witness, day, keyed::purpose::CRIME_SEEN) >= chance) continue;
 
 		if (victim || (resident && who.house == offence.household)) offence.victim_saw = true;
 		const std::vector<uint32_t>& friends = view.behaviour.friends_of(witness);
@@ -348,6 +383,7 @@ void Crime::discovered(unfound& one, const crime_moment& moment, const crime_vie
 {
 	true_offence& offence = one.what;
 	offence.discovered = (int)moment.count;
+	if (!m_pretending) m_news.push_back({ one.where_listed, false, true, {} });
 	double reports = offence.arson ? m_settings.reports_arson : m_settings.reports[(size_t)offence.what];
 	double writes_down = m_settings.writes_down[(size_t)offence.what];
 	size_t o = (size_t)offence.what;
@@ -423,7 +459,7 @@ std::optional<true_offence> Crime::attempt(size_t person, offence what, const cr
 	//Chosen first, and only then whether to go ahead
 	auto choose = [&]() -> std::optional<crime_target>
 	{
-		std::optional<crime_target> chosen = choose_target(there, mine(m_seed, me), day);
+		std::optional<crime_target> chosen = choose_target(there, keyed::pair(m_seed, me), day);
 		if (!chosen) offence.result = came_to::NO_TARGET;
 		return chosen;
 	};
@@ -478,7 +514,8 @@ std::optional<true_offence> Crime::attempt(size_t person, offence what, const cr
 			if (!lived_in) continue;
 			bool someone = false;
 			for (const Agent* other : house.inside) someone = someone || !dead(*other);
-			there.push_back({ (uint32_t)home, 1, someone ? m_settings.someone_in : 1 });
+			bool lately = m_settings.effects && m_burgled[home] >= 0 && (double)((int)day - m_burgled[home]) <= m_settings.again_for;
+			there.push_back({ (uint32_t)home, lately ? 1 + m_settings.again : 1, someone ? m_settings.someone_in : 1 });
 		}
 		if (std::optional<crime_target> chosen = choose())
 		{
@@ -610,9 +647,14 @@ std::optional<true_offence> Crime::attempt(size_t person, offence what, const cr
 		crime_day& today = on(moment.count);
 		today.tried[(size_t)what]++;
 		one.where_listed = m_all.size();
+		std::vector<uint32_t> hurt;
+		if (offence.result == came_to::DONE && m_settings.effects) hurt = whom_it_hurts(offence, moment, view);
+		offence.hurt = (uint32_t)hurt.size();
 		m_all.push_back(offence);
 		if (offence.result != came_to::DONE) return offence;
 		today.committed[(size_t)what]++;
+		if (what == offence::BURGLARY) m_burgled[(size_t)offence.place] = (int)day;
+		m_news.push_back({ one.where_listed, true, false, std::move(hurt) });
 	}
 
 	bool seen = offence.victim_saw || offence.known || offence.stranger_saw;
@@ -673,6 +715,7 @@ void Crime::start_the_day(const crime_moment& moment, const crime_view& view)
 
 void Crime::pass_a_minute(const crime_moment& moment, const crime_view& view)
 {
+	m_news.clear();
 	if (moment.count % MINUTES_IN_DAY == 0) start_the_day(moment, view);
 
 	//what is already waiting to be found out, before anything new

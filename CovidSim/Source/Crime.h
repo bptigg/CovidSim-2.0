@@ -115,6 +115,17 @@ struct true_offence
 	bool victim_saw = false, known = false, stranger_saw = false;
 	int discovered = -1, reported = -1, recorded = -1; // minute counts
 	bool never_found = false;
+	uint32_t hurt = 0;                         // how many it hurt
+};
+
+// Something that happened or came to light this minute, for whoever makes it count. It is the only thing about crime that
+// anything changing the town goes by.
+struct crime_news
+{
+	size_t listed = 0;          // where on the true list
+	bool committed = false;     // done just now
+	bool discovered = false;    // or found out just now
+	std::vector<uint32_t> hurt; // by what was done just now
 };
 
 // What the police have written down. No offender in it, and no number from the true list, so nobody can peek.
@@ -161,6 +172,8 @@ public:
 	std::optional<true_offence> attempt(size_t person, offence what, const crime_moment& moment, const crime_view& view);
 
 	const std::vector<true_offence>& all() const { return m_all; }
+	// Since the start of the last minute passed, and never anything while pretending.
+	const std::vector<crime_news>& news() const { return m_news; }
 	const std::vector<police_record>& records() const { return m_records; }
 	const std::vector<crime_day>& days() const { return m_days; }
 	uint32_t recorded_in_week_ending(int day, offence what) const;
@@ -210,6 +223,8 @@ private:
 	std::vector<police_record> m_records;
 	std::vector<crime_day> m_days;
 	std::vector<unfound> m_unfound;
+	std::vector<crime_news> m_news;
+	std::vector<int> m_burgled; // at each place, the day of the last burglary there, or -1
 	crime_expected m_expected;
 	bool m_pretending = false;
 	double m_weight = 1; // of the try being made while pretending
@@ -222,6 +237,7 @@ private:
 	std::vector<uint32_t> company(uint32_t person, const crime_moment& moment, const crime_view& view) const;
 	std::vector<uint32_t> outdoors_on(uint32_t x, uint32_t y, const crime_view& view) const;
 	std::vector<uint32_t> about(uint32_t x, uint32_t y, uint32_t offender, const crime_moment& moment, const crime_view& view) const;
+	std::vector<uint32_t> whom_it_hurts(const true_offence& offence, const crime_moment& moment, const crime_view& view) const;
 	void see(true_offence& offence, const std::vector<uint32_t>& present, bool in_the_home, const crime_moment& moment, const crime_view& view);
 	bool found_out(const unfound& one, const crime_moment& moment, const crime_view& view) const;
 	bool can_ever_be_found(const unfound& one, const crime_view& view) const;

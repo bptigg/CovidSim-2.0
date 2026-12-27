@@ -1027,3 +1027,158 @@ TEST("crime: what it costs comes off a household's pay, and never counts twice")
 	afraid.end_the_day(places, DAY::TUESDAY, agents, { true }, from_work);
 	CHECK_EQUAL(afraid.hardship(0), 0.5);
 }
+
+namespace
+{
+	// A street where offences hurt, with a grown-up living next door and nothing left to luck.
+	void harmful(street& town)
+	{
+		town.settings.effects = true;
+		town.settings.violence = town.settings.injury = town.settings.hurt_by_fire = 1;
+		town.settings.near = 1000; //anyone on a square is near
+		town.settings.reach = 400;
+		town.settings.someone_in = 1;
+		town.settings.about_halves = 0;
+	}
+}
+
+TEST("crime: only a living grown-up is hurt, and only as the chances say")
+{
+	//assault
+	{
+		street town;
+		harmful(town);
+		town.start();
+		town.outside(0, 3, 3);
+		town.outside(1, 3, 3);
+		town.outside(20, 3, 3); //a child
+		auto done = town.tries(0, offence::ASSAULT);
+		CHECK(done && done->hurt == 1);
+		CHECK_EQUAL(town.crime->news().size() >= 1, true);
+		if (!town.crime->news().empty())
+		{
+			const crime_news& news = town.crime->news().front();
+			CHECK(news.committed);
+			CHECK(news.hurt == std::vector<uint32_t>{ 1 });
+			CHECK_EQUAL(news.listed, town.crime->all().size() - 1);
+		}
+		town.minute(NOON + 1); //which empties the news before anything else
+		CHECK(town.crime->news().empty());
+	}
+	//a burglary with only children in, or a grown-up asleep, hurts nobody; with one awake, that one
+	for (int who : { 0, 1, 2 }) //a child, a sleeper, someone awake
+	{
+		street town;
+		harmful(town);
+		town.lives(1, NEXT_DOOR);
+		town.lives(20, NEXT_DOOR);
+		town.start();
+		town.outside(0, 3, 0);
+		town.inside(20, NEXT_DOOR);
+		if (who > 0) town.inside(1, NEXT_DOOR);
+		auto done = town.tries(0, offence::BURGLARY, who == 1 ? A_DAY + NIGHT : NOON);
+		CHECK(done && done->result == came_to::DONE);
+		if (done) CHECK_EQUAL(done->hurt, who == 2 ? 1u : 0u);
+		if (who == 2 && !town.crime->news().empty()) CHECK(town.crime->news().front().hurt == std::vector<uint32_t>{ 1 });
+	}
+	//arson: every grown-up inside, asleep or staff, and no child and nobody dead
+	{
+		street town;
+		harmful(town);
+		town.settings.arson = 1;
+		town.settings.reach = 0;
+		town.start();
+		town.outside(0, 5, 5);
+		town.inside(1, SHOP, true);
+		town.inside(2, SHOP);
+		town.inside(20, SHOP);
+		town.inside(3, SHOP);
+		town.agent(3).set_infection_state(Agent::infection_state::DEAD);
+		auto done = town.tries(0, offence::DAMAGE);
+		CHECK(done && done->result == came_to::DONE && done->arson);
+		if (done) CHECK_EQUAL(done->hurt, 2u);
+	}
+	//with effects off nobody is, and none of it while pretending
+	for (bool pretending : { false, true })
+	{
+		street town;
+		harmful(town);
+		town.settings.effects = pretending;
+		town.start();
+		town.crime->pretend(pretending);
+		town.outside(0, 3, 3);
+		town.outside(1, 3, 3);
+		auto done = town.tries(0, offence::ASSAULT);
+		CHECK(done && done->hurt == 0);
+		CHECK_EQUAL(town.crime->news().empty(), pretending);
+		if (!pretending && !town.crime->news().empty()) CHECK(town.crime->news().front().hurt.empty());
+	}
+}
+
+TEST("crime: how often it is reported changes no harm")
+{
+	std::vector<uint32_t> hurt[2];
+	for (int all : { 0, 1 })
+	{
+		street town;
+		harmful(town);
+		town.settings.injury = 0.5;
+		for (double& chance : town.settings.reports) chance = all;
+		town.start();
+		town.outside(0, 3, 3);
+		town.outside(1, 3, 3);
+		for (uint32_t day = 0; day < 200; day++)
+		{
+			auto done = town.tries(0, offence::ASSAULT, day * A_DAY + NOON);
+			CHECK(done.has_value());
+			if (done) hurt[all].push_back(done->hurt);
+		}
+	}
+	CHECK(hurt[0] == hurt[1]);
+	size_t many = (size_t)std::count(hurt[0].begin(), hurt[0].end(), 1u);
+	CHECK(many > 60 && many < 140);
+}
+
+TEST("crime: a home burgled lately draws the next burglar more, when asked to")
+{
+	for (bool effects : { false, true })
+	{
+		street town;
+		harmful(town);
+		town.settings.effects = effects;
+		town.settings.again = 3;
+		town.settings.again_for = 3650;
+		town.settings.someone_in = 0; //so that nothing more is burgled once someone is in
+		town.lives(18, NEXT_DOOR);
+		town.lives(19, ANOTHER);
+		town.start();
+		std::vector<size_t> burglars;
+		for (size_t i = 0; i < 18 && burglars.size() < 8; i++)
+		{
+			if (!town.friends(i, 18) && !town.friends(i, 19)) burglars.push_back(i);
+		}
+		CHECK_EQUAL(burglars.size(), 8u);
+		for (size_t i : burglars) town.outside(i, 2, 1);
+		town.outside(18, 20, 20);
+		town.outside(19, 20, 20);
+		auto first = town.tries(burglars[0], offence::BURGLARY, NOON);
+		CHECK(first && first->result == came_to::DONE);
+		if (!first) continue;
+		town.inside(18, NEXT_DOOR);
+		town.inside(19, ANOTHER);
+		size_t same = 0, other = 0;
+		for (uint32_t day = 1; day <= 2500; day++)
+		{
+			for (size_t i : burglars)
+			{
+				auto next = town.tries(i, offence::BURGLARY, day * A_DAY + NOON);
+				CHECK(next && next->result == came_to::PUT_OFF);
+				if (next) (next->household == first->household ? same : other)++;
+			}
+		}
+		CHECK_EQUAL(same + other, 20000u);
+		double ratio = (double)same / other;
+		if (effects) CHECK(ratio > 3.6 && ratio < 4.4);
+		else CHECK(ratio > 0.9 && ratio < 1.1);
+	}
+}
