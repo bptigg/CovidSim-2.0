@@ -354,14 +354,14 @@ void Crime::discovered(unfound& one, const crime_moment& moment, const crime_vie
 	if (m_pretending)
 	{
 		m_expected.discovered[o] += one.weight;
-		if (!anyone_to_tell(view)) return;
+		if (!anyone_to_tell(view.governance)) return;
 		m_expected.reported[o] += one.weight * reports;
 		m_expected.recorded[o] += one.weight * reports * writes_down;
 		return;
 	}
 	crime_day& today = on(moment.count);
 	today.discovered[o]++;
-	crime_stage got_to = how_far(true, m_seed, offence.offender, offence.minute / MINUTES_IN_DAY, reports, writes_down, anyone_to_tell(view));
+	crime_stage got_to = how_far(true, m_seed, offence.offender, offence.minute / MINUTES_IN_DAY, reports, writes_down, anyone_to_tell(view.governance));
 	if (got_to >= crime_stage::REPORTED)
 	{
 		offence.reported = (int)moment.count;

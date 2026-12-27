@@ -14,6 +14,9 @@
 enum class offence : uint8_t { RULE_BREAKING = 0, BURGLARY = 1, SHOPLIFTING = 2, THEFT = 3, CAR_THEFT = 4, ASSAULT = 5,
 	DAMAGE = 6, DISORDER = 7, COUNT };
 
+// As it is written in files and on command lines.
+const char* name_of(offence what);
+
 struct crime_settings
 {
 	static const size_t DRAWN = 8; // the offences that people may intend on any day

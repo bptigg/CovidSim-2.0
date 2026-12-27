@@ -2,10 +2,11 @@
 // left the run exactly as it was. Build it before and after with the same compiler and options, and compare what they
 // say: the first line that differs gives the hour. See fingerprint.h.
 //
-// fingerprint town.cvsn seed days [ill=N] [approval_log=file.csv] [setting=value ...]
+// fingerprint town.cvsn seed days [ill=N] [approval_log=file.csv] [crime_log=file.csv] [setting=value ...]
 //
 // Each line: the hour, the number, the measures in force, and the doses given so far. ill is how many people start ill.
 // approval_log writes down what people think, as approval.csv does, for a town with approval on.
+// crime_log writes down every offence and attempt at the end, as "crime true.csv" does, for a town with crime on.
 
 #include <algorithm>
 #include <cstdio>
@@ -18,10 +19,10 @@
 
 int main(int argc, char** argv)
 {
-	if (argc < 4) { std::cerr << "Usage: fingerprint town.cvsn seed days [ill=N] [approval_log=file.csv] [setting=value ...]\n"; return 1; }
+	if (argc < 4) { std::cerr << "Usage: fingerprint town.cvsn seed days [ill=N] [approval_log=file.csv] [crime_log=file.csv] [setting=value ...]\n"; return 1; }
 	simulation_options options;
 	std::string problem = load_scenario(options.town, argv[1]);
-	std::string log;
+	std::string log, offences;
 	size_t ill = 1;
 	int days = 0;
 	try
@@ -35,6 +36,7 @@ int main(int argc, char** argv)
 			if (equals == std::string::npos) problem = "I do not know what to do with " + text + ".";
 			else if (text.substr(0, equals) == "ill") ill = std::stoul(text.substr(equals + 1));
 			else if (text.substr(0, equals) == "approval_log") log = text.substr(equals + 1);
+			else if (text.substr(0, equals) == "crime_log") offences = text.substr(equals + 1);
 			else problem = change_scenario(options.town, text.substr(0, equals), text.substr(equals + 1));
 		}
 	}
@@ -63,4 +65,9 @@ int main(int argc, char** argv)
 	}
 	so_far.add_next_draw();
 	std::printf("end %016llx\n", (unsigned long long)so_far.value());
+	if (!offences.empty() && simulation.crime != nullptr)
+	{
+		std::ofstream file(offences);
+		write_true_crime(file, *simulation.crime, anyone_to_tell(simulation.governance.get()));
+	}
 }

@@ -778,3 +778,51 @@ TEST("crime: counting it changes nothing else")
 		CHECK_EQUAL(!simulation.crime->records().empty(), town != 2);
 	}
 }
+
+TEST("crime: a run writes what happened beside what the police recorded, and a town without it writes nothing")
+{
+	namespace fs = std::filesystem;
+	std::string path = temp_file("covidsim_crime_run.cvsn");
+	fs::path start = fs::current_path(), folder = fs::temp_directory_path() / "covidsim_crime_run";
+	for (int town : { 0, 1, 2 }) //crime off, on, and on with no government
+	{
+		scenario saved = a_town({}).town;
+		saved.crime.offences = town > 0;
+		for (double& rate : saved.crime.rates) rate = 0.125;
+		if (town == 2) saved.government.model = government_model::NONE;
+		CHECK_EQUAL(save_scenario(saved, path), "");
+		fs::remove_all(folder);
+		fs::create_directories(folder);
+		fs::current_path(folder);
+		std::string command = std::string("\"") + COVIDSIM_EXE + "\" --seed 1 --days 2 --scenario \"" + path + "\" > run.txt";
+#ifdef _WIN32
+		command = "\"" + command + "\"";
+#endif
+		CHECK_EQUAL(std::system(command.c_str()), 0);
+		std::map<std::string, std::vector<std::string>> files;
+		for (auto& entry : fs::recursive_directory_iterator(folder))
+		{
+			std::ifstream file(entry.path());
+			if (!entry.is_regular_file()) continue;
+			auto& lines = files[entry.path().filename().string()];
+			for (std::string line; std::getline(file, line);) lines.push_back(line);
+		}
+		fs::current_path(start);
+		bool printed = false;
+		for (const std::string& line : files["run.txt"]) printed = printed || line.rfind("Crime: ", 0) == 0;
+		CHECK_EQUAL(printed, town > 0);
+		for (const char* name : { "crime.csv", "crime true.csv", "crime recorded.csv" }) CHECK_EQUAL(files.count(name) > 0, town > 0);
+		if (town == 0 || files["crime.csv"].empty() || files["crime recorded.csv"].empty()) continue;
+
+		const std::vector<std::string>& daily = files["crime.csv"];
+		CHECK_EQUAL(daily[0], "day,offence,chance usual,chance pushed,tried,committed,discovered,reported,recorded");
+		CHECK_EQUAL(daily.size(), 1u + 2u * 8u);
+		for (size_t i = 1; i < daily.size(); i++) CHECK_EQUAL(daily[i].ends_with(",not recorded,not recorded"), town == 2);
+		CHECK(files["crime true.csv"].size() > 100);
+		CHECK_EQUAL(files["crime recorded.csv"][0], "number,offence,reported,place,x,y,victim,description,suspect");
+		CHECK_EQUAL(files["crime recorded.csv"].size() > 1, town == 1);
+	}
+	fs::current_path(start);
+	fs::remove_all(folder);
+	fs::remove(path);
+}

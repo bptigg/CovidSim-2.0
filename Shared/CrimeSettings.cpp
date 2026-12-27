@@ -1,5 +1,11 @@
 #include "CrimeSettings.h"
 
+const char* name_of(offence what)
+{
+	const char* const NAMES[] = { "rule_breaking", "burglary", "shoplifting", "theft", "car_theft", "assault", "damage", "disorder" };
+	return NAMES[(size_t)what];
+}
+
 std::vector<double*> each_number(crime_settings& c)
 {
 	return { &c.reports_arson, &c.uneven, &c.by_approval, &c.by_hardship, &c.by_friends, &c.hardship_at, &c.friends_for, &c.reach,

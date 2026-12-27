@@ -49,6 +49,60 @@ void write_approval(std::ostream& file, const Approval& approval)
 		<< now.news.reported << ',' << now.news.no_bed << ',' << now.news.stayed_off << ',' << now.news.masked_unasked << '\n';
 }
 
+void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tell)
+{
+	const char* const CAME_TO[] = { "done", "no setting", "no target", "put off", "not following" };
+	const char* const RULES[] = { "masks", "no mixing", "stay at home" };
+	file << "offence,result,minute,offender,pressed,place,x,y,victim,household,about,arson,rule,victim saw,known,stranger saw,"
+		"discovered,reported,recorded\n";
+	for (const true_offence& one : crime.all())
+	{
+		file << name_of(one.what) << ',' << CAME_TO[(size_t)one.result] << ',' << one.minute << ',' << one.offender << ',' << one.pressed << ','
+			<< one.place << ',' << one.x << ',' << one.y << ',' << one.victim << ',' << one.household << ',' << one.about << ',' << one.arson << ','
+			<< (one.rule < 0 ? "" : RULES[one.rule]) << ',' << one.victim_saw << ',' << one.known << ',' << one.stranger_saw << ',';
+		//an attempt that came to nothing has nothing to be found
+		bool done = one.result == came_to::DONE;
+		auto step = [&](int minute, const char* otherwise) { if (minute >= 0) file << minute; else if (done) file << otherwise; };
+		step(one.discovered, one.never_found ? "never" : "not yet");
+		for (int minute : { one.reported, one.recorded })
+		{
+			file << ',';
+			if (!anyone_to_tell) file << "not recorded";
+			else step(minute, "");
+		}
+		file << '\n';
+	}
+}
+
+void output::write_crime(const Crime& crime, bool anyone_to_tell)
+{
+	std::ofstream daily(m_filepath + "/crime.csv");
+	daily << "day,offence,chance usual,chance pushed,tried,committed,discovered,reported,recorded\n";
+	for (size_t day = 0; day < crime.days().size(); day++)
+	{
+		const crime_day& one = crime.days()[day];
+		for (size_t o = 0; o < crime_settings::DRAWN; o++)
+		{
+			daily << day << ',' << name_of((offence)o) << ',' << one.usual[o] << ',' << one.pushed[o] << ',' << one.tried[o] << ','
+				<< one.committed[o] << ',' << one.discovered[o] << ',';
+			if (anyone_to_tell) daily << one.reported[o] << ',' << one.recorded[o] << '\n';
+			else daily << "not recorded,not recorded\n";
+		}
+	}
+
+	std::ofstream truth(m_filepath + "/crime true.csv");
+	write_true_crime(truth, crime, anyone_to_tell);
+
+	std::ofstream police(m_filepath + "/crime recorded.csv"); //the police list only: nothing here that they do not know
+	police << "number,offence,reported,place,x,y,victim,description,suspect\n";
+	for (const police_record& one : crime.records())
+	{
+		police << one.number << ',' << name_of(one.what) << ',' << one.reported << ',' << one.place << ',' << one.x << ',' << one.y << ','
+			<< one.victim << ',' << one.description << ',' << one.suspect << '\n';
+	}
+	if (!daily || !truth || !police) Log::error("COULD NOT WRITE THE RECORD OF CRIME", __FILE__, __LINE__);
+}
+
 void output::add_approval(const Approval* approval)
 {
 	m_approval = approval;

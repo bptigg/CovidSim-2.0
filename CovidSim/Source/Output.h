@@ -3,6 +3,7 @@
 
 #include "Approval.h"
 #include "Behaviour.h"
+#include "Crime.h"
 #include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
@@ -11,6 +12,9 @@
 //The headings of approval.csv, and the line for the day that approval has reached.
 void write_approval_headings(std::ostream& file);
 void write_approval(std::ostream& file, const Approval& approval);
+
+//Everything on the true list, attempts and all, as crime true.csv has it.
+void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tell);
 
 class output
 {
@@ -52,6 +56,9 @@ public:
 
 	//Writes down who needed a hospital bed when there was none, if anyone did. Call it at the end.
 	void write_no_bed(const std::vector<Behaviour::went_without>& people);
+
+	//Writes down crime by day, what really happened and what the police recorded. Call it at the end.
+	void write_crime(const Crime& crime, bool anyone_to_tell);
 
 	void record(); //adds one line to each file that is switched on
 

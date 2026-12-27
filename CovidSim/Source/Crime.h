@@ -95,7 +95,7 @@ struct crime_view
 };
 
 // Whether there is anyone to report an offence to.
-inline bool anyone_to_tell(const crime_view& view) { return view.governance != nullptr; }
+inline bool anyone_to_tell(const Governance* governance) { return governance != nullptr; }
 
 enum class came_to : uint8_t { DONE, NO_SETTING, NO_TARGET, PUT_OFF, NOT_FOLLOWING };
 

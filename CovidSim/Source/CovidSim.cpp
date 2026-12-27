@@ -108,7 +108,30 @@ int main(int argc, char* argv[])
 	}
 	data_out.write_transport(simulation.transport.record(), options.town);
 	data_out.write_no_bed(simulation.behaviour.no_bed());
+	if (simulation.crime != nullptr) data_out.write_crime(*simulation.crime, anyone_to_tell(simulation.governance.get()));
 	Log::info("DONE");
+
+	if (simulation.crime != nullptr)
+	{
+		//breaking a rule is counted by itself, and never among the crimes
+		crime_day total;
+		uint32_t broken = 0;
+		for (const crime_day& one : simulation.crime->days())
+		{
+			broken += one.committed[(size_t)offence::RULE_BREAKING];
+			for (size_t o = (size_t)offence::RULE_BREAKING + 1; o < crime_settings::DRAWN; o++)
+			{
+				total.committed[0] += one.committed[o];
+				total.discovered[0] += one.discovered[o];
+				total.reported[0] += one.reported[o];
+				total.recorded[0] += one.recorded[o];
+			}
+		}
+		std::cout << "Crime: " << total.committed[0] << " committed, " << total.discovered[0] << " discovered, ";
+		if (anyone_to_tell(simulation.governance.get())) std::cout << total.reported[0] << " reported, " << total.recorded[0] << " recorded";
+		else std::cout << "not recorded";
+		std::cout << "; rules broken " << broken << " times" << std::endl;
+	}
 
 	if (!options.town.changes.empty())
 	{
