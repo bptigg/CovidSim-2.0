@@ -635,7 +635,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	}
 
 	//Whoever the police hold stays where they are held. Only needing a bed comes before it.
-	if (who.held_at != NOWHERE)
+	if (who.held_at != NOWHERE) [[unlikely]]
 	{
 		who.kept_away_at = (int)minute_count;
 		give_up(person);

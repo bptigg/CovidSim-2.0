@@ -186,12 +186,12 @@ void Places::shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_
 
 bool Places::building::has_room(bool as_staff) const
 {
-	//only the police put anyone in a police station, and they count their cells by who they are holding
-	if (is_a_police_station()) return true;
 	if (beds > 0) return as_staff || inside.size() - staff_inside < beds;
 	//A house can always squeeze in a visitor or two beyond the people who live there, which is how friends call on
 	//one another. Everywhere else is full when it is full.
-	return inside.size() < (is_a_home() ? capacity + VISITORS_FIT_IN : capacity);
+	//Only the police put anyone in a police station, and they count their cells by who they are holding. That is asked
+	//last, as this is asked very often and hardly anywhere is full.
+	return inside.size() < (is_a_home() ? capacity + VISITORS_FIT_IN : capacity) || is_a_police_station();
 }
 
 bool Places::enter(size_t which, Agent& agent, bool as_staff)
