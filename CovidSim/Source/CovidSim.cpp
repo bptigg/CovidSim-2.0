@@ -1,5 +1,6 @@
 #include <iostream>
 #include <sstream>
+#include <algorithm>
 #include <string>
 
 #include "Log.h"
@@ -86,6 +87,12 @@ int main(int argc, char* argv[])
 			<< " places and staff can be turned away. To set them: change " << building.x << " " << building.y << " beds=N" << std::endl;
 	}
 
+	if (options.town.crime.offences && options.town.crime.police && std::none_of(options.town.buildings.begin(), options.town.buildings.end(),
+		[](const scenario_building& building) { return building.type == building_type::POLICE; }))
+	{
+		std::cout << "The police are on but there is no police station, so no crime is recorded. To place one: place police X Y" << std::endl;
+	}
+
 	Simulation simulation(options);
 	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,
 		simulation.infection);
@@ -110,6 +117,7 @@ int main(int argc, char* argv[])
 	data_out.write_no_bed(simulation.behaviour.no_bed());
 	if (simulation.crime != nullptr) data_out.write_crime(*simulation.crime, simulation.crime->anyone_to_tell(simulation.governance.get()));
 	if (simulation.harm != nullptr) data_out.write_harm(*simulation.harm);
+	if (simulation.police != nullptr) data_out.write_police(*simulation.police);
 	Log::info("DONE");
 
 	if (simulation.crime != nullptr)
@@ -138,6 +146,20 @@ int main(int argc, char* argv[])
 			for (const harm_day& one : simulation.harm->days()) { hurt += one.newly_hurt; breaches += one.breaches; }
 			std::cout << "; hurt " << hurt << ", breaches " << breaches;
 		}
+		std::cout << std::endl;
+	}
+
+	if (simulation.police != nullptr)
+	{
+		size_t closed = 0, waiting = 0;
+		for (const police_case& one : simulation.police->cases())
+		{
+			closed += one.stage == case_stage::CLOSED;
+			waiting += one.stage == case_stage::TO_ARREST;
+		}
+		std::cout << "Police: " << simulation.police->officers().size() << " officers, " << simulation.police->cases().size()
+			<< " cases taken on, " << closed << " closed, " << waiting << " waiting for an arrest";
+		if (!simulation.police->ever_bound()) std::cout << "; police capacity never bound";
 		std::cout << std::endl;
 	}
 

@@ -683,6 +683,40 @@ harm on, since pretending does no harm.
 **The figures** are in `Shared/CrimeSettings.h`, each marked as a guess, as unchecked or as ruled. Reporting shares are
 from the England and Wales crime survey of 2009/10 and have not been checked against it. They are all to be varied.
 
+## Police
+
+With `crime.offences` and `crime.police` on, recorded crime becomes police cases. Police need a police station on the map
+(`place police X Y`); with none, nothing is recorded, government or not. With one, crime is recorded even with no
+government. A station has 2 officers and 2 cells unless said, is always open and is never shut or burnt. It takes its
+officers from other jobs whether police are on or not.
+
+Two officers work different shifts and take different days off, so they cover 80 of the week's 168 hours, some on every
+day, and none from midnight to eight.
+
+**A case.** Each recorded offence but rule-breaking is one. An officer on duty in the station takes one case at a time:
+first the oldest that nobody has looked at, then the offences that come first (`crime.police_first`, violence unless
+said), then those with a named suspect, then the oldest. A job takes its minutes divided by the level
+(`crime.police_level`, the share of duty time spent on crime), and is kept when a shift ends.
+
+1. Screening. Where nobody saw the offender there is one small chance of finding a suspect; otherwise the case closes.
+2. Casework. As it begins the victim may drop it, never for arson or where there is no victim. At its end a suspect is
+   named if there is one already or if one can be found.
+3. The case waits to be arrested for.
+
+A case that no officer has touched for `crime.case_days` closes. With no government the level is 0.5, violence comes
+first and there are no rule fines, whatever the scenario says.
+
+The police never see who really did anything. All they learn is what is written down and the answers to two questions,
+whether the victim drops it and who did it, and the luck of each goes by where it was, who the victim was and when it was
+reported, so changing an unknown offender changes nothing that the police have.
+
+**A higher level looks free** only because the rest of an officer's day is not modelled. Say so beside any result that
+compares levels.
+
+`police.csv` has each day and `police cases.csv` each case. Neither is from the true list. "Police capacity never bound"
+at the end of a run means that no case ever waited for an officer who was on duty and busy. Hardly any of these numbers
+has a source.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every

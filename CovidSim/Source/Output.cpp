@@ -118,6 +118,33 @@ void output::write_harm(const Harm& harm)
 	if (!file) Log::error("COULD NOT WRITE THE RECORD OF CRIME", __FILE__, __LINE__);
 }
 
+void output::write_police(const Police& police)
+{
+	std::ofstream daily(m_filepath + "/police.csv");
+	daily << "day,taken on,open,officer hours,hours working,minutes bound,days waiting,nothing to go on,withdrawn,not identified,"
+		"not caught,suspect died,out of time,arrests,held,no action,fined,prison\n";
+	for (size_t day = 0; day < police.days().size(); day++)
+	{
+		const police_day& one = police.days()[day];
+		daily << day << ',' << one.taken_on << ',' << one.open << ',' << one.officer_hours << ',' << one.hours_working << ','
+			<< one.minutes_bound << ',' << one.days_waiting << ',' << one.nothing_to_go_on << ',' << one.withdrawn << ','
+			<< one.not_identified << ',' << one.not_caught << ',' << one.suspect_died << ',' << one.out_of_time << ','
+			<< one.arrests << ',' << one.held << ',' << one.no_action << ',' << one.fined << ',' << one.prison << '\n';
+	}
+
+	std::ofstream cases(m_filepath + "/police cases.csv"); //-1 for whatever has not happened, and a suspect there is none of
+	cases << "number,offence,reported,place,x,y,victim,description,suspect,stage,end,ended,officer minutes,arrested,let go\n";
+	for (const police_case& file : police.cases())
+	{
+		const police_record& one = file.record;
+		cases << one.number << ',' << name_of(one.what) << ',' << one.reported << ',' << one.place << ',' << one.x << ',' << one.y << ','
+			<< one.victim << ',' << one.description << ',' << one.suspect << ',' << name_of(file.stage) << ',' << name_of(file.end) << ','
+			<< (file.stage == case_stage::CLOSED ? (long long)file.ended : -1) << ',' << file.minutes << ',' << file.arrested << ','
+			<< file.let_go << '\n';
+	}
+	if (!daily || !cases) Log::error("COULD NOT WRITE THE RECORD OF THE POLICE", __FILE__, __LINE__);
+}
+
 void output::add_approval(const Approval* approval)
 {
 	m_approval = approval;

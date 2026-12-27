@@ -667,3 +667,98 @@ TEST("police: every case is open or closed one way, and raising the level or the
 	CHECK(high * 2 >= low * 3);
 	CHECK(more * 2 >= low * 3);
 }
+
+TEST("police: looking changes nothing that anyone does, with a government or none, and with approval")
+{
+	for (int town : { 0, 1, 2 }) //approval off, on, and no government
+	{
+		simulation_options options = a_policed_town();
+		options.town.approval.on = town == 1;
+		if (town == 2)
+		{
+			options.town.government.model = government_model::NONE;
+			options.government = nullptr;
+		}
+		crime_settings& crime = options.town.crime;
+		crime.offences = true;
+		crime.uneven = 0;
+		for (double& rate : crime.rates) rate = 0.125;
+		crime.by_approval = crime.by_hardship = crime.by_friends = 5;
+		uint64_t without = run_of(options);
+		options.town.crime.police = true;
+		options.town.crime.found_unseen = 0.5; //so that there is plenty to work
+		Simulation simulation(options);
+		fingerprint so_far;
+		for (int hour = 0; hour < 3 * 24; hour++)
+		{
+			for (int minute = 0; minute < 60; minute++) simulation.step();
+			so_far.add_everyone(simulation);
+		}
+		so_far.add_next_draw();
+		CHECK_EQUAL(so_far.value(), without);
+		size_t worked = 0, screened = 0;
+		for (const police_case& one : simulation.police->cases())
+		{
+			worked += one.minutes > 0;
+			screened += one.stage != case_stage::NEW;
+		}
+		CHECK(worked > 0 && screened > 0);
+	}
+}
+
+TEST("police: a run writes what the police did, warns of a town with no station, and writes nothing without police")
+{
+	namespace fs = std::filesystem;
+	std::string path = temp_file("covidsim_police_run.cvsn");
+	fs::path start = fs::current_path(), folder = fs::temp_directory_path() / "covidsim_police_run";
+	for (int town : { 0, 1, 2 }) //police off, on, and on with no station
+	{
+		scenario saved = (town == 2 ? a_town({}) : a_policed_town()).town;
+		saved.crime.offences = true;
+		saved.crime.police = town > 0;
+		for (double& rate : saved.crime.rates) rate = 0.125;
+		CHECK_EQUAL(save_scenario(saved, path), "");
+		fs::remove_all(folder);
+		fs::create_directories(folder);
+		fs::current_path(folder);
+		std::string command = std::string("\"") + COVIDSIM_EXE + "\" --seed 1 --days 2 --scenario \"" + path + "\" > run.txt";
+#ifdef _WIN32
+		command = "\"" + command + "\"";
+#endif
+		CHECK_EQUAL(std::system(command.c_str()), 0);
+		std::map<std::string, std::vector<std::string>> files;
+		for (auto& entry : fs::recursive_directory_iterator(folder))
+		{
+			std::ifstream file(entry.path());
+			if (!entry.is_regular_file()) continue;
+			auto& lines = files[entry.path().filename().string()];
+			for (std::string line; std::getline(file, line);) lines.push_back(line);
+		}
+		fs::current_path(start);
+		auto said = [&](const std::string& what)
+		{
+			for (const std::string& line : files["run.txt"]) if (line.find(what) != std::string::npos) return true;
+			return false;
+		};
+		CHECK_EQUAL(said("Police: "), town > 0);
+		CHECK_EQUAL(said("no police station"), town == 2);
+		CHECK_EQUAL(said("not recorded"), town == 2);
+		if (town == 2) CHECK(said("police capacity never bound"));
+		CHECK_EQUAL(files.count("police.csv") > 0, town > 0);
+		CHECK_EQUAL(files.count("police cases.csv") > 0, town > 0);
+		if (town == 0 || files["police.csv"].empty() || files["police cases.csv"].empty()) continue;
+
+		const std::vector<std::string>& daily = files["police.csv"];
+		CHECK(daily[0].rfind("day,taken on,open,officer hours,hours working,minutes bound,days waiting,nothing to go on,withdrawn,"
+			"not identified,not caught,suspect died,out of time,arrests,held,no action,fined,prison", 0) == 0);
+		CHECK_EQUAL(daily.size(), 3u);
+		for (const std::string& line : daily) CHECK_EQUAL(std::count(line.begin(), line.end(), ','), std::count(daily[0].begin(), daily[0].end(), ','));
+		const std::vector<std::string>& cases = files["police cases.csv"];
+		CHECK_EQUAL(cases[0], "number,offence,reported,place,x,y,victim,description,suspect,stage,end,ended,officer minutes,arrested,let go");
+		CHECK_EQUAL(cases.size() > 1, town == 1);
+		for (const std::string& line : cases) CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 14);
+	}
+	fs::current_path(start);
+	fs::remove_all(folder);
+	fs::remove(path);
+}

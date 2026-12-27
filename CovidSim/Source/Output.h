@@ -8,6 +8,7 @@
 #include "Governance.h"
 #include "Infection.h"
 #include "Log.h"
+#include "Police.h"
 #include "Transport.h"
 
 //The headings of approval.csv, and the line for the day that approval has reached.
@@ -64,6 +65,9 @@ public:
 	//What crime did to people, by day, in a town where it can. The pay of those kept from work on the last day is not
 	//counted, as no midnight comes after it.
 	void write_harm(const Harm& harm);
+
+	//What the police did, by day, and every case they took on. Nothing in either is from the true list. Call it at the end.
+	void write_police(const Police& police);
 
 	void record(); //adds one line to each file that is switched on
 
