@@ -1899,3 +1899,110 @@ TEST("crime: the wary make about half their optional trips, and still go to work
 	CHECK(work[1] > 0.97 * work[0]);
 	CHECK(shopping[1] > 0.95 * shopping[0]);
 }
+
+namespace
+{
+	uint64_t three_days_of(Simulation& simulation)
+	{
+		fingerprint so_far;
+		for (int hour = 0; hour < 3 * 24; hour++)
+		{
+			for (int minute = 0; minute < 60; minute++) simulation.step();
+			so_far.add_everyone(simulation);
+		}
+		so_far.add_next_draw();
+		return so_far.value();
+	}
+
+	// Much crime of every kind, with every harm at its worst.
+	void much_harm(crime_settings& crime)
+	{
+		crime.offences = true;
+		crime.uneven = 0;
+		for (double& rate : crime.rates) rate = 0.125;
+		crime.injury = crime.violence = crime.hurt_by_fire = crime.arson = 1;
+		crime.need_bed = 0.5;
+		crime.wary_trips = 0;
+		crime.trust_loss = 0.05;
+		crime.again = 1;
+	}
+}
+
+TEST("crime: harm with no strength is no harm, and each switch with strength is some")
+{
+	for (int town : { 0, 1, 2 }) //approval off, on, and no government
+	{
+		simulation_options options = a_town({ measure::MASKS, measure::NO_MIXING, measure::SHUT_HOSPITALITY });
+		options.town.approval.on = town == 1;
+		if (town == 2)
+		{
+			options.town.government.model = government_model::NONE;
+			options.government = nullptr;
+		}
+		auto run = [&](const simulation_options& which)
+		{
+			Simulation simulation(which); //one at a time, as they share the dice
+			return three_days_of(simulation);
+		};
+		uint64_t without = run(options);
+
+		simulation_options nothing = options;
+		crime_settings& none = nothing.town.crime;
+		much_harm(none);
+		none.breaches = none.effects = none.wariness = true;
+		none.rates[0] = 0; //breaking a rule is itself the harm
+		none.losses = none.violence = none.injury = none.hurt_by_fire = none.arson = none.trust_loss = none.wary_to = 0;
+		none.no_car_from = none.no_car_to = none.shut_from = none.shut_to = 0;
+		none.friend_arson = none.friend_assault = none.friend_theft = none.friend_damage = 0;
+		{
+			Simulation simulation(nothing);
+			CHECK(simulation.harm != nullptr);
+			CHECK_EQUAL(three_days_of(simulation), without);
+		}
+
+		for (bool crime_settings::* alone : { &crime_settings::breaches, &crime_settings::effects, &crime_settings::wariness })
+		{
+			if (town == 2 && alone == &crime_settings::breaches) continue; //there are no rules to break
+			simulation_options harmed = options;
+			much_harm(harmed.town.crime);
+			harmed.town.crime.*alone = true;
+			CHECK(run(harmed) != without);
+		}
+	}
+}
+
+TEST("crime: how much is reported changes nothing that anyone does, with harm and approval on")
+{
+	uint64_t numbers[2] = {};
+	std::vector<true_offence> lists[2];
+	size_t reported[2] = {};
+	for (int all : { 0, 1 })
+	{
+		simulation_options options = a_town({ measure::MASKS, measure::NO_MIXING, measure::SHUT_HOSPITALITY });
+		options.town.approval.on = true;
+		crime_settings& crime = options.town.crime;
+		much_harm(crime);
+		crime.wary_trips = 0.5;
+		crime.breaches = crime.effects = crime.wariness = true;
+		crime.by_approval = crime.by_hardship = crime.by_friends = 5;
+		crime.reports_arson = all;
+		for (double& chance : crime.reports) chance = all;
+		Simulation simulation(options);
+		numbers[all] = three_days_of(simulation);
+		lists[all] = simulation.crime->all();
+		for (const true_offence& one : lists[all]) reported[all] += one.reported >= 0;
+	}
+	CHECK_EQUAL(numbers[0], numbers[1]);
+	CHECK_EQUAL(reported[0], 0u);
+	CHECK(reported[1] > 0);
+	CHECK_EQUAL(lists[0].size(), lists[1].size());
+	size_t differ = 0;
+	for (size_t i = 0; i < std::min(lists[0].size(), lists[1].size()); i++)
+	{
+		const true_offence& a = lists[0][i], & b = lists[1][i];
+		differ += a.what != b.what || a.result != b.result || a.minute != b.minute || a.offender != b.offender || a.place != b.place
+			|| a.victim != b.victim || a.household != b.household || a.arson != b.arson || a.rule != b.rule || a.known != b.known
+			|| a.discovered != b.discovered || a.never_found != b.never_found || a.hurt != b.hurt;
+	}
+	CHECK_EQUAL(differ, 0u);
+}
