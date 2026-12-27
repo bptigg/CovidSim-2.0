@@ -9,6 +9,7 @@
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Scenario.h"
+#include "Simulation.h"
 
 using harness::temp_file;
 
@@ -82,4 +83,59 @@ TEST("crime: settings that make no sense are refused")
 		if (run_command(editor, nonsense, out).empty()) CHECK_EQUAL(nonsense, "refused");
 	}
 	CHECK(editor.town() == scenario());
+}
+
+namespace
+{
+	struct Says : Government //the same thing every day
+	{
+		orders what;
+		explicit Says(const orders& all) : what(all) {}
+		orders decide(const situation&) override { return what; }
+	};
+
+	// Somewhere with an office, a pub, shops, a school, a park, a hospital and some cars.
+	simulation_options a_town(const std::vector<measure>& ordered)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "fill house 0 0 5 9", "place pub 12 5 capacity=60 staff=20", "place supermarket 13 9 capacity=60 staff=9",
+			"place shop 7 3 staff=3", "place primary-school 9 9 hours=09:00-15:00", "place work 9 5 staff=40 capacity=40", "place park 11 2",
+			"place hospital 15 5 staff=9 capacity=2", "set cars.owned 0.8", "set government rules", "set government.cases_for_level 0,0,0" })
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) CHECK_EQUAL(command + (": " + problem), "");
+		}
+		simulation_options options;
+		options.seed = 17;
+		options.town = editor.town();
+		options.town.people = 200;
+		orders what;
+		for (measure each : ordered) what.in_force[(size_t)each] = true;
+		options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
+		return options;
+	}
+}
+
+TEST("crime: lost pay is counted when crime needs it, with or without approval")
+{
+	simulation_options options = a_town({ measure::SHUT_HOSPITALITY });
+	CHECK(Simulation(options).money == nullptr); //nothing asks for it
+	options.town.crime.offences = true;
+	Simulation simulation(options);
+	CHECK(simulation.money != nullptr);
+	CHECK(simulation.approval == nullptr);
+	if (simulation.money == nullptr) return;
+	for (int minute = 0; minute <= 2 * 1440; minute++) simulation.step();
+	size_t staff = 0, pressed = 0;
+	for (size_t i = 0; i < simulation.population.people.size(); i++)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		if (!plan.staff || plan.daily_place == NOWHERE || simulation.places.at((size_t)plan.daily_place).type != building_type::PUB) continue;
+		staff++;
+		pressed += simulation.money->hardship(i) > 0;
+	}
+	CHECK(staff > 0);
+	CHECK(pressed > 0);
 }

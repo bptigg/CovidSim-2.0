@@ -94,9 +94,9 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_governance(governance.get());
 	}
 
+	if (options.town.approval.on || options.town.crime.offences) money = std::make_unique<Money>(options.town.money, population);
 	if (options.town.approval.on)
 	{
-		money = std::make_unique<Money>(options.town.money, population);
 		approval = std::make_unique<Approval>(options.town, behaviour, options.seed);
 		if (governance != nullptr) governance->set_approval(approval.get());
 		behaviour.set_approval(approval.get()); //with or without a government, for the frightened
@@ -130,8 +130,14 @@ void Simulation::change_the_town()
 void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 {
 	const uint32_t MINUTES_IN_DAY = 1440;
-	if (approval == nullptr || m_minute_count % MINUTES_IN_DAY != 0) return;
+	if (money == nullptr || m_minute_count % MINUTES_IN_DAY != 0) return; //there is money wherever there is approval
 	int day = (int)(m_minute_count / MINUTES_IN_DAY);
+	auto ended = (CONSTANTS::DAY_OF_THE_WEEK)(((int)today + 6) % 7);
+	if (approval == nullptr)
+	{
+		if (day > 0) money->end_the_day(places, ended, agents);
+		return;
+	}
 	double people = (double)agents.size();
 
 	town_news town;
@@ -165,7 +171,6 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	town.governed = governance != nullptr;
 	if (governance != nullptr) town.reported = governance->what_it_knows().cases_this_week / people; //as it was yesterday
 
-	auto ended = (CONSTANTS::DAY_OF_THE_WEEK)(((int)today + 6) % 7);
 	std::vector<bool> stayed_off(agents.size());
 	for (const Behaviour::absence& one : behaviour.stayed_off())
 	{
