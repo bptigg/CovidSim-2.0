@@ -20,6 +20,7 @@ enum class building_type : uint8_t
 	SUPERMARKET = 15, SHOPPING_CENTRE = 16, PUB = 17, NIGHTCLUB = 18, ARENA = 19,
 	WALKING = 20,
 	PLAYGROUND = 21, SPORTS_GROUND = 22, NATURE_RESERVE = 23,
+	POLICE = 24, // a police station: "station" already means a bus or train stop
 	COUNT
 };
 

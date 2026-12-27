@@ -83,7 +83,10 @@ namespace
 	void give_shift(const Places& places, person_plan& person, size_t place, size_t which_worker)
 	{
 		const Places::building& work = places.at(place);
-		uint32_t shift = work.pattern() == work_pattern::OFFICE_HOURS ? 0 : (uint32_t)(which_worker % work.shifts);
+		//Police have a rota of their own: day, evening and then night, and no two days off in common, so that two officers
+		//cover some of every day of the week
+		bool police = work.is_a_police_station();
+		uint32_t shift = work.pattern() == work_pattern::OFFICE_HOURS ? 0 : (uint32_t)((which_worker + (police ? 1 : 0)) % work.shifts);
 		places.shift_times(place, shift, person.shift_starts, person.shift_ends);
 
 		if (work.pattern() == work_pattern::OFFICE_HOURS)
@@ -91,7 +94,7 @@ namespace
 			person.rest_days = WEEKEND;
 			return;
 		}
-		int first_day_off = (int)((which_worker / work.shifts) % DAYS_IN_WEEK);
+		int first_day_off = (int)((police ? which_worker * DAYS_OFF : which_worker / work.shifts) % DAYS_IN_WEEK);
 		person.rest_days = 0;
 		for (int i = 0; i < DAYS_OFF; i++)
 		{

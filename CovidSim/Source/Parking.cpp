@@ -36,7 +36,8 @@ Parking::Parking(const scenario& town, const Places& places) : m_settings(town.p
 		if (place.type == building_type::HOUSE) continue;
 		if (place.type == building_type::GENERIC_WORK) add(place.x, place.y, parking_kind::STAFF, (int)i, m_settings.at_work * place.staff_needed / std::max(1u, place.shifts));
 		else if (is_a_school(place.type)) add(place.x, place.y, parking_kind::STAFF, (int)i, m_settings.at_school * place.staff_needed);
-		else if (place.type == building_type::HOSPITAL) add(place.x, place.y, parking_kind::STAFF, (int)i, m_settings.at_hospital * place.staff_needed);
+		//a police station's capacity is its cells, so it is not one of the places below
+		else if (place.type == building_type::HOSPITAL || place.type == building_type::POLICE) add(place.x, place.y, parking_kind::STAFF, (int)i, m_settings.at_hospital * place.staff_needed);
 		else add(place.x, place.y, parking_kind::VISITORS, (int)i, m_settings.at_venues * (place.capacity - std::min(place.capacity, place.staff_needed)));
 	}
 

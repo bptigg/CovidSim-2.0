@@ -321,7 +321,7 @@ namespace
 		for (auto& [type, count] : counts) out << "  " << count << " x " << type_name(type) << "\n";
 	}
 
-	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:yev";
+	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:yevP";
 	const char STATION_LETTERS[] = "BLRT";
 	static_assert(sizeof(BUILDING_LETTERS) - 1 == (size_t)building_type::COUNT);
 	static_assert(sizeof(STATION_LETTERS) - 1 == (size_t)transport_type::COUNT);
@@ -334,7 +334,7 @@ namespace
 		if (type == building_type::WALKING) return 1;
 		if (type == building_type::HOUSE) return 2;
 		if (type == building_type::GENERIC_WORK) return 4;
-		return type == building_type::HOSPITAL ? 6 : 5;
+		return type == building_type::HOSPITAL || type == building_type::POLICE ? 6 : 5;
 	}
 	const int LINE_IMPORTANCE = 3, STATION_IMPORTANCE = 7;
 

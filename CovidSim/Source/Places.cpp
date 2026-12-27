@@ -81,6 +81,12 @@ Places::Places(const scenario& town)
 		to.beds = from.beds;
 		to.air = air_in(from.type);
 		to.built_for = to.capacity;
+		if (from.type == building_type::POLICE)
+		{
+			//officers never go home for the night, and they take up no cells
+			to.opens = to.closes = 0;
+			to.built_for = to.capacity + to.staff_needed;
+		}
 		to.shared_air = shared_air_of(to.air, to.built_for);
 		m_buildings.push_back(to);
 	}
@@ -180,6 +186,8 @@ void Places::shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_
 
 bool Places::building::has_room(bool as_staff) const
 {
+	//only the police put anyone in a police station, and they count their cells by who they are holding
+	if (is_a_police_station()) return true;
 	if (beds > 0) return as_staff || inside.size() - staff_inside < beds;
 	//A house can always squeeze in a visitor or two beyond the people who live there, which is how friends call on
 	//one another. Everywhere else is full when it is full.

@@ -60,6 +60,7 @@ public:
 
 		//Stations and vehicles have a building type too, which means nothing, so asking for the type alone is a trap.
 		bool is_a_home() const { return type == building_type::HOUSE && !station && !vehicle; }
+		bool is_a_police_station() const { return type == building_type::POLICE && !station && !vehicle; }
 		bool always_open() const { return opens == closes; }
 
 		//Whether one more could come in. Where there are beds, only patients take them up, and staff always get in.
