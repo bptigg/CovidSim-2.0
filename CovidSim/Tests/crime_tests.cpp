@@ -6,6 +6,7 @@
 
 #include "harness.h"
 
+#include "../Tools/fingerprint.h"
 #include "Crime.h"
 #include "Editor.h"
 #include "EditorCommands.h"
@@ -724,4 +725,56 @@ TEST("crime: pretending expects what would really happen")
 	CHECK_EQUAL(pretended.committed[burglary], real.committed[burglary]);
 	CHECK(real.recorded[burglary] > 0);
 	CHECK_EQUAL(pretended.recorded[burglary], real.recorded[burglary]);
+}
+
+TEST("crime: counting it changes nothing else")
+{
+	for (int town : { 0, 1, 2 }) //approval off, on, and no government
+	{
+		simulation_options options = a_town({ measure::MASKS, measure::NO_MIXING, measure::SHUT_HOSPITALITY });
+		options.town.approval.on = town == 1;
+		if (town == 2)
+		{
+			options.town.government.model = government_model::NONE;
+			options.government = nullptr;
+		}
+		simulation_options counted = options;
+		crime_settings& crime = counted.town.crime;
+		crime.offences = true;
+		crime.uneven = 0;
+		for (double& rate : crime.rates) rate = 0.125; //so that everyone means to do something every day, and not all the same thing
+		crime.by_approval = crime.by_hardship = crime.by_friends = 5;
+		auto three_days = [](Simulation& simulation)
+		{
+			fingerprint so_far;
+			for (int hour = 0; hour < 3 * 24; hour++)
+			{
+				for (int minute = 0; minute < 60; minute++) simulation.step();
+				so_far.add_everyone(simulation);
+			}
+			so_far.add_next_draw();
+			return so_far.value();
+		};
+		//one at a time, as they share the dice
+		uint64_t without = 0;
+		{
+			Simulation simulation(options);
+			CHECK(simulation.crime == nullptr);
+			without = three_days(simulation);
+		}
+		Simulation simulation(counted);
+		CHECK_EQUAL(three_days(simulation), without);
+		CHECK(simulation.crime != nullptr);
+		if (simulation.crime == nullptr) continue;
+		uint32_t committed[crime_settings::DRAWN] = {};
+		for (const crime_day& day : simulation.crime->days())
+		{
+			for (size_t o = 0; o < crime_settings::DRAWN; o++) committed[o] += day.committed[o];
+		}
+		size_t kinds = 0;
+		for (uint32_t many : committed) kinds += many > 0;
+		CHECK(kinds >= 6);
+		CHECK_EQUAL(committed[(size_t)offence::RULE_BREAKING] > 0, town != 2); //with nobody giving orders there are none to break
+		CHECK_EQUAL(!simulation.crime->records().empty(), town != 2);
+	}
 }
