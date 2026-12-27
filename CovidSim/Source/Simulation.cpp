@@ -165,7 +165,14 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	if (governance != nullptr) town.reported = governance->what_it_knows().cases_this_week / people; //as it was yesterday
 
 	auto ended = (CONSTANTS::DAY_OF_THE_WEEK)(((int)today + 6) % 7);
-	money->end_the_day(places, ended, agents);
+	std::vector<bool> stayed_off(agents.size());
+	for (const Behaviour::absence& one : behaviour.stayed_off())
+	{
+		if (one.day != day - 1) continue;
+		stayed_off[one.person] = true;
+		town.stayed_off++;
+	}
+	money->end_the_day(places, ended, agents, stayed_off);
 	for (size_t i = 0; i < agents.size(); i++)
 	{
 		person_news& one = news[i];

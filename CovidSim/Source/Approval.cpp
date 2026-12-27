@@ -8,7 +8,7 @@
 #include "Keyed.h"
 
 Approval::Approval(const scenario& town, const Behaviour& behaviour, unsigned int seed)
-	: m_settings(town.approval), m_people(town.people)
+	: m_settings(town.approval), m_seed(seed), m_people(town.people)
 {
 	m_changed_on.fill(-1);
 	for (size_t i = 0; i < m_people.size(); i++)
@@ -135,6 +135,12 @@ void Approval::make_up_their_minds()
 			if (place < frightened) who.unasked |= (uint8_t)(1 << what);
 		}
 	}
+}
+
+bool Approval::stays_off(size_t person, int day) const
+{
+	double chance = m_settings.fear_absent * m_people[person].fear;
+	return keyed::luck(m_seed, (uint32_t)person, (uint32_t)day, (uint32_t)keyed::purpose::FEAR_ABSENT) < chance;
 }
 
 approval_summary Approval::summary() const

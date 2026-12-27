@@ -114,3 +114,19 @@ TEST("money: hardship adds up and fades, and full furlough leaves none")
 	CHECK(near(unpaid.hardship(0), 1.71));
 	CHECK_EQUAL(unpaid.lost(0), 0.0);
 }
+
+TEST("money: a day stayed off for fear is paid or not as a shut one would be, with no furlough")
+{
+	street town;
+	town.works_at(0, 1); //a pub
+	town.works_at(2, 3); //an office, which goes on paying
+	town.works_at(4, 2); //a shop
+	money_settings settings;
+	settings.furlough = 1; //for work that is shut by order, which this is not
+	Money money(settings, town.population);
+	money.end_the_day(town.places, DAY::MONDAY, town.agents, { true, false, true, false, false });
+	CHECK(near(money.lost(0), 1));
+	CHECK_EQUAL(money.lost(2), 0.0);
+	CHECK_EQUAL(money.lost(4), 0.0); //who went in
+	CHECK_EQUAL(money.covered(0), 0.0);
+}

@@ -559,8 +559,9 @@ stops mattering, but one made bigger by raising `people` alone still has one hos
 
 ## Approval
 
-Off unless a scenario asks (`set approval on`). With it on, every strength and `approval.mix` are 0 until set, and then a
-run is exactly the same as without. Nothing is drawn at random for it. `approval.csv` has a line a day.
+Off unless a scenario asks (`set approval on`). With it on, every strength and `approval.mix` are 0 until set, but
+`approval.fear_absent` is not (see below): set that to 0 as well and a run is exactly the same as without. Nothing is taken
+from the run's random draws for it. `approval.csv` has a line a day.
 
 Each person's approval is the plain average of five parts from 0 to 1. Each part starts at the person's usual level (0.3
 to 0.7, by keyed luck and nothing about who they are), goes 5% of the way back to it every day, and is moved at midnight
@@ -588,7 +589,12 @@ does not listen yet**, although the share who would accept it is written down.
 
 **Fear also acts by itself.** With `approval.by_worry` above 0 the most careful of the frightened stay in, going out once
 a day for food or air, or keep apart from other households, with no order and with or without a government. An order
-never frees them. They still go to work and school, and wear no mask unasked.
+never frees them. Keeping in like this does not stop them going to work or school, and they wear no mask unasked.
+
+**Fear can keep someone off work or school**, whether or not there is a government. Each shift or school day, the chance is
+`approval.fear_absent` times their fear: 0.005, so at most one in two hundred. It is settled once, as they are due, and they
+stay at home for those hours. Staff of pubs, shops and the like lose the day's pay, with no furlough; others are paid.
+`approval.csv` counts them. The figure has no source.
 
 **None of these figures comes from data.** They are guesses, in `Shared/ApprovalSettings.h`, to be varied. The model can
 say what would follow if approval mattered this much. It cannot say how much it matters.

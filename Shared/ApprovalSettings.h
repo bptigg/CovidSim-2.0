@@ -61,6 +61,10 @@ struct approval_settings
 	double by_worry[CHOICES] = { 0, 0, 0, 0 };
 	double mix = 0; // 0 for the same people keeping to every rule, 1 for different ones for each
 
+	// What fear does besides, at its most: it counts for that much of the chance, and for none when there is no fear.
+	// Unsourced, like the rest.
+	double fear_absent = 0.005; // the chance each day that someone due at work or school stays at home
+
 	bool operator==(const approval_settings&) const = default;
 };
 

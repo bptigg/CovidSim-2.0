@@ -760,12 +760,14 @@ TEST("approval: with no strengths and no mix, a run with it is the same run, dra
 		so_far.add_next_draw();
 		return so_far.value();
 	};
+	//fear keeps some off work whatever the strengths, unless that chance is 0 too
+	auto unafraid = [](simulation_options options) { options.town.approval.fear_absent = 0; return options; };
 	uint64_t without = run(governed_town(false));
-	CHECK_EQUAL(run(governed_town(true)), without);
-	simulation_options vaccine = governed_town(true); //the vaccine does not listen yet
+	CHECK_EQUAL(run(unafraid(governed_town(true))), without);
+	simulation_options vaccine = unafraid(governed_town(true)); //the vaccine does not listen yet
 	vaccine.town.approval.by_approval[(size_t)choice::VACCINE] = vaccine.town.approval.by_worry[(size_t)choice::VACCINE] = 1;
 	CHECK_EQUAL(run(vaccine), without);
-	simulation_options mixed = governed_town(true); //but who keeps to which order does
+	simulation_options mixed = unafraid(governed_town(true)); //but who keeps to which order does
 	mixed.town.approval.mix = 1;
 	CHECK(run(mixed) != without);
 }
@@ -837,4 +839,102 @@ TEST("approval: a run writes a line a day, and a town without it writes nothing"
 	}
 	fs::remove_all(folder);
 	fs::remove(path);
+}
+
+TEST("approval: the chance of staying off for fear is saved, scripted and undone, and costs no bytes at its usual value")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	std::ostringstream out;
+	CHECK_EQUAL(run_command(editor, "set approval on", out), "");
+	std::string path = temp_file("covidsim_fear_absent.cvsn");
+	CHECK_EQUAL(save_scenario(editor.town(), path), "");
+	auto usual = std::filesystem::file_size(path);
+	CHECK(!run_command(editor, "set approval.fear_absent 1.5", out).empty());
+	CHECK_EQUAL(run_command(editor, "set approval.fear_absent 0.32", out), "");
+	CHECK_EQUAL(save_scenario(editor.town(), path), "");
+	CHECK_EQUAL(std::filesystem::file_size(path), usual + 8);
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, path), "");
+	CHECK_EQUAL(loaded.approval.fear_absent, 0.32);
+	CHECK(describe_scenario(loaded).find("approval.fear_absent = 0.32\n") != std::string::npos);
+	CHECK_EQUAL(run_command(editor, "undo", out), "");
+	CHECK_EQUAL(editor.town().approval.fear_absent, 0.005);
+	std::filesystem::remove(path);
+}
+
+TEST("approval: a frightened person stays off work or school at a chance of 1, a calm one does not, and it is settled once a day")
+{
+	for (bool frightened : { false, true })
+	{
+		simulation_options options = governed_town(true);
+		options.town.government = government_settings();
+		options.town.approval.worry_close = 1;
+		options.town.approval.fear_absent = 1;
+		Simulation simulation(options);
+		a_day(*simulation.approval, 1, 0, frightened);
+		auto where = [&](size_t i, uint32_t minute, CONSTANTS::DAY_OF_THE_WEEK day)
+		{
+			return simulation.behaviour.where_to_be(i, minute, (int)(minute % 1440), day, 0.5, simulation.places, *simulation.agents[i]);
+		};
+		std::vector<size_t> due;
+		for (size_t i = 0; i < PEOPLE; i++)
+		{
+			const person_plan& plan = simulation.population.people[i];
+			if (plan.daily_place == NOWHERE || plan.rests_on(CONSTANTS::DAY_OF_THE_WEEK::MONDAY) || plan.rests_on(CONSTANTS::DAY_OF_THE_WEEK::TUESDAY)
+				|| !between_times(600, plan.shift_starts, plan.shift_ends)) continue;
+			due.push_back(i);
+			int home = plan.house == NOWHERE ? NOWHERE : (int)simulation.population.houses[(size_t)plan.house];
+			CHECK_EQUAL(where(i, 600, CONSTANTS::DAY_OF_THE_WEEK::MONDAY), frightened ? home : plan.daily_place);
+		}
+		CHECK(due.size() > 50);
+		CHECK_EQUAL(simulation.behaviour.stayed_off().size(), frightened ? due.size() : 0u);
+
+		//news that comes during the day changes nothing until the next one
+		a_day(*simulation.approval, 2, 0, !frightened);
+		for (size_t i : due)
+		{
+			const person_plan& plan = simulation.population.people[i];
+			CHECK_EQUAL(where(i, 601, CONSTANTS::DAY_OF_THE_WEEK::MONDAY) == plan.daily_place, !frightened);
+		}
+		if (!frightened)
+		{
+			for (size_t i : due) CHECK(where(i, 1440 + 600, CONSTANTS::DAY_OF_THE_WEEK::TUESDAY) != simulation.population.people[i].daily_place);
+		}
+	}
+}
+
+TEST("approval: fear keeps nobody off at a chance of 0, and those it does keep off are written down")
+{
+	auto run = [](bool approval_on, double chance, double* absences)
+	{
+		simulation_options options = governed_town(approval_on);
+		options.town.government = government_settings();
+		options.town.approval.worry_seen = 1;
+		options.town.approval.worry_at = 0.001;
+		options.town.approval.fear_absent = chance;
+		Simulation simulation(options);
+		simulation.step(); //the first midnight, before anyone is ill, so that there is a rise to see
+		simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + 20 });
+		fingerprint so_far;
+		int seen = 0;
+		for (int minute = 1; minute <= 3 * 1440; minute++)
+		{
+			simulation.step();
+			if (minute % 60 == 59) so_far.add_everyone(simulation);
+			if (simulation.approval != nullptr && simulation.approval->day() > seen)
+			{
+				seen = simulation.approval->day();
+				*absences += simulation.approval->summary().news.stayed_off;
+			}
+		}
+		so_far.add_next_draw();
+		return so_far.value();
+	};
+	double none = 0, zero = 0, one = 0;
+	uint64_t without = run(false, 0, &none);
+	CHECK_EQUAL(run(true, 0, &zero), without);
+	CHECK(run(true, 1, &one) != without);
+	CHECK_EQUAL(zero, 0.0);
+	CHECK(one > 20);
 }

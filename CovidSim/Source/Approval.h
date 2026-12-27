@@ -5,7 +5,8 @@
 // government has this too: people there can still be frightened.
 //
 // Governance and Behaviour read it, to decide who keeps to the orders and who is too frightened to go out or mix without
-// them. The vaccine does not yet. With every strength and mix at 0 nobody does anything differently.
+// them. The vaccine does not yet. Fear can also keep someone off work or school. With every strength, mix and fear_absent
+// at 0 nobody does anything differently.
 
 #include <array>
 #include <cstdint>
@@ -28,6 +29,7 @@ struct town_news
 	double no_bed = 0;      // of those who needed a hospital bed, the share who found none
 	bool governed = false;  // whether there is a government to blame or thank
 	double reported = 0;    // cases it said there were in the last week, as a share of the people there were at the start
+	double stayed_off = 0;  // how many people fear kept off work or school
 };
 
 // And to one person.
@@ -74,6 +76,10 @@ public:
 	bool stays_in_unasked(size_t person) const { return unasked(person, choice::STAY_AT_HOME); }
 	bool keeps_apart_unasked(size_t person) const { return unasked(person, choice::NO_MIXING) || stays_in_unasked(person); }
 
+	// Whether fear keeps this person off work or school for the shift or lessons that begin on this day. Looked up and not
+	// drawn, so asking changes nobody else's luck.
+	bool stays_off(size_t person, int day) const;
+
 	approval_summary summary() const;
 
 private:
@@ -92,6 +98,7 @@ private:
 	};
 
 	approval_settings m_settings;
+	uint32_t m_seed;
 	std::vector<opinion> m_people;
 	std::array<double, CHOICES> m_ordinarily{}; // how many follow each when everyone thinks what they usually do
 	int m_day = 0;

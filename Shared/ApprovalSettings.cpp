@@ -7,7 +7,7 @@ std::string check_approval(const approval_settings& approval, const money_settin
 	auto between = [](double value, double low, double high) { return value >= low && value <= high; }; // false for NaN
 	for (double share : { approval.usual, approval.spread, approval.drift, approval.lopsided, approval.trust_reversal, approval.trust_steady,
 		approval.trust_no_bed_close, approval.trust_no_bed_town, approval.worry_seen, approval.worry_cases, approval.worry_close,
-		approval.patience_restricted, approval.money_lost, approval.money_covered, approval.fairness_hit, approval.mix, money.furlough, money.hardship_fades })
+		approval.patience_restricted, approval.money_lost, approval.money_covered, approval.fairness_hit, approval.mix, approval.fear_absent, money.furlough, money.hardship_fades })
 	{
 		if (!between(share, 0, 1)) return "Each setting for approval and money needs to be between 0 and 1.";
 	}

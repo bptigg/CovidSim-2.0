@@ -9,7 +9,8 @@
 namespace keyed
 {
 	// What the number is for. Never renumber these, or the same seed gives another run.
-	enum class purpose : uint32_t { USUAL_APPROVAL = 1, ORDER_FOR_CHOICE = 100 }; // and up to 100 more, one for each choice
+	enum class purpose : uint32_t { USUAL_APPROVAL = 1, ORDER_FOR_CHOICE = 100, // and up to 100 more, one for each choice
+		FEAR_ABSENT = 300 };
 
 	inline uint64_t scatter(uint64_t x) // splitmix64
 	{

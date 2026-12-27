@@ -34,7 +34,8 @@ void output::record()
 void write_approval_headings(std::ostream& file)
 {
 	file << "day,approval,trust,worry,patience,money,fairness,fear,share with most fear,share of parts at 0 or 1,masks,no mixing,stay at home,"
-		"vaccine,no mixing unasked,stay at home unasked,visibly ill,cases reported,share with no bed\n";
+		"vaccine,no mixing unasked,stay at home unasked,visibly ill,cases reported,share with no bed,"
+		"off for fear\n";
 }
 
 void write_approval(std::ostream& file, const Approval& approval)
@@ -45,7 +46,7 @@ void write_approval(std::ostream& file, const Approval& approval)
 	file << ',' << now.fear << ',' << now.most_afraid << ',' << now.at_an_end;
 	for (double share : now.follow) file << ',' << share;
 	file << ',' << now.unasked[(size_t)choice::NO_MIXING] << ',' << now.unasked[(size_t)choice::STAY_AT_HOME] << ',' << now.news.visibly_ill << ','
-		<< now.news.reported << ',' << now.news.no_bed << '\n';
+		<< now.news.reported << ',' << now.news.no_bed << ',' << now.news.stayed_off << '\n';
 }
 
 void output::add_approval(const Approval* approval)

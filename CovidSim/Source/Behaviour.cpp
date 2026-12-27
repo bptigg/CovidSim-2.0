@@ -475,6 +475,18 @@ bool Behaviour::may_go_to(size_t person, building_type type, bool been_out_today
 	return m_governance == nullptr || m_governance->may_go_to(person, type, been_out_today);
 }
 
+bool Behaviour::kept_home_by_fear(size_t person, int day)
+{
+	resident& who = m_people[person];
+	if (who.fear_decided_for < day)
+	{
+		who.fear_decided_for = day;
+		who.fear_keeps_home = m_approval->stays_off(person, day);
+		if (who.fear_keeps_home) m_stayed_off.push_back({ day, (uint32_t)person });
+	}
+	return who.fear_keeps_home;
+}
+
 void Behaviour::give_up(size_t person)
 {
 	m_people[person].going_to = NOWHERE;
@@ -563,6 +575,11 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		{
 			give_up(person);
 			int due = early_for_work ? who.setting_off_for.due : shift_began(who, minute_count, minute_of_day, day);
+			if (m_approval != nullptr && kept_home_by_fear(person, due / MINUTES_IN_DAY))
+			{
+				who.kept_away_at = (int)minute_count; //so that nobody counts them late
+				return who.plan.house;
+			}
 			expect(who, who.plan.staff ? appointment::what::WORK : appointment::what::SCHOOL, who.plan.daily_place, due,
 				early_for_work ? who.way_to_work.minutes : -1);
 			return who.plan.daily_place;

@@ -139,6 +139,10 @@ public:
 	// Whether this person has needed a bed and found none free at this minute count or since.
 	bool had_no_bed(size_t person, uint32_t since) const { return m_people[person].no_bed_at >= (int)since; }
 
+	// Each time fear has kept someone off work or school, for the day their shift or lessons began on.
+	struct absence { int day = 0; uint32_t person = 0; };
+	const std::vector<absence>& stayed_off() const { return m_stayed_off; }
+
 	// Moves what people want along, and is called once a minute for everyone.
 	void pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places);
 
@@ -176,6 +180,8 @@ private:
 		uint8_t stayed_on = 0;           // how many times they have put off going home
 		int apart_decided_on_day = -1;   // and once a day about keeping apart from the people they live with
 		bool keeps_apart = false;
+		int fear_decided_for = -1;       // the last day whose shift or lessons they have made up their mind about, out of fear
+		bool fear_keeps_home = false;
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
 		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
@@ -194,6 +200,7 @@ private:
 	std::set<int> m_house_shares; // houses where unrelated adults live together
 	std::vector<meeting> m_meetings;
 	std::vector<went_without> m_no_bed;
+	std::vector<absence> m_stayed_off;
 	std::map<uint32_t, meeting> m_meet_ups;
 	uint32_t m_next_meet_up = 0;
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
@@ -239,6 +246,9 @@ private:
 	bool off_to_meet(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		double weather, const Places& places, const Agent& agent);
 	bool about_to_meet(const resident& who, uint32_t minute_count) const;
+
+	// Whether fear keeps them off the shift or lessons that begin on this day, settled once and then written down.
+	bool kept_home_by_fear(size_t person, int day);
 
 	// A few places of one kind that someone could go to, and the least that each could be away, in squares.
 	struct shortlist

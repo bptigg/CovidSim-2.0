@@ -1,6 +1,7 @@
 #pragma once
 
-// The pay each household loses because the government has shut the places it works in, day by day. Nobody spends or owes
+// The pay each household loses because the government has shut the places it works in, or fear has kept someone from
+// them, day by day. Nobody spends or owes
 // anything here: it is a tally, for whoever needs to know how hard pressed a household is.
 
 #include <cstdint>
@@ -22,7 +23,8 @@ public:
 	Money(const money_settings& settings, const population_plan& population);
 
 	// Call once a day at midnight, before the government speaks, with the day of the week that has just ended.
-	void end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents);
+	void end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,
+		const std::vector<bool>& stayed_off = {});
 
 	// All of these are for the household this person lives in, and in days' pay for each of its earners: 1 means that
 	// everyone there who works lost the whole of the day.
