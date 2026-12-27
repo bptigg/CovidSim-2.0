@@ -1,0 +1,64 @@
+#pragma once
+
+// What a scenario says about crime.
+//
+// Hardly a figure here has data behind it that anyone has checked. Those marked [G] are guesses, [U] have a source that
+// nobody has checked, and [R] were ruled, with no source. All are to be varied: see "Crime" in CovidSim/MODEL.md.
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// Saved by number: add to the end, never renumber. Looting will be 8, and is never drawn daily.
+enum class offence : uint8_t { RULE_BREAKING = 0, BURGLARY = 1, SHOPLIFTING = 2, THEFT = 3, CAR_THEFT = 4, ASSAULT = 5,
+	DAMAGE = 6, DISORDER = 7, COUNT };
+
+struct crime_settings
+{
+	static const size_t DRAWN = 8; // the offences that people may intend on any day
+
+	bool offences = false; // whether offences happen and are counted; later switches go after this one
+
+	// The lists are in the order of the offences above.
+	// The chance each day that an average adult intends it. [G] Placeholders until they are solved for.
+	double rates[DRAWN] = { 0.01, 0.0001, 0.0001, 0.0001, 0.0001, 0.0001, 0.0001, 0.0001 };
+	// The chance that it is reported once discovered. Rule-breaking [R]; shoplifting and disorder [G]; the rest [U],
+	// England and Wales 2009/10.
+	double reports[DRAWN] = { 0, 0.84, 0.5, 0.33, 0.9, 0.39, 0.35, 0.5 };
+	// The chance that police write a report down. [R] Stays 1 until checked: burglary 0.89, damage 0.86 and violence 0.67
+	// were found in 2014 [U].
+	double writes_down[DRAWN] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+
+	double reports_arson = 0.9; // [G]
+	double uneven = 0.5;        // [G] how long-tailed it is who offends with nothing pushing them; 0 for everyone alike
+
+	// How much more often the most pushed offend: at 1, as often again as average. [G] Off unless a scenario asks.
+	double by_approval = 0;
+	double by_hardship = 0;
+	double by_friends = 0; // having lately seen a friend do it
+
+	double hardship_at = 10;   // [G] days' pay lost at which hardship pushes hardest
+	double friends_for = 7;    // [G] days that a friend seen doing it counts
+	double reach = 800;        // [G] metres that anyone looks for a target
+	double near = 10;          // [G] metres within which people out of doors are together
+	double someone_in = 0.3;   // [G] the chance of going ahead with a burglary when someone is in
+	double about_halves = 2;   // [G] people about that halve damage or car theft; 0 for none
+	double staff_halve = 0.5;  // [G] staff for each customer that halves shoplifting; 0 for none
+	double staff_notice = 0.2; // [G]
+	double victim_sees = 0.3;  // [G] the chance that someone sees a theft from them
+	double other_sees = 0.2;   // [G] and that anyone else there sees what is done
+	double gathering = 10;     // [G] adults in one place before there can be disorder
+	double arson = 0.02;       // [G] the share of damage that is arson
+	double sleeps_from = 1320; // [G] minutes after midnight
+	double sleeps_until = 420;
+
+	bool operator==(const crime_settings&) const = default;
+};
+
+// Every number that is not in one of the three lists, in the order they are saved in: only ever added to.
+std::vector<double*> each_number(crime_settings& crime);
+std::vector<const double*> each_number(const crime_settings& crime);
+
+// An empty string if the settings make sense, or a sentence saying what is wrong.
+std::string check_crime(const crime_settings& crime);
