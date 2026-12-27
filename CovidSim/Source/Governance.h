@@ -67,6 +67,8 @@ public:
 	// and no mixing are both ordered, breaking the first breaks the second too. Whatever fear keeps them from is as before.
 	void break_rule(Agent& agent, const Places& places, choice rule);
 	void stop_breaking(size_t person) { m_people[person].broken = 0; }
+	// Has them keep the rules again there and then, mask and all: the police have stopped them.
+	void made_to_keep(Agent& agent, const Places& places) { stop_breaking(agent.number()); dress(agent, places); }
 	bool breaking(size_t person) const { return m_people[person].broken != 0; }
 
 	// Who does as they are told when approval is off.

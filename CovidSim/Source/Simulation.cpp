@@ -376,6 +376,11 @@ void Simulation::step()
 		{
 			harm->happen(*crime, m_minute_count, places, cars, behaviour, governance.get(), approval.get(), money.get(), agents);
 		}
+		if (police != nullptr)
+		{
+			police->catch_breaches({ m_minute_count, minute, today }, *crime,
+				{ places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
+		}
 		if (police != nullptr) police->take_on(m_minute_count, *crime); //so that each day has what was written down in it
 	}
 	infection->run_infection(Infection::infection_type::EVERYWHERE);

@@ -84,6 +84,7 @@ struct police_day
 	uint32_t arrests = 0, held = 0; // held: at the end of it
 	uint32_t no_action = 0, fined = 0, prison = 0; // cases, by how they ended
 	double pay_lost = 0;                           // days' pay missed by those held
+	uint32_t rules_noticed = 0, rules_fined = 0;   // breaches of infection rules; those noticed and not fined were warned
 };
 
 // The town, which arrests change.
@@ -121,6 +122,9 @@ public:
 	std::optional<size_t> station_for(size_t person, const police_view& view) const;
 	// Takes them there and holds them. Only for someone who can be arrested and has a station to go to.
 	void arrest(size_t person, uint32_t count, const police_view& view);
+
+	// Call once a minute, after what was done this minute has taken effect: a free officer may notice a rule being broken.
+	void catch_breaches(const crime_moment& moment, const Crime& crime, const police_view& view);
 
 	const std::vector<police_case>& cases() const { return m_cases; }
 	const std::vector<officer>& officers() const { return m_officers; }

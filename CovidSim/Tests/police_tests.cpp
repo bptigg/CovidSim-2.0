@@ -387,8 +387,9 @@ namespace
 		std::vector<size_t> others;   // grown-ups who are not officers, none of them friends
 		DAY today = DAY::FRIDAY;
 
-		explicit desk(const std::function<void(crime_settings&)>& change = [](crime_settings&) {}, int staff = 2, bool governed = true)
-			: simulation(setup(change, staff, governed))
+		explicit desk(const std::function<void(crime_settings&)>& change = [](crime_settings&) {}, int staff = 2, bool governed = true,
+			const std::function<void(simulation_options&)>& also = [](simulation_options&) {})
+			: simulation(setup(change, staff, governed, also))
 		{
 			for (size_t i = 0; i < simulation.places.count(); i++)
 			{
@@ -409,7 +410,8 @@ namespace
 			}
 			for (size_t i = 0; i < people.size(); i++) simulation.places.leave(agent(i));
 		}
-		static simulation_options setup(const std::function<void(crime_settings&)>& change, int staff, bool governed)
+		static simulation_options setup(const std::function<void(crime_settings&)>& change, int staff, bool governed,
+			const std::function<void(simulation_options&)>& also = [](simulation_options&) {})
 		{
 			simulation_options options = a_policed_town("place police 3 9 staff=" + std::to_string(staff));
 			crime_settings& crime = options.town.crime;
@@ -425,6 +427,7 @@ namespace
 				options.town.government.model = government_model::NONE;
 				options.government = nullptr;
 			}
+			also(options);
 			return options;
 		}
 		Agent& agent(size_t i) { return *simulation.agents[i]; }
@@ -1322,4 +1325,102 @@ TEST("police: a day's pay is lost by whoever is held when their shift begins")
 		CHECK_EQUAL(money.hardship(who) > before, !resting);
 		CHECK_EQUAL(money.lost(who), lost);
 	}
+}
+
+namespace
+{
+	// Police who notice every breach, in a town where the only rule is masks, and there is approval.
+	struct mask_town
+	{
+		desk town;
+		size_t who = 0, shop = 0, police_on_duty = 0;
+
+		explicit mask_town(const std::function<void(crime_settings&)>& change)
+			: town([&](crime_settings& c) { c.breaches = c.rule_fines = true; c.rule_noticed = 1; change(c); }, 2, true,
+				[](simulation_options& options)
+				{
+					options.town.approval.on = true;
+					orders what;
+					what.in_force[(size_t)measure::MASKS] = true;
+					options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
+				})
+		{
+			Simulation& simulation = town.simulation;
+			simulation.governance->pass_a_minute(0, simulation.places, simulation.agents);
+			for (size_t i = 0; i < simulation.places.count(); i++)
+			{
+				const Places::building& place = simulation.places.at(i);
+				if (!place.station && !place.vehicle && place.type == building_type::SUPERMARKET) shop = i;
+			}
+			//someone who does as told, and is not too frightened to go without a mask
+			for (size_t i : town.others)
+			{
+				if (simulation.governance->keeps_to(i, measure::MASKS) && !simulation.approval->masks_unasked(i)) { who = i; break; }
+			}
+		}
+		// They take their mask off at this place, and the police see to it if they can.
+		void breaks_the_rule(uint32_t count, size_t place)
+		{
+			Simulation& simulation = town.simulation;
+			Agent& agent = town.agent(who);
+			simulation.places.leave(agent);
+			CHECK(simulation.places.enter(place, agent, false));
+			std::optional<true_offence> done = simulation.crime->attempt(who, offence::RULE_BREAKING, town.moment(count), town.looking());
+			CHECK(done && done->result == came_to::DONE && done->rule == (int)choice::MASKS);
+			simulation.governance->break_rule(agent, simulation.places, choice::MASKS); //as Harm does
+			town.police().catch_breaches(town.moment(count), *simulation.crime, town.acting());
+		}
+		uint32_t noticed() { uint32_t n = 0; for (const police_day& day : town.police().days()) n += day.rules_noticed; return n; }
+		uint32_t fined() { uint32_t n = 0; for (const police_day& day : town.police().days()) n += day.rules_fined; return n; }
+	};
+}
+
+TEST("police: a fine stops a breach at once and costs the household, and a warning leaves it going")
+{
+	for (bool fine : { false, true })
+	{
+		mask_town each([&](crime_settings& c) { c.rule_fined = fine; c.rule_fine = 3; });
+		Simulation& simulation = each.town.simulation;
+		Money& money = *simulation.money;
+		each.town.on(0);
+		Money expected = money;
+		if (fine) expected.take(each.who, 3);
+		Approval before = *simulation.approval;
+		each.breaks_the_rule(EIGHT, each.shop);
+		CHECK_EQUAL(each.noticed(), 1u);
+		CHECK_EQUAL(each.fined(), fine ? 1u : 0u);
+		CHECK_EQUAL(simulation.governance->breaking(each.who), !fine);
+		CHECK_EQUAL(each.town.agent(each.who).lets_out() < 1, fine); //the mask is back on
+		CHECK_EQUAL(money.hardship(each.who), expected.hardship(each.who));
+		CHECK(!simulation.behaviour.held(each.who));
+		CHECK(each.town.police().cases().empty());
+		CHECK_EQUAL(each.town.police().officers()[0].busy_until + each.town.police().officers()[1].busy_until, EIGHT + 15);
+
+		//the next morning only those fined feel less fairly treated
+		Approval after = *simulation.approval;
+		std::vector<person_news> news(simulation.agents.size());
+		for (Approval* one : { &before, &after }) one->start_the_day(1, orders(), town_news(), news);
+		CHECK_EQUAL(after.part(each.who, approval_part::FAIRNESS) < before.part(each.who, approval_part::FAIRNESS), fine);
+		size_t other = each.town.others[0] == each.who ? each.town.others[1] : each.town.others[0];
+		CHECK_EQUAL(after.part(other, approval_part::FAIRNESS), before.part(other, approval_part::FAIRNESS));
+	}
+}
+
+TEST("police: a breach is not seen to at home, with no officer free, or with rule fines off")
+{
+	enum { AT_HOME, NOBODY_ON, BUSY, OFF };
+	for (int why : { AT_HOME, NOBODY_ON, BUSY, OFF })
+	{
+		mask_town each([&](crime_settings& c) { c.rule_fined = 1; c.rule_fines = why != OFF; });
+		if (why != NOBODY_ON) each.town.on(0);
+		if (why == BUSY)
+		{
+			each.town.done(EIGHT); //which the officer takes up
+			each.town.work(EIGHT, EIGHT + 1);
+		}
+		each.breaks_the_rule(EIGHT + 1, why == AT_HOME ? house_of(each.town.simulation, each.who) : each.shop);
+		CHECK_EQUAL(each.noticed(), 0u);
+		CHECK(each.town.simulation.governance->breaking(each.who));
+	}
+	CHECK(!plan_for(crime_settings(), false).rule_fines);
 }

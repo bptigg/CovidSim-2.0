@@ -55,6 +55,10 @@ Police::Police(const scenario& town, const Places& places, const population_plan
 	: m_settings(town.crime), m_plan(plan_for(town.crime, governed)), m_seed(seed), m_people(population.people),
 	m_fined_before(population.people.size())
 {
+	for (person_plan& person : m_people) //homes as place numbers, rather than places in the list of houses
+	{
+		if (person.house != NOWHERE) person.house = (int)population.houses[(size_t)person.house];
+	}
 	for (size_t i = 0; i < places.count(); i++) if (places.at(i).is_a_police_station()) m_stations.push_back(i);
 	for (size_t i = 0; i < population.people.size(); i++)
 	{
@@ -308,6 +312,35 @@ void Police::a_minute_of(officer& who, uint32_t count, const Crime& crime)
 	{
 		if (one.record.suspect >= 0 || found()) next(case_stage::TO_ARREST);
 		else close(which, case_end::NOT_IDENTIFIED, count);
+	}
+}
+
+//Never queued: if nobody is free this minute, it goes unseen
+void Police::catch_breaches(const crime_moment& moment, const Crime& crime, const police_view& view)
+{
+	if (!m_plan.rule_fines || !m_settings.breaches || view.governance == nullptr) return;
+	uint32_t day = moment.count / MINUTES_IN_DAY;
+	for (const crime_news& news : crime.news())
+	{
+		if (!news.committed) continue;
+		const true_offence& offence = crime.all()[news.listed];
+		if (offence.what != offence::RULE_BREAKING || offence.rule < 0) continue;
+		Agent& agent = *view.agents[offence.offender];
+		int house = m_people[offence.offender].house; //a place number, as Police has it
+		if (house != NOWHERE && agent.get_inside() == house) continue;
+		auto free = std::find_if(m_officers.begin(), m_officers.end(), [&](const officer& one)
+		{
+			return one.on_case == NOWHERE && moment.count >= one.busy_until && on_duty(one, moment, view);
+		});
+		if (free == m_officers.end()) continue;
+		if (keyed::luck(m_seed, offence.offender, day, (uint32_t)keyed::purpose::BREACH_NOTICED) >= m_settings.rule_noticed) continue;
+		free->busy_until = moment.count + (uint32_t)std::llround(m_settings.rule_minutes); //by the clock, whatever the level
+		on(moment.count).rules_noticed++;
+		if (keyed::luck(m_seed, offence.offender, day, (uint32_t)keyed::purpose::BREACH_FINED) >= m_settings.rule_fined) continue; //a warning
+		on(moment.count).rules_fined++;
+		if (view.money != nullptr) view.money->take(offence.offender, m_settings.rule_fine);
+		if (view.approval != nullptr) view.approval->nudge(offence.offender, approval_part::FAIRNESS, -m_settings.rule_fairness);
+		view.governance->made_to_keep(agent, view.places);
 	}
 }
 
