@@ -159,6 +159,7 @@ void Police::arrest(size_t person, uint32_t count, const police_view& view)
 	double hours = m_settings.held_from + luck * (m_settings.held_to - m_settings.held_from);
 	m_held.push_back({ (uint32_t)person, station, count, count + (uint32_t)std::llround(hours * 60) });
 	on(count).held = (uint32_t)m_held.size();
+	if (leaves_no_adult(person, view)) on(count).no_adult_at_home++;
 }
 
 //One holding ends everything that the police have against them, however far along, in one way
@@ -193,6 +194,48 @@ void Police::release(size_t which, uint32_t count, const police_view& view)
 	if (agent.get_inside() == (int)one.police_station) view.places.leave(agent);
 	view.behaviour.let_go(one.person);
 	on(count).held = (uint32_t)m_held.size();
+}
+
+void Police::note_infections(const std::vector<Agent*>& caught, uint32_t count, const police_view& view)
+{
+	for (const Agent* agent : caught)
+	{
+		int inside = agent->get_inside();
+		if (inside != NOWHERE && view.places.at((size_t)inside).is_a_police_station()) on(count).caught_in_station++;
+	}
+}
+
+void Police::count_those_held(const crime_moment& moment, const police_view& view)
+{
+	for (detainee& one : m_held)
+	{
+		if (!one.infectious && view.agents[one.person]->get_infection_state() == Agent::infection_state::INFECTED)
+		{
+			one.infectious = true;
+			on(moment.count).held_infectious++;
+		}
+		bool attended = std::any_of(m_officers.begin(), m_officers.end(), [&](const officer& who)
+		{
+			return who.police_station == one.police_station && on_duty(who, moment, view);
+		});
+		if (!attended) on(moment.count).hours_with_no_officer += 1.0 / 60;
+	}
+}
+
+//A home with a child in it, where every other grown-up alive is held or in a bed
+bool Police::leaves_no_adult(size_t person, const police_view& view) const
+{
+	const uint32_t ADULT = 18;
+	int house = m_people[person].house;
+	if (house == NOWHERE) return false;
+	bool child = false;
+	for (size_t other = 0; other < m_people.size(); other++)
+	{
+		if (other == person || m_people[other].house != house || dead(*view.agents[other])) continue;
+		if (m_people[other].age < ADULT) child = true;
+		else if (!view.behaviour.held(other) && !view.agents[other]->in_a_bed()) return false;
+	}
+	return child;
 }
 
 void Police::end_what_is_over(uint32_t count, const Crime&, const police_view& view)
@@ -424,4 +467,5 @@ void Police::work(const crime_moment& moment, const Crime& crime, const police_v
 		}
 	}
 	for (officer* who : working) a_minute_of(*who, moment.count, crime);
+	count_those_held(moment, view); //with this minute's arrests among them
 }

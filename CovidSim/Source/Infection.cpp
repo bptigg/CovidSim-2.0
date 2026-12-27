@@ -291,7 +291,9 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 		double close_by = place.air.close * crowd / (double)room;
 		//The scaling stands for the contacts the model does not draw. A car is like a home in having none: everyone in
 		//it is in the model, and they are all in reach of one another.
-		double outside_the_home = place.is_a_home() || place.car ? 1.0 : m_disease.outside_the_home;
+		//A police station is one office that officers and those held share, with its own figure in place of the scaling.
+		double outside_the_home = place.is_a_home() || place.car ? 1.0
+			: place.is_a_police_station() ? m_station_spread : m_disease.outside_the_home;
 		double in_a_room = m_disease.infection_chance * outside_the_home * breath;
 		in_a_room *= open_to_the_sky(place.type) && !place.vehicle
 			? m_disease.outdoor_multiplier * close_by

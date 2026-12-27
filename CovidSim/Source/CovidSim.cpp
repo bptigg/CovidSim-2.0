@@ -161,6 +161,23 @@ int main(int argc, char* argv[])
 			<< " cases taken on, " << closed << " closed, " << waiting << " waiting for an arrest";
 		if (!simulation.police->ever_bound()) std::cout << "; police capacity never bound";
 		std::cout << std::endl;
+		police_day total;
+		for (const police_day& one : simulation.police->days())
+		{
+			total.arrests += one.arrests;
+			total.no_action += one.no_action;
+			total.fined += one.fined;
+			total.prison += one.prison;
+			total.rules_noticed += one.rules_noticed;
+			total.rules_fined += one.rules_fined;
+		}
+		std::cout << "Police: " << total.arrests << " arrests; cases ended " << total.no_action << " with no further action, " << total.fined
+			<< " with a fine, " << total.prison << " for prison; " << total.rules_noticed << " breaches noticed, " << total.rules_fined
+			<< " fined" << std::endl;
+		std::cout << "Police: deterrence strength (level x officer hours a week / residents) / (0.5 x 80 / 600) = ("
+			<< simulation.police->plan().level << " x " << simulation.police->officer_hours_a_week() << " / " << simulation.population.people.size()
+			<< ") / (0.5 x 80 / 600) = " << simulation.police->deterrence_strength() << "; the pushed part of crime is multiplied by "
+			<< simulation.police->deterrence() << std::endl;
 	}
 
 	if (!options.town.changes.empty())

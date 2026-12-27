@@ -15,6 +15,7 @@
 
 #include "Simulation.h"
 #include "crime_rates.h"
+#include "Police.h"
 
 int main(int argc, char** argv)
 {
@@ -97,7 +98,10 @@ int main(int argc, char** argv)
 		else std::cout << "Average approval: off\n";
 		std::cout << "Reporting rates:";
 		for (size_t o = 0; o < DRAWN; o++) std::printf(" %s %g", name_of((offence)o), town.crime.reports[o]);
-		std::printf(", arson %g\nPolice level and priorities: none in C1\n", town.crime.reports_arson);
+		std::printf(", arson %g\n", town.crime.reports_arson);
+		if (town.crime.police) std::printf("Police: level %g, deterrence %g. Solve with deterrence 0 unless that is meant to be in the rates.\n",
+			plan_for(town.crime, true).level, town.crime.deterrence);
+		else std::cout << "Police: off\n";
 	}
 	std::printf("%d runs of %d days, %u people. Offences per 1,000 people a year%s:\n", numbers[0], numbers[1], town.people,
 		told ? "" : " (with no government nothing is recorded)");

@@ -748,6 +748,7 @@ TEST("police: a run writes what the police did, warns of a town with no station,
 			return false;
 		};
 		CHECK_EQUAL(said("Police: "), town > 0);
+		CHECK_EQUAL(said("(level x officer hours a week / residents) / (0.5 x 80 / 600)"), town > 0);
 		CHECK_EQUAL(said("no police station"), town == 2);
 		CHECK_EQUAL(said("not recorded"), town == 2);
 		if (town == 2) CHECK(said("police capacity never bound"));
@@ -756,8 +757,9 @@ TEST("police: a run writes what the police did, warns of a town with no station,
 		if (town == 0 || files["police.csv"].empty() || files["police cases.csv"].empty()) continue;
 
 		const std::vector<std::string>& daily = files["police.csv"];
-		CHECK(daily[0].rfind("day,taken on,open,officer hours,hours working,minutes bound,days waiting,nothing to go on,withdrawn,"
-			"not identified,not caught,suspect died,out of time,arrests,held,no action,fined,prison", 0) == 0);
+		CHECK_EQUAL(daily[0], "day,taken on,open,officer hours,hours working,minutes bound,days waiting,nothing to go on,withdrawn,"
+			"not identified,not caught,suspect died,out of time,arrests,held,no action,fined,prison,hours held with no officer,"
+			"held infectious,caught in the station,no adult left at home,pay lost,rules noticed,rules fined");
 		CHECK_EQUAL(daily.size(), 3u);
 		for (const std::string& line : daily) CHECK_EQUAL(std::count(line.begin(), line.end(), ','), std::count(daily[0].begin(), daily[0].end(), ','));
 		const std::vector<std::string>& cases = files["police cases.csv"];
@@ -1618,4 +1620,75 @@ TEST("police: warnings alone change nothing that anyone does, however often or h
 	}
 	CHECK(run(1, 0.8, 1, seen, list) != unwatched);
 	CHECK(seen > 0);
+}
+
+TEST("police: someone held who is infectious can infect an officer, the more so with the multiplier")
+{
+	auto caught = [](double chance, double spread)
+	{
+		desk town([&](crime_settings& c) { c.station_spread = spread; c.held_from = c.held_to = 24; }, 2, true,
+			[&](simulation_options& options) { options.town.disease.infection_chance = chance; });
+		Simulation& simulation = town.simulation;
+		size_t who = town.others[0];
+		go_home(town, who);
+		town.police().arrest(who, EIGHT, town.acting());
+		town.on(0);
+		Agent& officer = town.agent(town.officers[0]);
+		size_t times = 0;
+		for (int i = 0; i < 4000; i++)
+		{
+			town.agent(who).set_infection_state(Agent::infection_state::INFECTED);
+			officer.set_infection_state(Agent::infection_state::SUCEPTIBLE);
+			simulation.infection->run_infection(Infection::infection_type::EVERYWHERE);
+			town.police().note_infections(simulation.infection->just_caught_it(), EIGHT, town.acting());
+			//by the list, as one caught before may fall ill on a later count, whatever their state was put back to
+			const std::vector<Agent*>& fresh = simulation.infection->just_caught_it();
+			times += std::find(fresh.begin(), fresh.end(), &officer) != fresh.end();
+		}
+		uint32_t noted = 0;
+		for (const police_day& day : town.police().days()) noted += day.caught_in_station;
+		CHECK_EQUAL((size_t)noted, times);
+		return times;
+	};
+	CHECK(caught(1, 1) > 0);
+	size_t alone = caught(0.02, 1), many = caught(0.02, 28);
+	std::cout << "    an officer caught it " << alone << " times in 4000 at 1, " << many << " at 28\n";
+	CHECK(many > alone * 10);
+}
+
+TEST("police: hours held with no officer in, those held while infectious and homes left with no grown-up are counted")
+{
+	desk town([](crime_settings& c) { c.held_from = c.held_to = 24; });
+	Simulation& simulation = town.simulation;
+	const std::vector<person_plan>& people = simulation.population.people;
+	//a grown-up who is the only one in a house with a child in it
+	size_t parent = people.size();
+	for (size_t i = 0; i < people.size() && parent == people.size(); i++)
+	{
+		if (people[i].age < 18 || people[i].house == NOWHERE) continue;
+		size_t adults = 0, children = 0;
+		for (size_t other = 0; other < people.size(); other++)
+		{
+			if (people[other].house == people[i].house) (people[other].age < 18 ? children : adults)++;
+		}
+		if (children > 0 && adults >= 1) parent = i;
+	}
+	CHECK(parent < people.size());
+	if (parent == people.size()) return;
+	//the other grown-ups there are in bed, if there are any
+	for (size_t other = 0; other < people.size(); other++)
+	{
+		if (other != parent && people[other].house == people[parent].house && people[other].age >= 18) town.agent(other).set_in_hospital(true);
+	}
+	go_home(town, parent);
+	town.agent(parent).set_infection_state(Agent::infection_state::INFECTED);
+	town.police().arrest(parent, EIGHT, town.acting());
+	town.work(EIGHT, EIGHT + 60);
+	town.on(0);
+	town.work(EIGHT + 60, EIGHT + 120);
+	const police_day& day = town.police().days()[0];
+	CHECK(std::abs(day.hours_with_no_officer - 1) < 0.001);
+	CHECK_EQUAL(day.held_infectious, 1u);
+	CHECK_EQUAL(day.no_adult_at_home, 1u);
+	CHECK_EQUAL(day.held, 1u);
 }

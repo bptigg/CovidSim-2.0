@@ -22,6 +22,7 @@ class Infection
 {
 private:
 	disease_profile m_disease;
+	double m_station_spread = 1;
 	uint32_t m_metres_per_square = 50;
 	std::shared_ptr<Enviroment> m_world = NULL;
 
@@ -50,6 +51,7 @@ public:
 	void run_infection(infection_type type);
 	void set_disease(const disease_profile& disease) { m_disease = disease; }
 	void set_square_size(uint32_t metres) { m_metres_per_square = metres; } //how much ground one grid square covers
+	void set_station_spread(double times) { m_station_spread = times; }    //in a police station, instead of outside_the_home
 	void set_places(const Places* places) { m_places = places; } //where indoor spread happens; none by default
 
 	//The people the run starts with, who are already infectious.

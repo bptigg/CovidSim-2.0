@@ -71,6 +71,7 @@ struct detainee
 	uint32_t person = 0;
 	size_t police_station = 0;
 	uint32_t since = 0, until = 0; // minute counts
+	bool infectious = false;       // at some time while held
 };
 
 // What happened on one day.
@@ -86,6 +87,10 @@ struct police_day
 	uint32_t no_action = 0, fined = 0, prison = 0; // cases, by how they ended
 	double pay_lost = 0;                           // days' pay missed by those held
 	uint32_t rules_noticed = 0, rules_fined = 0;   // breaches of infection rules; those noticed and not fined were warned
+	double hours_with_no_officer = 0;              // hours that someone was held with no officer on duty there, added up
+	uint32_t held_infectious = 0;                  // people, counted the day it is first true of each holding
+	uint32_t caught_in_station = 0;                // infections caught in a police station, officers' among them
+	uint32_t no_adult_at_home = 0;                 // arrests that left a child's home with no grown-up up and about
 };
 
 // The town, which arrests change.
@@ -127,6 +132,9 @@ public:
 	// Call once a minute, after what was done this minute has taken effect: a free officer may notice a rule being broken.
 	void catch_breaches(const crime_moment& moment, const Crime& crime, const police_view& view);
 
+	// Call once a minute, with whoever has just caught it.
+	void note_infections(const std::vector<Agent*>& caught, uint32_t count, const police_view& view);
+
 	const std::vector<police_case>& cases() const { return m_cases; }
 	const std::vector<officer>& officers() const { return m_officers; }
 	const std::vector<detainee>& held() const { return m_held; }
@@ -162,6 +170,8 @@ private:
 	int choose(const police_view& view) const; // the case the next free officer takes, or NOWHERE
 	void release(size_t which, uint32_t count, const police_view& view); // the one so far down those held
 	void miss_shifts(const crime_moment& moment, const police_view& view);
+	void count_those_held(const crime_moment& moment, const police_view& view);
+	bool leaves_no_adult(size_t person, const police_view& view) const;
 	void a_minute_of(officer& one, uint32_t count, const Crime& crime);
 	void close(size_t which, case_end end, uint32_t count);
 	void free_the_officer(police_case& one);

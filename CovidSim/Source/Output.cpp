@@ -122,14 +122,17 @@ void output::write_police(const Police& police)
 {
 	std::ofstream daily(m_filepath + "/police.csv");
 	daily << "day,taken on,open,officer hours,hours working,minutes bound,days waiting,nothing to go on,withdrawn,not identified,"
-		"not caught,suspect died,out of time,arrests,held,no action,fined,prison\n";
+		"not caught,suspect died,out of time,arrests,held,no action,fined,prison,hours held with no officer,held infectious,"
+		"caught in the station,no adult left at home,pay lost,rules noticed,rules fined\n";
 	for (size_t day = 0; day < police.days().size(); day++)
 	{
 		const police_day& one = police.days()[day];
 		daily << day << ',' << one.taken_on << ',' << one.open << ',' << one.officer_hours << ',' << one.hours_working << ','
 			<< one.minutes_bound << ',' << one.days_waiting << ',' << one.nothing_to_go_on << ',' << one.withdrawn << ','
 			<< one.not_identified << ',' << one.not_caught << ',' << one.suspect_died << ',' << one.out_of_time << ','
-			<< one.arrests << ',' << one.held << ',' << one.no_action << ',' << one.fined << ',' << one.prison << '\n';
+			<< one.arrests << ',' << one.held << ',' << one.no_action << ',' << one.fined << ',' << one.prison << ','
+			<< one.hours_with_no_officer << ',' << one.held_infectious << ',' << one.caught_in_station << ',' << one.no_adult_at_home << ','
+			<< one.pay_lost << ',' << one.rules_noticed << ',' << one.rules_fined << '\n';
 	}
 
 	std::ofstream cases(m_filepath + "/police cases.csv"); //-1 for whatever has not happened, and a suspect there is none of

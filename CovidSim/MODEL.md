@@ -701,7 +701,33 @@ said), then those with a named suspect, then the oldest. A job takes its minutes
 1. Screening. Where nobody saw the offender there is one small chance of finding a suspect; otherwise the case closes.
 2. Casework. As it begins the victim may drop it, never for arson or where there is no victim. At its end a suspect is
    named if there is one already or if one can be found.
-3. The case waits to be arrested for.
+3. Arrest. An officer takes the case when the suspect is indoors, not at work, not in anything that moves, a bus stop or a
+   hospital, not waiting for a lift and not needing a bed. The suspect is put straight into the nearest station with a free
+   cell; the officer's journey is not drawn. That takes `crime.arrest_minutes`.
+
+**While held**, from `crime.held_from` to `crime.held_to` hours and never over 24, someone works, visits, meets and offends
+nowhere, forgets what they had arranged, and loses a day's pay for each shift that begins, whatever the job. Someone who
+falls badly ill is let out at once.
+
+**What becomes of them** is one draw when the holding ends, and settles every open case with that suspect. A share
+`crime.punished` are fined `crime.fine` days' pay or given a prison result, the rest let go. Prison, `crime.prison` of all
+holdings, is only for burglary, arson, an assault that injured (which needs `crime.effects`) or someone fined or given
+prison before. There is no prison yet, so a prison result is written down and the person let go.
+
+**Rule fines** (`crime.rule_fines`, with a government and `crime.breaches`). A breach that begins away from home may be
+noticed by an officer with nothing to do, and is never queued. A warning changes nothing; a fine costs `crime.rule_fine`
+days' pay, makes the person feel less fairly treated, and has them keep the rules again at once.
+
+**Deterrence** (`crime.deterrence`, 0 unless asked) takes off the part of offending that comes from being pushed to it,
+never what people would do anyway, by
+`1 - min(1, deterrence x (level x officer hours a week / residents) / (0.5 x 80 / 600))`.
+**Reporting** can fall with approval (`crime.reports_by_approval`, 0 unless asked): the victim's, or the household's
+grown-ups', or the town's.
+
+**Infection.** Officers and those held share one room. Its figure for places outside the home is `crime.station_spread`,
+1 unless said, in place of the disease's usual 28: try both.
+
+A case with no arrest yet waits.
 
 A case that no officer has touched for `crime.case_days` closes. With no government the level is 0.5, violence comes
 first and there are no rule fines, whatever the scenario says.
@@ -713,7 +739,9 @@ reported, so changing an unknown offender changes nothing that the police have.
 **A higher level looks free** only because the rest of an officer's day is not modelled. Say so beside any result that
 compares levels.
 
-`police.csv` has each day and `police cases.csv` each case. Neither is from the true list. "Police capacity never bound"
+`police.csv` has each day and `police cases.csv` each case. "Days waiting" is 1 on a day when some case that could be
+worked had no officer; "hours held with no officer" adds up each person's. The base rates have not been solved again with
+police, and are to be later. No scenario file turns police on until there is a prison. Neither is from the true list. "Police capacity never bound"
 at the end of a run means that no case ever waited for an officer who was on duty and busy. Hardly any of these numbers
 has a source.
 
@@ -771,8 +799,8 @@ bed, and hospital and death totals by age stay as they are now. It is built afte
 
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
 
-**The rest of crime (TBC).** Crime is counted, and does harm (see "Crime"). Still to come: police who
-work out who did it and arrest them, prison, and unrest and riots. The government will be told of recorded crime only.
+**The rest of crime (TBC).** Crime is counted, does harm and is policed (see "Crime" and "Police"). Still to come:
+prison, and unrest and riots. The government will be told of recorded crime only.
 
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
 social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the

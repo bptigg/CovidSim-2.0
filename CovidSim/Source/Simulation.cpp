@@ -77,6 +77,7 @@ Simulation::Simulation(const simulation_options& options)
 	infection->set_disease(options.town.disease);
 	infection->set_places(&places);
 	infection->set_square_size(options.town.metres_per_square);
+	infection->set_station_spread(options.town.crime.station_spread); //police or none, as the building is there either way
 
 	//Children catch it less readily than adults and pass on less of it, and the old catch it a little more readily.
 	//The figures are from studies of COVID-19, where they were among the most argued over of all, and they are
@@ -390,6 +391,10 @@ void Simulation::step()
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
 	if (harm != nullptr) harm->note_infections(m_minute_count, infection->just_caught_it(), governance.get(), agents);
+	if (police != nullptr)
+	{
+		police->note_infections(infection->just_caught_it(), m_minute_count, { places, *world, cars, behaviour, agents });
+	}
 	world->update_world_clock();
 	m_minute_count++;
 }
