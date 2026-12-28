@@ -137,6 +137,14 @@ public:
 	// Call once a minute, with whoever has just caught it.
 	void note_infections(const std::vector<Agent*>& caught, uint32_t count, const police_view& view);
 
+	// Gives someone other hours in the police's own copy of the plan, by which missed shifts are counted.
+	void set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days)
+	{
+		m_people[person].shift_starts = starts;
+		m_people[person].shift_ends = ends;
+		m_people[person].rest_days = rest_days;
+	}
+
 	const std::vector<police_case>& cases() const { return m_cases; }
 	const std::vector<officer>& officers() const { return m_officers; }
 	const std::vector<detainee>& held() const { return m_held; }

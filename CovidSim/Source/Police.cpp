@@ -64,6 +64,8 @@ Police::Police(const scenario& town, const Places& places, const population_plan
 	{
 		const person_plan& person = population.people[i];
 		if (!person.staff || person.daily_place == NOWHERE || !places.at((size_t)person.daily_place).is_a_police_station()) continue;
+		//the prison's guards go in and out by the station, and are no officers of it
+		if (std::binary_search(population.guards.begin(), population.guards.end(), (uint32_t)i)) continue;
 		m_officers.push_back({ (uint32_t)i, (size_t)person.daily_place });
 		uint32_t shift = (person.shift_ends + MINUTES_IN_DAY - person.shift_starts) % MINUTES_IN_DAY;
 		for (int day = 0; day < 7; day++)

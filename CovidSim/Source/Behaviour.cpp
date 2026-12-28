@@ -515,6 +515,14 @@ void Behaviour::set_caution_for_everyone(double caution)
 	for (resident& who : m_people) who.traits.caution = caution;
 }
 
+void Behaviour::set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days)
+{
+	person_plan& plan = m_people[person].plan;
+	plan.shift_starts = starts;
+	plan.shift_ends = ends;
+	plan.rest_days = rest_days;
+}
+
 bool Behaviour::working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
 	const resident& who = m_people[person];

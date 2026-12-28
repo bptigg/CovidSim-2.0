@@ -416,3 +416,233 @@ TEST("prison: outsiders and townspeople take each other's beds")
 	CHECK_EQUAL(second.get_inside(), (int)prison);
 	CHECK_EQUAL(simulation.prison->turned_away(), 1u);
 }
+
+namespace
+{
+	// Homes and an office at one end of a long town and the police station at the other, so that guards have a way to go.
+	simulation_options long_town(bool by_bus, bool by_car, bool early)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		std::vector<std::string> commands = { "set grid_size 120", "fill house 0 0 9 4", "place work 5 8 staff=100 capacity=100",
+			"place police 115 2 staff=2 capacity=2", "set ages 0,0,100,0,0", "set behaviour timetable",
+			std::string("set cars.owned ") + (by_car ? "1" : "0"), std::string("set travel.leave_early_for_work ") + (early ? "on" : "off"),
+			"set disease.infection_chance 0", "set crime.offences on", "set crime.police on", "set crime.rates 0,0.001,0,0,0,0,0,0" };
+		if (by_bus)
+		{
+			commands.insert(commands.end(), { "station 5 5 bus staff=0 capacity=200", "station 113 4 bus staff=0 capacity=200",
+				"line Long bus colour=2e8b57", "stop Long 5 5", "stop Long 113 4" });
+		}
+		for (const std::string& command : commands)
+		{
+			std::string problem = run_command(editor, command, out);
+			if (!problem.empty()) CHECK_EQUAL(command + ": " + problem, "");
+		}
+		simulation_options options;
+		options.seed = 5;
+		options.town = editor.town();
+		options.town.people = 100;
+		return options;
+	}
+
+	const person_plan& plan_of(const Simulation& simulation, size_t person) { return simulation.population.people[person]; }
+}
+
+TEST("prison: five townspeople guard it, and are otherwise the same town")
+{
+	for (uint32_t seed : { 17u, 18u })
+	{
+		simulation_options options = prison_town();
+		options.seed = seed;
+		Simulation with(options);
+		options.town.crime.prison_on = false;
+		Simulation without(options);
+		CHECK_EQUAL(with.population.guards.size(), 5u);
+		CHECK_EQUAL(without.population.guards.size(), 0u);
+		size_t different = 0, jobs = 0;
+		for (size_t i = 0; i < 200; i++)
+		{
+			const person_plan& now = plan_of(with, i), & before = plan_of(without, i);
+			different += now.age != before.age || now.house != before.house || with.behaviour.friends_of(i) != without.behaviour.friends_of(i);
+			bool guard = std::binary_search(with.population.guards.begin(), with.population.guards.end(), (uint32_t)i);
+			if (!guard) jobs += now.daily_place != before.daily_place || now.staff != before.staff || now.shift_starts != before.shift_starts;
+			else
+			{
+				CHECK(now.staff && now.age >= 18 && now.age <= 64);
+				CHECK(with.places.at((size_t)now.daily_place).is_a_police_station());
+				CHECK_EQUAL((int)with.places.at((size_t)before.daily_place).type, (int)building_type::GENERIC_WORK);
+				CHECK(with.prison->guard(i));
+				CHECK_EQUAL(with.prison->gate(i), (size_t)now.daily_place);
+			}
+		}
+		CHECK_EQUAL(different, 0u);
+		CHECK_EQUAL(jobs, 0u);
+		//nobody counts them as police
+		CHECK_EQUAL(with.police->officers().size(), without.police->officers().size());
+		CHECK_EQUAL(with.police->deterrence_strength(), without.police->deterrence_strength());
+		CHECK_EQUAL(with.police->officer_hours_a_week(), without.police->officer_hours_a_week());
+		for (const officer& one : with.police->officers()) CHECK(!with.prison->guard(one.person));
+	}
+}
+
+TEST("prison: guards take the week's shifts strictly in turn")
+{
+	for (uint32_t guards : { 1u, 2u, 4u, 5u, 12u, 40u })
+	{
+		const uint32_t seats = std::max(5u, guards), at_once = std::max(1u, seats / 5);
+		std::vector<int> turns(guards);
+		size_t wrong = 0;
+		std::vector<bool> was(guards);
+		for (uint64_t slot = 0; slot < 21 * (uint64_t)seats; slot++)
+		{
+			uint32_t on = 0;
+			for (uint32_t which = 0; which < guards; which++)
+			{
+				bool now = guard_on_duty(which, guards, slot);
+				on += now;
+				turns[which] += now;
+				wrong += now && was[which]; // twice running
+				was[which] = now;
+			}
+			wrong += guards >= 5 ? on != at_once : on > 1;
+		}
+		CHECK_EQUAL(wrong, 0u);
+		//the empty seats of a town with fewer than five are empty, and everyone does as much as anyone
+		for (int each : turns) CHECK_EQUAL(each, turns[0]);
+		if (guards < 5) CHECK_EQUAL(turns[0], 21);
+	}
+	CHECK(!guard_on_duty(0, 0, 0));
+	simulation_options none = prison_town();
+	none.town.crime.prison_staff = 0;
+	Simulation simulation(none);
+	step(simulation, A_DAY);
+	CHECK(simulation.population.guards.empty());
+	//a town with too few to take on has those there are, and says so
+	simulation_options many = prison_town();
+	many.town.crime.prison_staff = 150;
+	Simulation short_of_them(many);
+	CHECK(short_of_them.population.guards.size() < 150 && short_of_them.population.guards.size() > 5);
+	CHECK(!short_of_them.prison->warnings().empty());
+}
+
+TEST("prison: with staff leaving early no hour is empty, and without it the gaps are counted")
+{
+	for (bool early : { true, false })
+	{
+		Simulation simulation(long_town(false, false, early));
+		if (simulation.prison == nullptr) return CHECK(simulation.prison != nullptr);
+		const int prison = (int)simulation.prison->place();
+		size_t empty_hours = 0;
+		for (int hour = 0; hour < 14 * 24; hour++)
+		{
+			bool any = false;
+			for (int minute = 0; minute < 60; minute++)
+			{
+				simulation.step();
+				for (uint32_t guard : simulation.population.guards)
+				{
+					const Agent& agent = *simulation.agents[guard];
+					any = any || (agent.get_inside() == prison && agent.working_here());
+				}
+			}
+			if (hour >= 8 && !any) empty_hours++;
+		}
+		if (early) CHECK_EQUAL(empty_hours, 0u);
+		else CHECK(simulation.prison->minutes_unguarded() > 8 * 60);
+		CHECK(simulation.prison->guard_minutes() > 0);
+	}
+}
+
+TEST("prison: every guard gets to work and home again, on foot, by bus and by car")
+{
+	for (int how : { 0, 1, 2 })
+	{
+		Simulation simulation(long_town(how == 1, how == 2, true));
+		if (simulation.prison == nullptr) return CHECK(simulation.prison != nullptr);
+		const int prison = (int)simulation.prison->place();
+		const std::vector<uint32_t> guards = simulation.population.guards;
+		CHECK_EQUAL(guards.size(), 5u);
+		std::vector<bool> inside(100), due_home(100);
+		std::vector<int> shifts(100), left(100);
+		size_t never_got_home = 0, rode_the_bus = 0, drove = 0;
+		for (int minute = 0; minute < 10 * 1440; minute++)
+		{
+			simulation.step();
+			for (uint32_t guard : guards)
+			{
+				const Agent& agent = *simulation.agents[guard];
+				const int in = agent.get_inside();
+				if (in != NOWHERE && simulation.places.at((size_t)in).car) drove++;
+				else if (in != NOWHERE && simulation.places.at((size_t)in).vehicle) rode_the_bus++;
+				if (in == prison && !inside[guard])
+				{
+					never_got_home += due_home[guard];
+					due_home[guard] = false;
+					shifts[guard]++;
+				}
+				if (in != prison && inside[guard])
+				{
+					due_home[guard] = true;
+					left[guard] = minute;
+				}
+				inside[guard] = in == prison;
+				if (due_home[guard] && in == (int)simulation.population.houses[(size_t)plan_of(simulation, guard).house]) due_home[guard] = false;
+				if (due_home[guard] && minute - left[guard] > 8 * 60)
+				{
+					never_got_home++;
+					due_home[guard] = false;
+				}
+			}
+		}
+		CHECK_EQUAL(never_got_home, 0u);
+		for (uint32_t guard : guards) CHECK(shifts[guard] >= 5); // a turn every fifth shift
+		CHECK_EQUAL(rode_the_bus > 0, how == 1);
+		CHECK_EQUAL(drove > 0, how == 2);
+	}
+}
+
+TEST("prison: a guard with no home does not stay inside when the shift is over")
+{
+	simulation_options options = long_town(false, false, true);
+	options.town.people = 120; // more than the fifty houses, of four, would hold
+	options.town.crime.prison_staff = 40;
+	for (scenario_building& building : options.town.buildings) if (building.type == building_type::HOUSE) building.capacity = 1;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(simulation.prison != nullptr);
+	std::vector<uint32_t> homeless;
+	for (uint32_t guard : simulation.population.guards) if (plan_of(simulation, guard).house == NOWHERE) homeless.push_back(guard);
+	CHECK(!homeless.empty());
+	const int prison = (int)simulation.prison->place();
+	std::vector<int> running(120);
+	int longest = 0;
+	for (int minute = 0; minute < 5 * 1440; minute++)
+	{
+		simulation.step();
+		for (uint32_t guard : homeless)
+		{
+			running[guard] = simulation.agents[guard]->get_inside() == prison ? running[guard] + 1 : 0;
+			longest = std::max(longest, running[guard]);
+		}
+	}
+	CHECK(longest > 0);
+	CHECK(longest <= 10 * 60);
+}
+
+TEST("prison: a guard held at their own station is not at work")
+{
+	Simulation simulation(long_town(false, false, true));
+	if (simulation.prison == nullptr || simulation.population.guards.empty()) return CHECK(false);
+	const size_t guard = simulation.population.guards.front(), gate = simulation.prison->gate(guard);
+	size_t on_duty = 0;
+	for (int minute = 0; minute < 3 * 1440; minute++)
+	{
+		simulation.step();
+		if (!simulation.behaviour.working_now(guard, (int)gate, simulation.minute_of_day(), simulation.day())) continue;
+		on_duty++;
+		simulation.behaviour.hold(guard, gate);
+		CHECK(!simulation.behaviour.working_now(guard, (int)gate, simulation.minute_of_day(), simulation.day()));
+		break;
+	}
+	CHECK(on_duty > 0);
+}

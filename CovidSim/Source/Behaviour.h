@@ -141,6 +141,9 @@ public:
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
+	// Gives someone other hours, at the same place, and other days off: one bit per day, Monday first.
+	void set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days);
+
 	//Forgets what friends arranged once it is over, so that a long run does not fill up with old evenings. Called once
 	//a minute, and has a look round once an hour.
 	void clear_away_meet_ups(uint32_t minute_count);

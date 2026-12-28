@@ -14,6 +14,10 @@ Simulation::Simulation(const simulation_options& options)
 	routes = Routes(options.town);
 	roads = RoadOrders(options.town);
 	population = plan_population(options.town, places);
+	const crime_settings& asked = options.town.crime;
+	bool imprisons = asked.offences && asked.police && asked.prison_on;
+	//before anything that goes by where people work
+	if (imprisons) hire_guards(population, places, size_of_prison(asked, (uint32_t)people).staff, options.seed);
 	for (int i = 0; i < people; i++)
 	{
 		agents.push_back(std::make_shared<Agent>());
@@ -69,9 +73,7 @@ Simulation::Simulation(const simulation_options& options)
 	transport = Transport(options.town, places, routes);
 	cars = Cars(options.town, places, population, routes);
 	//after every place there is, so that none of them changes its number
-	const crime_settings& asked = options.town.crime;
 	size_t prison_place = 0;
-	bool imprisons = asked.offences && asked.police && asked.prison_on;
 	if (imprisons)
 	{
 		std::pair<uint32_t, uint32_t> square(0, 0);
@@ -122,7 +124,7 @@ Simulation::Simulation(const simulation_options& options)
 	}
 
 	//the outsiders last of all, so that the town's people are drawn the same way with a prison or without
-	if (imprisons) prison = std::make_unique<Prison>(options.town, prison_place, places, options.seed);
+	if (imprisons) prison = std::make_unique<Prison>(options.town, prison_place, places, population, behaviour, *police, options.seed);
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 	if (prison != nullptr)
@@ -271,7 +273,7 @@ void Simulation::step()
 {
 	change_the_town();
 	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
-	if (prison != nullptr) prison->start_the_minute(places);
+	if (prison != nullptr) prison->start_the_minute(m_minute_count, places, behaviour, *police);
 	//let go before the cars are run and anyone moves
 	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
 	if (prison != nullptr) prison->see_to_beds(places, minute_of_day(), day());
@@ -316,10 +318,24 @@ void Simulation::step()
 		}
 		wanted = heading_for;
 
+		//A guard on duty who has reached their police station is moved into the prison, and works the shift there
+		if (prison != nullptr && prison->guard(i) && wanted == (int)prison->gate(i) && behaviour.working_now(i, wanted, minute, today)
+			&& !(agent.needs_care() && agent.ready_for_care()) && !agent.hurt())
+		{
+			const Places::building& gate = places.at((size_t)wanted);
+			if (agent.get_inside() == (int)prison->place() || agent.get_location() == std::pair<unsigned int, unsigned int>(gate.x, gate.y))
+			{
+				if (agent.get_inside() != (int)prison->place()) places.enter(prison->place(), agent, true); //leaving wherever they were
+				behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
+				continue;
+			}
+		}
+
 		if (wanted == NOWHERE)
 		{
 			//someone hurt with no home does not stay where they were when it happened
-			if (agent.hurt() || agent.in_injury_bed()) places.leave(agent);
+			//nor does a guard with no home stay in the prison after their shift
+			if (agent.hurt() || agent.in_injury_bed() || (prison != nullptr && agent.get_inside() == (int)prison->place())) places.leave(agent);
 			//nowhere to be: wander, as people did before there were buildings
 			agent.set_task_state(Agent::task_state::IDLE);
 			m_movement->update_agent(agents[i]);
@@ -408,6 +424,7 @@ void Simulation::step()
 	{
 		police->note_infections(infection->just_caught_it(), m_minute_count, { places, *world, cars, behaviour, agents });
 	}
+	if (prison != nullptr) prison->count_the_minute(agents);
 	world->update_world_clock();
 	m_minute_count++;
 }

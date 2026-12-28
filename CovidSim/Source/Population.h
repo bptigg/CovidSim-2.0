@@ -29,6 +29,8 @@ struct population_plan
 	// Place numbers, as Places counts them
 	std::vector<size_t> houses;
 	std::vector<size_t> workplaces; // everywhere with staff: shops and stations as well as offices and schools
+
+	std::vector<uint32_t> guards; // who guards the prison, in person order: see hire_guards in Prison.h
 };
 
 // Everyone in the town, in the order the simulation holds them. Uses the shared random generator.

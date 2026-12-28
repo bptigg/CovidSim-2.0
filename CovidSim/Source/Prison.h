@@ -12,8 +12,11 @@
 #include <vector>
 
 #include "Agent.h"
+#include "Behaviour.h"
 #include "Constants.h"
 #include "Places.h"
+#include "Police.h"
+#include "Population.h"
 #include "Scenario.h"
 
 // How big a town's prison is: what the scenario says, and where it says nothing, 20 places, 16 outsiders and 5 guards for
@@ -24,11 +27,21 @@ struct prison_size
 };
 prison_size size_of_prison(const crime_settings& settings, uint32_t people, std::vector<std::string>* warnings = nullptr);
 
+// Takes guards from the people who work in offices, aged 18 to 64, by keyed luck, and has them work at the police station
+// nearest home, where they go in and out. Call straight after the town is planned. With no station there are none.
+void hire_guards(population_plan& population, const Places& places, uint32_t many, uint32_t seed);
+
+// The week is cut into 8-hour slots, counted from the first minute, and the guards take them strictly in turn, a fifth of
+// them at a time. With fewer than five, the seats left over are empty.
+bool guard_on_duty(uint32_t which, uint32_t guards, uint64_t slot);
+
 class Prison
 {
 public:
-	// The place is the one that Places::add_prison made. The outsiders are made and put in it.
-	Prison(const scenario& town, size_t place, Places& places, uint32_t seed);
+	// The place is the one that Places::add_prison made, and the guards those that hire_guards took on. The outsiders are
+	// made and put in it, and each guard is given the hours of their first shift.
+	Prison(const scenario& town, size_t place, Places& places, const population_plan& population, Behaviour& behaviour,
+		Police& police, uint32_t seed);
 
 	size_t place() const { return m_place; }
 	const std::vector<std::shared_ptr<Agent>>& outsiders() const { return m_outsiders; }
@@ -36,14 +49,34 @@ public:
 	const prison_size& size() const { return m_size; }
 	const std::vector<std::string>& warnings() const { return m_warnings; }
 
-	// Call once a minute, before anyone moves: the dead are taken away.
-	void start_the_minute(Places& places);
+	bool guard(size_t person) const { return m_guard_of[person] != NOWHERE; }
+	size_t gate(size_t guard) const { return m_guards[(size_t)m_guard_of[guard]].gate; } // the police station they go in by
+
+	// Call once a minute, before anyone moves: the dead are taken away, and any guard whose shift has ended is given the
+	// hours of their next.
+	void start_the_minute(uint32_t minute_count, Places& places, Behaviour& behaviour, Police& police);
+	// Call once a minute, after everyone has moved.
+	void count_the_minute(const std::vector<std::shared_ptr<Agent>>& agents);
+	uint32_t guard_minutes() const { return m_guard_minutes; }         // spent inside on duty, all guards together
+	uint32_t minutes_unguarded() const { return m_minutes_unguarded; } // with nobody on duty inside
 	// Call once a minute: whoever needs a bed goes to the nearest hospital with one free, and back once they do not.
 	void see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day);
 
 	uint32_t turned_away() const { return m_turned_away; } // times an outsider needed a bed and there was none
 
 private:
+	struct officer_inside
+	{
+		uint32_t person;
+		size_t gate;
+		uint64_t slot; // the one they are in or are due for next
+	};
+	std::vector<officer_inside> m_guards; // in the order they take turns
+	std::vector<int> m_guard_of;          // for each person, their place in that, or NOWHERE
+	uint32_t m_guard_minutes = 0, m_minutes_unguarded = 0;
+
+	void give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Police& police); // the first from that slot on
+
 	size_t m_place;
 	prison_size m_size;
 	std::vector<std::string> m_warnings;
