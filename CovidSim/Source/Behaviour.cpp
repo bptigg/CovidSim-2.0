@@ -1052,7 +1052,7 @@ void Behaviour::pass_a_minute(size_t person, Agent& agent, uint32_t minute_count
 
 	//People meet people. Somewhere other than home, among others, now and then two of them come to know each other.
 	bool at_their_own_home = inside == who.plan.house;
-	//nor do the held, who must be asked first, before the dice are thrown
+	//nor do the held, either way round; whoever looks is asked first, before the dice are thrown
 	if (who.held_at == NOWHERE && inside != NOWHERE && !at_their_own_home && who.plan.age >= MAKES_THEIR_OWN_FRIENDS
 		&& who.friends.size() < KNOWS_AT_MOST && with_others && rng::Chance(MAKES_A_NEW_FRIEND))
 	{
@@ -1060,6 +1060,7 @@ void Behaviour::pass_a_minute(size_t person, Agent& agent, uint32_t minute_count
 		Agent* met = place.inside[(size_t)rng::Random_number(0, (int)place.inside.size())];
 		size_t them = (size_t)met->number();
 		if (them < m_people.size() && them != person && m_people[them].plan.age >= MAKES_THEIR_OWN_FRIENDS
+			&& m_people[them].held_at == NOWHERE
 			&& m_people[them].friends.size() < KNOWS_AT_MOST && could_be_friends(person, them)
 			&& std::find(who.friends.begin(), who.friends.end(), (uint32_t)them) == who.friends.end())
 		{

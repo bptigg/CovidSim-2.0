@@ -865,6 +865,30 @@ TEST("police: someone held stays where they are, and does none of what the free 
 	CHECK_EQUAL(home.size(), held.size());
 }
 
+TEST("police: nobody comes to know someone held")
+{
+	//officers and visitors are about the station, and get to know whoever else they find in it, but not those in the cells
+	simulation_options options = a_policed_town();
+	options.town.government.model = government_model::NONE;
+	options.government = nullptr;
+	Simulation simulation(options);
+	size_t police_station = station_in(simulation.places);
+	run(simulation, 600);
+	std::vector<size_t> held, friends;
+	for (size_t i = 0; i < simulation.population.people.size() && held.size() < 40; i++)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		if (plan.age < 18 || plan.daily_place == (int)police_station) continue;
+		lock_up(simulation, i, police_station);
+		held.push_back(i);
+		friends.push_back(simulation.behaviour.friends_of(i).size());
+	}
+	run(simulation, 4 * 1440);
+	size_t got_to_know = 0;
+	for (size_t j = 0; j < held.size(); j++) got_to_know += simulation.behaviour.friends_of(held[j]).size() - friends[j];
+	CHECK_EQUAL(got_to_know, 0u);
+}
+
 TEST("police: someone held forgets what they had arranged with friends")
 {
 	simulation_options options = a_policed_town();
