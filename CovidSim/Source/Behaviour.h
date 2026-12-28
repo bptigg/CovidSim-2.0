@@ -281,6 +281,7 @@ private:
 		CONSTANTS::DAY_OF_THE_WEEK day, const Places& places) const;
 	void answer_friends(size_t person, uint32_t minute_count, CONSTANTS::DAY_OF_THE_WEEK day, double weather,
 		const Places& places, const Agent& agent);
+	void drop_forbidden_meet_ups(size_t person, const Places& places);
 	bool off_to_meet(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 		double weather, const Places& places, const Agent& agent);
 	bool about_to_meet(const resident& who, uint32_t minute_count) const;

@@ -663,7 +663,12 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		return who.plan.house;
 	}
 
-	if (m_model == behaviour_model::RULES) answer_friends(person, minute_count, day, weather, places, agent);
+	if (m_model == behaviour_model::RULES)
+	{
+		//before work, a club or a sick bed can take up the minute, so that an order reaches what they have arranged at once
+		drop_forbidden_meet_ups(person, places);
+		answer_friends(person, minute_count, day, weather, places, agent);
+	}
 
 	//School and work come first, unless feeling ill keeps them in
 	bool due_at_work = who.plan.daily_place != NOWHERE && !who.plan.rests_on(day)

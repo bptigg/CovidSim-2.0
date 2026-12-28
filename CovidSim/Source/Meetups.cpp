@@ -260,6 +260,23 @@ void Behaviour::answer_friends(size_t person, uint32_t minute_count, CONSTANTS::
 	who.asked_to.clear();
 }
 
+//An order that rules out something arranged rules it out at once, however far off it is, so that nobody stays in for it
+//and it does not come back if the order is lifted. Whoever suggested it calls it off; anyone else just drops out.
+void Behaviour::drop_forbidden_meet_ups(size_t person, const Places& places)
+{
+	resident& who = m_people[person];
+	std::erase_if(who.meeting_up, [&](uint32_t which)
+	{
+		auto found = m_meet_ups.find(which);
+		if (found == m_meet_ups.end()) return true; //called off by someone else
+		meeting& plan = found->second;
+		if (may_meet(person) && !places.at((size_t)plan.where).shut()) return false;
+		if (plan.who.front() == person) m_meet_ups.erase(found);
+		else std::erase(plan.who, (uint32_t)person);
+		return true;
+	});
+}
+
 //Sets someone off to meet their friends when it is time to go, unless they think better of it. True if they went.
 bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 	double weather, const Places& places, const Agent& agent)
@@ -284,12 +301,10 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 			off_already = time_to_go(person, who.way_to_friends, appointment::what::MEET_UP, plan.where, (int)starts, minute_count, agent);
 			getting_there = (uint32_t)who.way_to_friends.minutes;
 		}
-		//An order that rules it out rules it out at once, however far off it is, so that nobody stays in for it.
-		bool forbidden = place.shut() || !may_meet(person);
 		//too early yet, or the doors are not open, in which case they give it a few minutes
 		bool wait_a_little = m_leave_in_time ? !off_already
 			: minute_count + getting_there < starts || !places.serving((size_t)plan.where, minute_of_day, day);
-		if (!forbidden && wait_a_little)
+		if (wait_a_little)
 		{
 			i++;
 			continue;
@@ -298,7 +313,7 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 		//They decide this once, now, rather than wondering every minute until they talk themselves out of it.
 		who.meeting_up.erase(who.meeting_up.begin() + (long)i);
 		bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
-		bool stays_away = forbidden || !willing_to_meet(person, feels_ill)
+		bool stays_away = !willing_to_meet(person, feels_ill)
 			|| (open_to_the_sky(place.type) && weather < BAD_WEATHER && rng::Chance(RAINED_OFF))
 			|| rng::Chance(LETS_FRIENDS_DOWN * (1.0 - who.traits.conscientiousness))
 			|| too_wary(person, minute_count, (uint32_t)plan.where, minute_count, keyed::purpose::WARY_TRIP);

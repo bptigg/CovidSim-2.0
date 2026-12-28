@@ -124,19 +124,24 @@ TEST("together: nobody who keeps to a ban on mixing meets up with friends")
 TEST("together: what friends had arranged is off as soon as it is banned, or its place is ordered shut")
 {
 	// Both orders come at midnight at the start of the fourth day, when there are evenings arranged for days to come.
+	//In the towns of the last two seeds somebody on nights has suggested one, and is at work when the order comes.
+	//Which seeds do that depends on the random streams of the compiler, so several are tried.
 	for (measure order : { measure::NO_MIXING, measure::SHUT_HOSPITALITY })
+	for (unsigned int seed : { 702, 703, 709 })
 	{
 		scenario town = sociable_town();
 		town.government.compliance = 1;
-		Simulation simulation(under(town, { order }, 702, 3));
+		Simulation simulation(under(town, { order }, seed, 3));
 		auto off = [&](const Behaviour::meeting& plan)
 		{
 			return order == measure::NO_MIXING || shut_by(simulation.places.at((size_t)plan.where).type) == measure::SHUT_HOSPITALITY;
 		};
+		//What has yet to begin. One that began the evening before is kept until it is over, and may be over at midnight
+		//itself, when there is nothing left to call off.
 		auto how_many = [&]
 		{
 			size_t count = 0;
-			for (const auto& [id, plan] : simulation.behaviour.meet_ups()) count += off(plan) ? 1 : 0;
+			for (const auto& [id, plan] : simulation.behaviour.meet_ups()) count += off(plan) && starts_at(plan) > 3 * 1440 + 5 ? 1 : 0;
 			return count;
 		};
 		for (int minute = 0; minute < 3 * 1440; minute++) simulation.step();
