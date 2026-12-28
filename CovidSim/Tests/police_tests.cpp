@@ -416,6 +416,7 @@ namespace
 			simulation_options options = a_policed_town("place police 3 9 staff=" + std::to_string(staff));
 			crime_settings& crime = options.town.crime;
 			crime.offences = crime.police = true;
+			crime.prison_on = false; //its guards work at the station too, and these tests are of the officers alone
 			for (double& rate : crime.rates) rate = 0;
 			for (double& chance : crime.reports) chance = 1;
 			crime.near = 1000;
@@ -693,6 +694,7 @@ TEST("police: looking changes nothing that anyone does, with a government or non
 		crime.by_approval = crime.by_hardship = crime.by_friends = 5;
 		uint64_t without = run_of(options);
 		options.town.crime.police = true;
+		options.town.crime.prison_on = false; //a prison takes guards from their jobs, which is no part of looking
 		options.town.crime.found_unseen = 0.5; //so that there is plenty to work
 		Simulation simulation(options);
 		fingerprint so_far;
