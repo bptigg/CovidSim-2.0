@@ -512,9 +512,10 @@ There are doses for 0.5% of people a day, hospital staff first and then from the
 their dose a person is 60% less likely to catch the disease each time they meet it, and if they do is 80% less likely to
 need a bed or die.
 
-Left out: people tiring of the rules, a vaccine wearing off or needing a second dose, tracing contacts, ordering the ill
-to isolate (the careful do so already), schools staying open for key workers' children, help for those who lose their
-work, and any difference in how seriously people take the disease as it spreads.
+Left out: people tiring of the rules (except through approval), a vaccine wearing off or needing a second dose, tracing
+contacts, ordering the ill to isolate (the careful do so already), schools staying open for key workers' children, help
+for those who lose their work, and (except through fear, see Approval) any difference in how seriously people take the
+disease as it spreads.
 
 **What it does.** `governments market-town.cvsn 12 30 30`: the market town of 600 people, 30 days, 30 people ill at the
 start, the average of twelve runs of each on the same twelve seeds. Each measure on its own is in force from the first
@@ -573,7 +574,7 @@ by the day that has just ended:
 | Trust | when an order is reversed within a fortnight of its last change; with no hospital bed for them, their household or a friend, or for others in the town (both 0 for now) | slowly, once orders have not changed for a fortnight |
 | Worry | | when more people are visibly ill than a week ago, when cases are reported, and while someone they live with or know is ill |
 | Patience | while a ban on mixing or an order to stay at home is in force, kept to or not, or their work or school is shut to them | |
-| Money | when the pub, shop or the like where someone in the household works is shut by order; offices and schools go on paying | when furlough covers it |
+| Money | when the pub, shop or the like where someone in the household works is shut by order; offices and schools go on paying | when furlough (`money.furlough`, 0 unless set) covers it |
 | Fairness | when they have lost more days of work or school lately than others have | |
 
 Those who disapprove mind losses more and are won over less: a loss counts 1.5 less their approval, and a gain 0.5 more
@@ -646,7 +647,7 @@ It is **discovered** at once if anyone saw, and theft and assault as soon as the
 a grown-up of the household to be in and awake, a car for one to be where it stood, and damage to a workplace for staff.
 Shoplifting is found only if seen or noticed by staff, and disorder, rule-breaking and damage to open spaces, empty houses
 and places with no staff only if seen. Then one draw says whether it is **reported** and one whether police **record** it.
-With no government there is nobody to tell, and the record says "not recorded", not 0.
+With no government and no police (see "Police") there is nobody to tell, and the record says "not recorded", not 0.
 
 **What is written.** `crime.csv` has each offence by day, `crime true.csv` everything that happened, and
 `crime recorded.csv` only what the police know, which never says who did it unless somebody who knew them saw.
@@ -712,7 +713,7 @@ A job takes its minutes divided by the level
    named if there is one already or if one can be found.
 3. Arrest. An officer takes the case when the suspect is indoors, not at work, not in anything that moves, a bus stop or a
    hospital, not waiting for a lift and not needing a bed. The suspect is put straight into the nearest station with a free
-   cell; the officer's journey is not drawn. That takes `crime.arrest_minutes`.
+   cell; the officer's journey is not drawn. That takes `crime.arrest_minutes`. A case with no arrest yet waits.
 
 **While held**, from `crime.held_from` to `crime.held_to` hours and never over 24, someone works, visits, meets and offends
 nowhere, forgets what they had arranged, and loses a day's pay for each shift that begins, whatever the job. Someone who
@@ -733,11 +734,6 @@ never what people would do anyway, by
 **Reporting** can fall with approval (`crime.reports_by_approval`, 0 unless asked): the victim's, or the household's
 grown-ups', or the town's.
 
-**Infection.** Officers and those held share one room. Its figure for places outside the home is `crime.station_spread`,
-1 unless said, in place of the disease's usual 28: try both.
-
-A case with no arrest yet waits.
-
 A case that no officer has touched for `crime.case_days` closes. With no government the level is 0.5, violence comes
 first and there are no rule fines, whatever the scenario says.
 
@@ -748,11 +744,23 @@ reported, so changing an unknown offender changes nothing that the police have.
 **A higher level looks free** only because the rest of an officer's day is not modelled. Say so beside any result that
 compares levels.
 
-`police.csv` has each day and `police cases.csv` each case. "Days waiting" is 1 on a day when some case that could be
-worked had no officer; "hours held with no officer" adds up each person's. The base rates have not been solved again with
-police, and are to be later. No scenario file turns police on until there is a prison. Neither is from the true list. "Police capacity never bound"
+`police.csv` has each day and `police cases.csv` each case. Neither is from the true list.
+"Days waiting" is 1 on a day when some case that could be worked had no officer; "hours held with no officer" adds up each person's. The base rates have not been solved again with
+police, and are to be later. No scenario file turns police on until there is a prison. "Police capacity never bound"
 at the end of a run means that no case ever waited for an officer who was on duty and busy. Hardly any of these numbers
 has a source.
+
+**Infection.** Officers and those held share one room. Its figure for places outside the home is `crime.station_spread`,
+1 unless said, in place of the disease's usual 28: try both.
+
+## Known limits of crime and police
+
+- Every rate and size is a placeholder, a guess or unchecked, and none has been tuned.
+- One check, that theft pushed by lost pay levels off over a long run instead of running away, narrowly failed.
+- What fines do to the amount of theft is not clear.
+- There is no prison and there are no riots. There is no money beyond pay lost and what crime and fines cost.
+- The Windows build is not verified: the tests have not been seen to pass there. `CovidSim.vcxproj` is out of date and
+  leaves out most of the newer source files, so build with CMake.
 
 ## What is deliberately left out
 
@@ -761,12 +769,7 @@ minute of every run and none would move the answer as much as the uncertainty al
 
 ## Planned (TBC)
 
-None of this is built yet, except where it says so, and details may change.
-
-**Outdoor spread fix (done in stage 8).** A passer-by was looked for in nine squares but the chance was worked out for
-one, which overstated outdoor spread nine times. See "Outdoors" above.
-
-**Leaving in time (done in stage 8, off unless a scenario asks).** See "Getting there on time" above.
+None of this is built yet, and details may change.
 
 **The rest of the roads (TBC).** Following roads, closing and reopening them, and slowing them down for a while are done (see "Roads"). Still to come:
 people find out about a closure by meeting it, hearing of it or reading the news, and remember it, instead of all knowing at
@@ -776,8 +779,8 @@ ones drawn by hand. Zoning and
 pedestrian streets are separate layers that can overlap.
 
 **More public transport (TBC).** Air that depends on the kind of vehicle and its windows, full vehicles that leave people
-behind, timetables and sick drivers, fares by zone (buses flat), running costs and parking for cars, a choice of how to
-travel, masks and seating.
+behind, timetables and sick drivers, fares by zone (buses flat), running costs and parking charges for cars, a choice of how
+to travel, and seating.
 
 **Strains (TBC).** Strains mutate inside the town, changing most properties of the virus; the chance of a mutation is set
 by the scenario. Each has a short signature showing how close it is to another. Protection after catching it is full for
@@ -809,30 +812,15 @@ bed, and hospital and death totals by age stay as they are now. It is built afte
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
 
 **The rest of crime (TBC).** Crime is counted, does harm and is policed (see "Crime" and "Police"). Still to come:
-prison, and unrest and riots. The government will be told of recorded crime only.
+prison, and unrest and riots (see "Pushback and riots"). The government will be told of recorded crime only.
 
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
 social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the
 model. A trained network would have access to the same hooks. Which flags to offer is settled once the model is built.
 
-**Approval (TBC).** Each person has an approval score made of five parts, in place of the fixed 80% who do as they are
-told. It decides how closely they follow the rules and whether they accept a vaccine. The town average is what the rules
-read as `public_anger`. Money and patience could also feed body stress.
-
-| Part | Goes down when | Goes up when |
-|---|---|---|
-| Trust | U-turns, leaks, short notice | rules are consistent and clear |
-| Worry | cases fall | cases rise, or someone they know is ill |
-| Patience | restrictions drag on | restrictions ease |
-| Money | work is lost with no furlough | wages are covered |
-| Fairness | rules hit their group hardest | rules apply evenly |
-
-Furlough could be a setting of its own, 0 to 100% of wages covered: more costs the budget more but keeps more at home.
-
-Approval does not move in straight steps. The lower it already is, the more a setback takes off and the less good news
-puts back. As a starting point, a loss is multiplied by 1.5 minus approval and a gain by 0.5 plus approval, so at 20%
-approval a 10 point setback costs 13 and 10 points of good news give 7. At 80% it is the other way round. A slow drift
-back towards each person's usual level stops everyone ending up at one extreme.
+**More for approval (TBC).** Approval itself is built (see "Approval"). Still to come: trust that falls with leaks and
+short notice and rises with clear rules; rules that read `public_anger`, which the government already hears; furlough
+costing the government money; and money and patience feeding body stress.
 
 **Pushback and riots (TBC).** Low approval that lasts climbs a ladder, district by district: grumbling, quiet
 rule-breaking, protests, then riots, usually set off by a spark such as a new rule or a U-turn. Protests are crowds that

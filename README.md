@@ -11,7 +11,7 @@ Current Issues:
 
 ## Building and testing the simulation
 
-On Windows, open `CovidSim/CovidSim.sln` in Visual Studio. With CMake, on Windows or Linux:
+Build with CMake, on Windows or Linux (the Visual Studio solution in `CovidSim/` is out of date and leaves out most of the newer source files):
 
 ```
 cmake -S CovidSim -B build
