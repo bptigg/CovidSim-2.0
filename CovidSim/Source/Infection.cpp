@@ -15,32 +15,65 @@ double Infection::get_distance(const int x_1, const int x_2, const int y_1, cons
 	return std::sqrt(delta_x * delta_x + delta_y * delta_y);
 }
 
+void set_by_age(Agent& agent, uint32_t age)
+{
+	//Children catch it less readily than adults and pass on less of it, and the old catch it a little more readily.
+	//The figures are from studies of COVID-19, where they were among the most argued over of all, and they are
+	//assumptions here.
+	agent.set_takes_in(age < 10 ? 0.4 : age < 20 ? 0.6 : age < 65 ? 1.0 : 1.1);
+	agent.set_spreads_as(age < 10 ? 0.5 : age < 20 ? 0.85 : 1.0);
+}
+
+void Infection::start_off(Agent& agent)
+{
+	//they are already past the latent stage, so their illness is set up here rather than when it would have begun
+	agent.set_infection_state(Agent::infection_state::INFECTED);
+	agent.set_gives_off(rng::Long_tailed(SPREADERS_DIFFER, 1.0) * agent.spreads_as());
+	agent.set_infected_time(0);
+	agent.set_recovered_time(0);
+	agent.set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
+	agent.set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(agent)] * agent.falls_ill()));
+	agent.set_ready_for_care(false);
+	agent.set_had_care(false);
+}
+
 void Infection::start_them_off(std::vector<std::shared_ptr<Agent>> infected)
 {
+	std::vector<std::shared_ptr<Agent>> outsiders;
+	for (const std::shared_ptr<Agent>& agent : infected_agents)
+	{
+		if (agent->outsider() && agent->get_infection_state() == Agent::infection_state::INFECTED) outsiders.push_back(agent);
+	}
 	//the first cases need one too, since they never passed through the step above
 	infected_agents = infected;
-	for (std::shared_ptr<Agent>& agent : infected_agents)
+	for (std::shared_ptr<Agent>& agent : infected_agents) start_off(*agent);
+	infected_agents.insert(infected_agents.end(), outsiders.begin(), outsiders.end());
+}
+
+void Infection::start_outsiders_off(const std::vector<std::shared_ptr<Agent>>& infected)
+{
+	for (const std::shared_ptr<Agent>& agent : infected)
 	{
-		//they are already past the latent stage, so their illness is set up here rather than when it would have begun
-		agent->set_infection_state(Agent::infection_state::INFECTED);
-		agent->set_gives_off(rng::Long_tailed(SPREADERS_DIFFER, 1.0) * agent->spreads_as());
-		agent->set_infected_time(0);
-		agent->set_recovered_time(0);
-		agent->set_recovery_time(rng::Normal_distribution(m_disease.infectious_mean, m_disease.infectious_sd));
-		agent->set_needs_care(rng::Chance(m_disease.hospital_chance.chance[band_for(*agent)] * agent->falls_ill()));
-		agent->set_ready_for_care(false);
-		agent->set_had_care(false);
+		start_off(*agent);
+		infected_agents.push_back(agent);
+		m_any_outsiders = true;
 	}
+}
+
+unsigned int Infection::in_town(const std::vector<std::shared_ptr<Agent>>& list) const
+{
+	if (!m_any_outsiders) return (unsigned int)list.size();
+	return (unsigned int)std::count_if(list.begin(), list.end(), [](const std::shared_ptr<Agent>& agent) { return !agent->outsider(); });
 }
 
 const unsigned int Infection::num_latent()
 {
-	return latent_agents.size();
+	return in_town(latent_agents);
 }
 
 const unsigned int Infection::num_infected()
 {
-	return infected_agents.size();
+	return in_town(infected_agents);
 }
 
 const unsigned int Infection::num_in_hospital() const
@@ -48,14 +81,14 @@ const unsigned int Infection::num_in_hospital() const
 	unsigned int patients = 0;
 	for (const std::shared_ptr<Agent>& agent : infected_agents)
 	{
-		patients += agent->in_hospital() ? 1 : 0;
+		patients += agent->in_hospital() && !agent->outsider() ? 1 : 0;
 	}
 	return patients;
 }
 
 const unsigned int Infection::num_recovered()
 {
-	return recovered_agents.size();
+	return in_town(recovered_agents);
 }
 
 const unsigned int Infection::num_sucept()
@@ -85,6 +118,7 @@ unsigned int Infection::update_latent_vector(std::vector<std::shared_ptr<Agent>>
 		agent->set_infected_time(0);
 		agent->set_recovered_time(0);
 		latent_agents.push_back(agent);
+		m_any_outsiders = m_any_outsiders || agent->outsider();
 		m_just_caught_it.push_back(agent.get());
 		newly_infected++;
 	}
@@ -159,7 +193,7 @@ void Infection::decide_outcome(Agent& agent)
 	if (rng::Chance(std::min(1.0, chance)))
 	{
 		agent.set_infection_state(Agent::infection_state::DEAD);
-		m_dead++;
+		if (!agent.outsider()) m_dead++;
 		return;
 	}
 	agent.set_infection_state(Agent::infection_state::REMOVED);

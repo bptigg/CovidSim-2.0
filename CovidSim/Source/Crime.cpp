@@ -30,7 +30,8 @@ namespace
 	{
 		using B = building_type;
 		if (place.station || place.vehicle) return false;
-		return place.type == B::HOUSE || place.type == B::GENERIC_WORK || place.type == B::HOSPITAL || a_school(place.type);
+		return place.type == B::HOUSE || place.type == B::GENERIC_WORK || place.type == B::HOSPITAL || place.type == B::PRISON
+			|| a_school(place.type);
 	}
 	bool parked_and_empty(const Cars::car& one, const Places& places) { return !one.gone && !one.moving && places.at(one.place).inside.empty(); }
 }
@@ -657,7 +658,7 @@ std::optional<true_offence> Crime::attempt(size_t person, offence what, const cr
 		for (size_t place = 0; place < view.places.count(); place++)
 		{
 			const Places::building& building = view.places.at(place);
-			if (building.vehicle || (int)place == who.house || !within_reach(building.x, building.y)) continue;
+			if (building.vehicle || building.is_a_prison() || (int)place == who.house || !within_reach(building.x, building.y)) continue;
 			there.push_back({ (uint32_t)place });
 		}
 		for (const Cars::car& car : cars)

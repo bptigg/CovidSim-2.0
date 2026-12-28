@@ -18,6 +18,9 @@ struct outdoor_reach
 };
 outdoor_reach reach_outdoors(double radius, uint32_t metres_per_square);
 
+//How readily someone of this age catches it, and how much of it they pass on.
+void set_by_age(Agent& agent, uint32_t age);
+
 class Infection
 {
 private:
@@ -37,6 +40,7 @@ private:
 	std::mutex m_infection_lock;
 
 	unsigned int m_dead = 0;
+	bool m_any_outsiders = false; // among those ill or once ill, whom the town's figures leave out
 	unsigned int m_infected_previous = 0;
 	unsigned int m_infected_current = 0;
 public:
@@ -56,6 +60,8 @@ public:
 
 	//The people the run starts with, who are already infectious.
 	void start_them_off(std::vector<std::shared_ptr<Agent>> infected);
+	//Outsiders in the prison who start the run infectious too. Starting them off again keeps them.
+	void start_outsiders_off(const std::vector<std::shared_ptr<Agent>>& infected);
 
 	//Everyone who caught it the last time run_infection was called. They are still where they caught it.
 	const std::vector<Agent*>& just_caught_it() const { return m_just_caught_it; }
@@ -65,11 +71,14 @@ public:
 	const unsigned int num_latent();
 	const unsigned int num_infected();
 	const unsigned int num_recovered();
-	const unsigned int num_dead() const { return m_dead; }
+	const unsigned int num_dead() const { return m_dead; } // as all of these, of townspeople alone
 	const unsigned int num_in_hospital() const;
 
 	std::pair<unsigned int, unsigned int> get_infected_numbers();
 private:
+	void start_off(Agent& agent); // as one of the first cases
+	unsigned int in_town(const std::vector<std::shared_ptr<Agent>>& list) const;
+
 	double get_distance(const int x_1, const int x_2, const int y_1, const int y_2);
 
 	void spread_outdoors(std::vector<std::shared_ptr<Agent>>& caught_it);

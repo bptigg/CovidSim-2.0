@@ -68,6 +68,18 @@ Simulation::Simulation(const simulation_options& options)
 	behaviour.seed_friendships(options.seed);
 	transport = Transport(options.town, places, routes);
 	cars = Cars(options.town, places, population, routes);
+	//after every place there is, so that none of them changes its number
+	const crime_settings& asked = options.town.crime;
+	size_t prison_place = 0;
+	bool imprisons = asked.offences && asked.police && asked.prison_on;
+	if (imprisons)
+	{
+		std::pair<uint32_t, uint32_t> square(0, 0);
+		for (size_t i = places.count(); i-- > 0;) if (places.at(i).is_a_police_station()) square = { places.at(i).x, places.at(i).y };
+		prison_size room = size_of_prison(asked, (uint32_t)people);
+		prison_place = places.add_prison(room.places, room.staff, (uint32_t)asked.prison_cell, asked.prison_airing, asked.prison_close,
+			square.first, square.second);
+	}
 	travel = std::make_unique<Travel>(places, transport, cars, routes);
 	behaviour.set_travel(travel.get());
 	punctuality = Punctuality(population);
@@ -79,15 +91,7 @@ Simulation::Simulation(const simulation_options& options)
 	infection->set_square_size(options.town.metres_per_square);
 	infection->set_station_spread(options.town.crime.station_spread); //police or none, as the building is there either way
 
-	//Children catch it less readily than adults and pass on less of it, and the old catch it a little more readily.
-	//The figures are from studies of COVID-19, where they were among the most argued over of all, and they are
-	//assumptions here.
-	for (size_t i = 0; i < agents.size() && i < population.people.size(); i++)
-	{
-		uint32_t age = population.people[i].age;
-		agents[i]->set_takes_in(age < 10 ? 0.4 : age < 20 ? 0.6 : age < 65 ? 1.0 : 1.1);
-		agents[i]->set_spreads_as(age < 10 ? 0.5 : age < 20 ? 0.85 : 1.0);
-	}
+	for (size_t i = 0; i < agents.size() && i < population.people.size(); i++) set_by_age(*agents[i], population.people[i].age);
 
 	std::unique_ptr<Government> government = options.government ? options.government(options.town.government) : make_government(options.town.government);
 	if (government != nullptr)
@@ -104,7 +108,6 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_approval(approval.get()); //with or without a government, for the frightened
 	}
 
-	const crime_settings& asked = options.town.crime;
 	if (asked.offences) crime = std::make_unique<Crime>(options.town, places, population, options.seed);
 	if (asked.offences && asked.police)
 	{
@@ -118,7 +121,14 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_wary_trips(asked.wary_trips);
 	}
 
+	//the outsiders last of all, so that the town's people are drawn the same way with a prison or without
+	if (imprisons) prison = std::make_unique<Prison>(options.town, prison_place, places, options.seed);
+
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
+	if (prison != nullptr)
+	{
+		infection->start_outsiders_off({ prison->outsiders().begin(), prison->outsiders().begin() + prison->start_infected() });
+	}
 }
 
 //Whatever is due to change this minute does so before anyone moves, and all at once. Everybody knows of it from then on:
@@ -244,6 +254,7 @@ void Simulation::wear_masks_unasked()
 		const government_settings& masks = m_town_government;
 		auto dress = [&](Agent& agent)
 		{
+			if (agent.outsider()) return; //who wears nothing, and is past the end of the town's people
 			size_t i = (size_t)agent.number();
 			bool wears = approval->masks_unasked(i) && old_enough_for_a_mask(population.people[i].age) && agent.get_inside() != NOWHERE
 				&& !agent.in_a_bed() && masks_worn_in(places.at((size_t)agent.get_inside()));
@@ -260,8 +271,10 @@ void Simulation::step()
 {
 	change_the_town();
 	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
+	if (prison != nullptr) prison->start_the_minute(places);
 	//let go before the cars are run and anyone moves
 	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
+	if (prison != nullptr) prison->see_to_beds(places, minute_of_day(), day());
 	if (harm != nullptr) cars.start_the_minute(m_minute_count, places);
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();

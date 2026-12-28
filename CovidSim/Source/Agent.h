@@ -84,6 +84,7 @@ private:
 
 	std::string m_agent_id;
 	uint32_t m_number = 0;
+	bool m_outsider = false; //not kept in agent_body, which must stay small
 
 	bool m_edit = true;
 	std::mutex edit_permission;
@@ -95,6 +96,10 @@ public:
 public:
 
 	Agent();
+	//Someone in the prison from outside the town. Nothing is drawn for them, so making them changes nobody's luck.
+	struct outsider_tag {};
+	Agent(outsider_tag, uint32_t number, int age);
+	bool outsider() const { return m_outsider; }
 	Agent(const Agent&) = delete;
 	Agent& operator=(const Agent&) = delete;
 	~Agent();

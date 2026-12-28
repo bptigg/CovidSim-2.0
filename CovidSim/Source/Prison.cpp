@@ -1,0 +1,98 @@
+#include "Prison.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "Infection.h"
+#include "Keyed.h"
+
+namespace
+{
+	const uint32_t PEOPLE_TO_A_LOT = 600;
+	const uint32_t PLACES_IN_A_LOT = 20, OUTSIDERS_IN_A_LOT = 16, STAFF_IN_A_LOT = 5;
+
+	bool dead(const Agent& agent) { return agent.get_infection_state() == Agent::infection_state::DEAD; }
+}
+
+prison_size size_of_prison(const crime_settings& settings, uint32_t people, std::vector<std::string>* warnings)
+{
+	uint32_t lots = std::max(1u, people / PEOPLE_TO_A_LOT);
+	auto said = [lots](double asked, uint32_t usual) { return asked < 0 ? usual * lots : (uint32_t)asked; };
+	prison_size size{ said(settings.prison_places, PLACES_IN_A_LOT), said(settings.prison_outsiders, OUTSIDERS_IN_A_LOT),
+		said(settings.prison_staff, STAFF_IN_A_LOT), (uint32_t)settings.prison_start_infected };
+	if (size.outsiders > size.places)
+	{
+		if (warnings) warnings->push_back("The prison has " + std::to_string(size.places) + " places, so it holds that many outsiders, not "
+			+ std::to_string(size.outsiders) + ".");
+		size.outsiders = size.places;
+	}
+	size.start_infected = std::min(size.start_infected, size.outsiders);
+	return size;
+}
+
+Prison::Prison(const scenario& town, size_t place, Places& places, uint32_t seed) : m_place(place)
+{
+	uint32_t people = town.people;
+	m_size = size_of_prison(town.crime, people, &m_warnings);
+	uint32_t youngest = (uint32_t)town.crime.prison_age_from, oldest = (uint32_t)town.crime.prison_age_to;
+	for (uint32_t k = 0; k < m_size.outsiders; k++)
+	{
+		double luck = keyed::luck(seed, k, 0, (uint32_t)keyed::purpose::OUTSIDER_AGE);
+		int age = (int)(youngest + (uint32_t)(luck * (oldest - youngest + 1)));
+		auto outsider = std::make_shared<Agent>(Agent::outsider_tag(), people + k, age);
+		set_by_age(*outsider, (uint32_t)age);
+		places.enter(m_place, *outsider, false);
+		m_outsiders.push_back(std::move(outsider));
+	}
+	m_refused.resize(m_outsiders.size());
+	if (std::none_of(places.all().begin(), places.all().end(), [](const Places::building& one) { return one.is_a_police_station(); }))
+	{
+		m_warnings.push_back("There is no police station, so nobody can be sent to the prison, and nobody guards it.");
+	}
+}
+
+void Prison::start_the_minute(Places& places)
+{
+	for (auto& outsider : m_outsiders)
+	{
+		if (dead(*outsider)) places.leave(*outsider); //from a hospital bed too, which nothing else would see to
+	}
+}
+
+void Prison::see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day)
+{
+	for (size_t k = 0; k < m_outsiders.size(); k++)
+	{
+		Agent& outsider = *m_outsiders[k];
+		if (dead(outsider)) continue;
+		if (!(outsider.needs_care() && outsider.ready_for_care()))
+		{
+			m_refused[k] = false;
+			if (outsider.in_a_bed()) places.enter(m_place, outsider, false);
+			continue;
+		}
+		if (outsider.in_a_bed()) continue;
+		//the nearest one, rather than looking about as townspeople do, which would draw from their dice
+		const Places::building& here = places.at(m_place);
+		int nearest = NOWHERE;
+		double best = 0;
+		for (size_t i = 0; i < places.count(); i++)
+		{
+			const Places::building& there = places.at(i);
+			if (there.type != building_type::HOSPITAL || there.station || there.vehicle || !there.has_room(false)
+				|| !places.serving(i, minute_of_day, day)) continue;
+			double away = std::hypot((double)there.x - here.x, (double)there.y - here.y);
+			if (nearest == NOWHERE || away < best)
+			{
+				nearest = (int)i;
+				best = away;
+			}
+		}
+		if (nearest != NOWHERE) places.enter((size_t)nearest, outsider, false);
+		else if (!m_refused[k])
+		{
+			m_refused[k] = true;
+			m_turned_away++;
+		}
+	}
+}

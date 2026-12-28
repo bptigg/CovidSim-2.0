@@ -2,7 +2,9 @@
 #include <iterator>
 #include <sstream>
 
+#include "../Tools/fingerprint.h"
 #include "harness.h"
+#include "crime_towns.h"
 
 #include "Editor.h"
 #include "EditorCommands.h"
@@ -11,6 +13,52 @@
 #include "Simulation.h"
 
 using harness::temp_file;
+
+namespace
+{
+	// The town the tests of crime use, with a police station, offences, police and so a prison.
+	simulation_options prison_town(const std::vector<measure>& ordered = {})
+	{
+		simulation_options options = a_town(ordered);
+		scenario_building station;
+		station.type = building_type::POLICE;
+		station.x = 1;
+		station.y = 12;
+		station.staff = station.capacity = 2;
+		options.town.buildings.push_back(station);
+		options.town.crime.offences = options.town.crime.police = true;
+		return options;
+	}
+
+	void set_reports(crime_settings& crime, double chance)
+	{
+		for (double& report : crime.reports) report = chance;
+		crime.reports_arson = chance;
+	}
+
+	// Stepped to this hour of the first day, when the hospital's day staff are in.
+	void step(Simulation& simulation, uint32_t minutes)
+	{
+		for (uint32_t i = 0; i < minutes; i++) simulation.step();
+	}
+
+	// Has them need a bed from now on, whatever they are ill with.
+	void needs_a_bed(Agent& agent, bool needs = true)
+	{
+		agent.set_needs_care(needs);
+		agent.set_ready_for_care(needs);
+	}
+
+	size_t the_hospital(const Simulation& simulation)
+	{
+		for (size_t i = 0; i < simulation.places.count(); i++)
+		{
+			const Places::building& place = simulation.places.at(i);
+			if (place.type == building_type::HOSPITAL && !place.station && !place.vehicle) return i;
+		}
+		return 0;
+	}
+}
 
 TEST("prison: every setting survives being saved, opened, scripted and undone")
 {
@@ -178,4 +226,193 @@ TEST("prison: it is added after every other place, so none changes its number")
 	places.order_shut(prison, true);
 	places.damage(prison, true);
 	CHECK(!places.at(prison).shut());
+}
+
+TEST("prison: a town with police has one, with outsiders for its size, inside from the start")
+{
+	simulation_options options = prison_town();
+	Simulation simulation(options);
+	CHECK(simulation.prison != nullptr);
+	if (simulation.prison == nullptr) return;
+	CHECK_EQUAL(simulation.prison->outsiders().size(), 16u);
+	const Places::building& building = simulation.places.at(simulation.prison->place());
+	CHECK(building.is_a_prison());
+	CHECK_EQUAL(building.inside.size(), 16u);
+	CHECK_EQUAL(building.built_for, 20u);
+	CHECK_EQUAL(building.x, 1u); // at the police station's square
+	CHECK_EQUAL(building.y, 12u);
+	for (size_t k = 0; k < simulation.prison->outsiders().size(); k++)
+	{
+		const Agent& outsider = *simulation.prison->outsiders()[k];
+		CHECK(outsider.outsider());
+		CHECK_EQUAL((size_t)outsider.number(), 200 + k);
+		CHECK(outsider.age >= 25 && outsider.age <= 64);
+		CHECK(outsider.get_infection_state() == Agent::infection_state::SUCEPTIBLE);
+		CHECK_EQUAL(outsider.takes_in(), 1.0);
+	}
+	CHECK(!simulation.agents[0]->outsider());
+	CHECK(simulation.prison->warnings().empty());
+
+	for (int which : { 0, 1, 2 })
+	{
+		simulation_options none = prison_town();
+		if (which == 0) none.town.crime.prison_on = false;
+		if (which == 1) none.town.crime.police = false;
+		if (which == 2) none.town.crime.offences = false;
+		CHECK(Simulation(none).prison == nullptr);
+	}
+	//1,300 people are two lots of 600, and a scenario may say for itself
+	CHECK_EQUAL(size_of_prison(crime_settings(), 1300).places, 40u);
+	CHECK_EQUAL(size_of_prison(crime_settings(), 1300).outsiders, 32u);
+	CHECK_EQUAL(size_of_prison(crime_settings(), 1300).staff, 10u);
+	CHECK_EQUAL(size_of_prison(crime_settings(), 50).places, 20u);
+	crime_settings said;
+	said.prison_outsiders = 36;
+	said.prison_start_infected = 30;
+	std::vector<std::string> warnings;
+	CHECK_EQUAL(size_of_prison(said, 200, &warnings).outsiders, 20u); // no more than the places
+	CHECK_EQUAL(size_of_prison(said, 200).start_infected, 20u);
+	CHECK_EQUAL(warnings.size(), 1u);
+	simulation_options no_way_in = prison_town();
+	no_way_in.town.buildings.pop_back();
+	Simulation alone(no_way_in);
+	CHECK(alone.prison != nullptr && !alone.prison->warnings().empty());
+}
+
+TEST("prison: with no guards and nobody sentenced, the run is the same as with no prison")
+{
+	for (bool approval : { false, true })
+	{
+		std::vector<uint64_t> hours[2];
+		for (bool on : { false, true })
+		{
+			simulation_options options = prison_town();
+			options.town.approval.on = approval;
+			for (double& rate : options.town.crime.rates) rate = 0.1;
+			options.town.crime.rates[(size_t)offence::DAMAGE] = 1;
+			options.town.crime.about_halves = 0;
+			options.town.crime.arson = 0.3;
+			options.town.crime.effects = options.town.crime.breaches = true;
+			set_reports(options.town.crime, 0);
+			options.town.crime.prison_on = on;
+			options.town.crime.prison_staff = 0;
+			Simulation simulation(options);
+			CHECK_EQUAL(simulation.prison != nullptr, on);
+			fingerprint so_far;
+			for (int hour = 0; hour < 5 * 24; hour++)
+			{
+				step(simulation, 60);
+				so_far.add_everyone(simulation);
+				hours[on].push_back(so_far.value());
+			}
+			//and what was done to whom, and where, which may not show in anyone for days
+			for (const true_offence& one : simulation.crime->all())
+			{
+				for (int part : { (int)one.what, (int)one.offender, one.place, one.victim }) so_far.add((uint64_t)(int64_t)part);
+			}
+			so_far.add_next_draw();
+			hours[on].push_back(so_far.value());
+		}
+		size_t same = 0;
+		while (same < hours[0].size() && hours[0][same] == hours[1][same]) same++;
+		CHECK_EQUAL(same, hours[0].size());
+	}
+}
+
+TEST("prison: the town's counts leave outsiders out")
+{
+	simulation_options options = prison_town();
+	options.town.crime.prison_start_infected = 16;
+	for (double& chance : options.town.disease.death_chance.chance) chance = 0.5;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(simulation.prison != nullptr);
+	Infection& infection = *simulation.infection;
+	CHECK_EQUAL(infection.num_infected(), 1u); // the town's first case alone
+	size_t wrong = 0;
+	for (int minute = 0; minute < 20 * 1440; minute++)
+	{
+		simulation.step();
+		unsigned int well = infection.num_sucept();
+		wrong += well > 200 || well + infection.num_latent() + infection.num_infected() + infection.num_recovered() + infection.num_dead() != 200;
+	}
+	CHECK_EQUAL(wrong, 0u);
+	size_t dead = 0, inside_dead = 0, counted = 0;
+	for (const auto& outsider : simulation.prison->outsiders())
+	{
+		if (outsider->get_infection_state() != Agent::infection_state::DEAD) continue;
+		dead++;
+		inside_dead += outsider->get_inside() != NOWHERE;
+	}
+	for (const auto& agent : simulation.agents) counted += agent->get_infection_state() == Agent::infection_state::DEAD;
+	CHECK(dead > 0);
+	CHECK_EQUAL(inside_dead, 0u); // taken away
+	CHECK_EQUAL((size_t)infection.num_dead(), counted);
+	//and whoever starts the run again keeps the outsiders who are ill
+	options.town.disease = disease_profile();
+	Simulation again(options);
+	again.infection->start_them_off({ again.agents.begin(), again.agents.begin() + 5 });
+	CHECK_EQUAL(again.infection->num_infected(), 5u);
+	step(again, 60 * 1440 / 2);
+	size_t still = 0;
+	for (const auto& outsider : again.prison->outsiders()) still += outsider->get_infection_state() == Agent::infection_state::INFECTED;
+	CHECK_EQUAL(still, 0u); // they have all got over it, or not, rather than stayed ill for ever
+}
+
+TEST("prison: an outsider who needs a bed takes one, with masks, equipment and vaccines about")
+{
+	simulation_options options = prison_town({ measure::MASKS, measure::HOSPITAL_PPE });
+	options.town.government.vaccine_ready = 0;
+	options.town.government.vaccine_a_day = 0.5;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(simulation.prison != nullptr);
+	step(simulation, NOON);
+	Agent& outsider = *simulation.prison->outsiders()[0];
+	needs_a_bed(outsider);
+	step(simulation, 2);
+	const size_t hospital = the_hospital(simulation);
+	CHECK_EQUAL(outsider.get_inside(), (int)hospital);
+	CHECK(outsider.in_hospital());
+	CHECK_EQUAL(simulation.infection->num_in_hospital(), 0u);
+	step(simulation, 2 * A_DAY);
+	CHECK_EQUAL(outsider.get_inside(), (int)hospital);
+	needs_a_bed(outsider, false);
+	step(simulation, 2);
+	CHECK_EQUAL(outsider.get_inside(), (int)simulation.prison->place());
+	CHECK(!outsider.in_hospital());
+}
+
+TEST("prison: outsiders and townspeople take each other's beds")
+{
+	simulation_options options = prison_town();
+	for (scenario_building& building : options.town.buildings) if (building.type == building_type::HOSPITAL) building.beds = 1;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(simulation.prison != nullptr);
+	step(simulation, NOON);
+	const size_t hospital = the_hospital(simulation), prison = simulation.prison->place();
+	Agent& first = *simulation.prison->outsiders()[0];
+	Agent& townsperson = *simulation.agents[1];
+	needs_a_bed(first);
+	step(simulation, 2);
+	CHECK_EQUAL(first.get_inside(), (int)hospital);
+	CHECK(simulation.places.at(hospital).staff_inside > 0); // who still get in
+	needs_a_bed(townsperson);
+	step(simulation, 6 * 60);
+	CHECK(townsperson.get_inside() != (int)hospital);
+	CHECK(simulation.behaviour.had_no_bed(1, 0));
+	CHECK(simulation.governance->what_it_knows().in_hospital == 0);
+	step(simulation, A_DAY);
+	CHECK_EQUAL(simulation.governance->what_it_knows().in_hospital, 0u);
+	//a dead outsider frees it
+	first.set_infection_state(Agent::infection_state::DEAD);
+	needs_a_bed(first, false);
+	step(simulation, 1);
+	CHECK_EQUAL(first.get_inside(), NOWHERE);
+	step(simulation, A_DAY);
+	CHECK_EQUAL(townsperson.get_inside(), (int)hospital);
+	//and now the townsperson keeps the next outsider out
+	Agent& second = *simulation.prison->outsiders()[1];
+	needs_a_bed(second);
+	step(simulation, 60);
+	CHECK_EQUAL(second.get_inside(), (int)prison);
+	CHECK_EQUAL(simulation.prison->turned_away(), 1u);
 }

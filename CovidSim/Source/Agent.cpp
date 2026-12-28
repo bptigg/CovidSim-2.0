@@ -14,6 +14,15 @@ Agent::Agent()
 
 }
 
+Agent::Agent(outsider_tag, uint32_t number, int age)
+{
+	m_agent_id = "outsider " + std::to_string(number);
+	m_number = number;
+	m_age = age;
+	m_outsider = true;
+	m_own_body.agent = this;
+}
+
 Agent::~Agent()
 {
 	//std::cout << "Agent deleted" << std::endl;

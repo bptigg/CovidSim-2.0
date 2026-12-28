@@ -94,6 +94,10 @@ int main(int argc, char* argv[])
 	}
 
 	Simulation simulation(options);
+	if (simulation.prison != nullptr)
+	{
+		for (const std::string& warning : simulation.prison->warnings()) std::cout << warning << std::endl;
+	}
 	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,
 		simulation.infection);
 

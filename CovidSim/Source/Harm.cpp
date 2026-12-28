@@ -255,6 +255,7 @@ void Harm::note_infections(uint32_t minute_count, const std::vector<Agent*>& cau
 	harm_day& today = on(minute_count);
 	for (const Agent* one : caught)
 	{
+		if (one->outsider()) continue; //the town's figures leave them out
 		today.caught++;
 		if (governance == nullptr) continue;
 		bool in_breach = governance->breaking(one->number());
