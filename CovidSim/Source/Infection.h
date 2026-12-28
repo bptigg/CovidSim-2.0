@@ -36,6 +36,7 @@ private:
 
 	const Places* m_places = nullptr;
 	std::vector<Agent*> m_sample;
+	std::vector<double> m_cell_breath; // what is breathed out in each prison cell, reused like the list above
 	std::vector<Agent*> m_just_caught_it;
 
 	std::mutex m_infection_lock;

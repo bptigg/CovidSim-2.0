@@ -68,3 +68,10 @@ double crowding_of(const air_space& air, size_t people, uint32_t built_for)
 	double how_full = std::sqrt((double)people / (double)built_for);
 	return std::min(air.crowd_most, std::max(air.crowd_group, air.crowd_full * how_full));
 }
+
+cell_sharing share_cell(const air_space& air, uint32_t built_for, double shared_air, size_t people_inside)
+{
+	uint32_t cell = std::max(1u, std::min(air.one_room_holds, built_for));
+	return { shared_air_of(air, cell) + air.close / cell, shared_air + air.close / (double)std::max<size_t>(1, people_inside) };
+}
+

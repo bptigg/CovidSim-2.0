@@ -92,12 +92,15 @@ Prison::Prison(const scenario& town, size_t place, Places& places, const populat
 	uint32_t people = town.people;
 	m_size = size_of_prison(town.crime, people, &m_warnings);
 	uint32_t youngest = (uint32_t)town.crime.prison_age_from, oldest = (uint32_t)town.crime.prison_age_to;
+	//Outsider k has bunk k, and the bunks are dealt round the cells, so the spare ones are beside outsiders too.
+	uint32_t cell = (uint32_t)town.crime.prison_cell, cells = (m_size.places + cell - 1) / cell;
 	for (uint32_t k = 0; k < m_size.outsiders; k++)
 	{
 		double luck = keyed::luck(seed, k, 0, (uint32_t)keyed::purpose::OUTSIDER_AGE);
 		int age = (int)(youngest + (uint32_t)(luck * (oldest - youngest + 1)));
 		auto outsider = std::make_shared<Agent>(Agent::outsider_tag(), people + k, age);
 		set_by_age(*outsider, (uint32_t)age);
+		outsider->set_cell((int)(k % cells));
 		places.enter(m_place, *outsider, false);
 		m_outsiders.push_back(std::move(outsider));
 	}

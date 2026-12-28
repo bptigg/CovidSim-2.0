@@ -344,10 +344,40 @@ void Infection::spread_indoors(std::vector<std::shared_ptr<Agent>>& caught_it)
 				* m_disease.indoor_multiplier * (place.shared_air + place.air.close * crowd / (double)here);
 		}
 
+		//Prisoners breathe their own cellmates' air for much of the day, and everyone else's for the rest of it, the
+		//guards' among them. Guards are in no cell, and breathe as staff do anywhere.
+		cell_sharing sharing{ 0, 0 };
+		double prisoners = 0, guards = 0; // what each are giving off
+		if (place.is_a_prison())
+		{
+			double scaled = m_disease.infection_chance * outside_the_home * m_disease.indoor_multiplier * place.air.activity;
+			sharing = share_cell(place.air, place.built_for, place.shared_air, here);
+			sharing.mate *= scaled;
+			sharing.other *= scaled;
+			m_cell_breath.clear();
+			for (Agent* agent : place.inside)
+			{
+				if (agent->get_infection_state() != Agent::infection_state::INFECTED) continue;
+				if (agent->cell() < 0)
+				{
+					guards += agent->gives_off();
+					continue;
+				}
+				if ((size_t)agent->cell() >= m_cell_breath.size()) m_cell_breath.resize((size_t)agent->cell() + 1);
+				m_cell_breath[(size_t)agent->cell()] += agent->gives_off();
+				prisoners += agent->gives_off();
+			}
+		}
+
 		for (Agent* agent : place.inside)
 		{
 			if (agent->get_infection_state() != Agent::infection_state::SUCEPTIBLE) continue;
 			double chance = agent->working_here() ? walking_about : in_a_room;
+			if (place.is_a_prison() && agent->cell() >= 0)
+			{
+				double cellmates = (size_t)agent->cell() < m_cell_breath.size() ? m_cell_breath[(size_t)agent->cell()] : 0;
+				chance = IN_CELL * sharing.mate * cellmates + sharing.other * ((1 - IN_CELL) * prisoners + guards);
+			}
 			if (rng::Chance(chance * agent->takes_in()))
 			{
 				caught_it.push_back(agent->shared_from_this());

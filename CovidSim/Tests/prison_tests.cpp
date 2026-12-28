@@ -6,6 +6,7 @@
 #include "harness.h"
 #include "crime_towns.h"
 
+#include "Air.h"
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Places.h"
@@ -724,3 +725,72 @@ TEST("prison: how much spreads inside is the scenario's figure, in place of the 
 	uint32_t little = caught_among_outsiders(1, 2, 6), much = caught_among_outsiders(28, 2, 6);
 	CHECK(much > little + 6);
 }
+
+TEST("prison: a cellmate's breath counts for much more than anyone else's")
+{
+	air_space air = air_in(building_type::PRISON);
+	std::vector<double> mates_together; // what the rest of a full cell gives, by the size of the cell
+	for (uint32_t cell = 1; cell <= 10; cell++)
+	{
+		air.one_room_holds = cell;
+		cell_sharing sharing = share_cell(air, 20, shared_air_of(air, 20), 16);
+		if (cell >= 2) CHECK(sharing.mate > sharing.other);
+		mates_together.push_back((cell - 1) * sharing.mate);
+	}
+	CHECK_EQUAL(mates_together[0], 0.0);
+	CHECK(mates_together[1] > 0);
+	CHECK(mates_together[2] > mates_together[1]);
+	//a cell bigger than the prison is no safer than the prison
+	air.one_room_holds = 20;
+	cell_sharing whole = share_cell(air, 20, shared_air_of(air, 20), 16);
+	air.one_room_holds = 100;
+	cell_sharing bigger = share_cell(air, 20, shared_air_of(air, 20), 16);
+	CHECK_EQUAL(bigger.mate, whole.mate);
+	CHECK_EQUAL(bigger.other, whole.other);
+}
+
+TEST("prison: each outsider has a fixed cell, and the spare bunks are spread about")
+{
+	for (uint32_t cell : { 1u, 2u, 3u })
+	{
+		auto simulation = a_prison_with(1, 1, 0, 5, cell);
+		if (simulation->prison == nullptr) return CHECK(false);
+		const uint32_t cells = (20 + cell - 1) / cell;
+		std::vector<uint32_t> held(cells);
+		const auto& outsiders = simulation->prison->outsiders();
+		for (size_t k = 0; k < outsiders.size(); k++)
+		{
+			CHECK_EQUAL(outsiders[k]->cell(), (int)(k % cells));
+			if (outsiders[k]->cell() >= 0 && outsiders[k]->cell() < (int)cells) held[outsiders[k]->cell()]++;
+		}
+		for (uint32_t each : held) CHECK(each <= cell);
+		if (cell == 1) CHECK_EQUAL(std::count(held.begin(), held.end(), 1u), 16);
+		if (cell == 2)
+		{
+			CHECK_EQUAL(std::count(held.begin(), held.end(), 2u), 6);
+			CHECK_EQUAL(std::count(held.begin(), held.end(), 1u), 4);
+		}
+		for (const auto& agent : simulation->agents) CHECK_EQUAL(agent->cell(), -1);
+	}
+}
+
+TEST("prison: the infection inside goes by cells")
+{
+	//so catching that a minute in the cell of one who is ill is certain, and a minute elsewhere is about 1 in 18
+	simulation_options options = prison_town();
+	options.town.disease.infection_chance = 2.4;
+	options.town.disease.indoor_multiplier = 1;
+	options.town.crime.prison_start_infected = 1;
+	options.town.crime.prison_staff = 0;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(false);
+	simulation.infection->start_them_off({});
+	const auto& outsiders = simulation.prison->outsiders();
+	outsiders[0]->set_gives_off(1.0);
+	step(simulation, 1);
+	CHECK(outsiders[10]->get_infection_state() == Agent::infection_state::LATENT);
+	size_t others = 0;
+	for (size_t k = 1; k < outsiders.size(); k++) others += k != 10 && outsiders[k]->get_infection_state() == Agent::infection_state::LATENT;
+	CHECK(others < 8);
+}
+

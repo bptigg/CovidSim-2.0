@@ -762,6 +762,27 @@ has a source.
 - The Windows build is not verified: the tests have not been seen to pass there. `CovidSim.vcxproj` is out of date and
   leaves out most of the newer source files, so build with CMake.
 
+## Prison: cells
+
+The prison is being built. Outsiders fill most of it and townspeople guard it; nobody is sent there yet. Its figure for
+how much spreads inside is `prison.spread`, 1 unless said, in place of the disease's usual 28.
+
+Each prisoner has a fixed cell, `prison.cell` of them to each (2 unless said). The bunks are dealt round the cells in
+turn, so no draw is needed and the spare bunks are beside different people. Each minute a susceptible prisoner's chance
+of catching it, times how readily they take it in, is
+
+`IN_CELL x mate x cellmates + other x ((1 - IN_CELL) x all prisoners + guards)`
+
+where the last three are what the infectious among them give off, `mate` is the air of a room of one cell and `other`
+is the air that the guards breathe. With two to a cell, a cellmate counts about ten times as much as anyone else, minute
+for minute. A cell is never counted as bigger than the prison. Guards breathe as staff do anywhere.
+
+Guesses, none with a source (none was looked for): `IN_CELL` is 2/3, 16 hours of 24; cells are fixed and nobody is moved;
+no air passes between cells; two to a cell; and the air of a hospital ward.
+
+**Less now spreads inside** than when everyone was treated as a cellmate all day, about half as much in a trial.
+`prison.spread` can raise it. It has not been tuned to the old level.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
