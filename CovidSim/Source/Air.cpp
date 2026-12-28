@@ -22,6 +22,7 @@ air_space air_in(building_type type)
 	case B::HOUSE: return HOUSE;
 	case B::GENERIC_WORK: case B::POLICE: return { 12, 2.0, 0.2, 1.33, 2.0, 0.33, 1.0, 0 }; // a station is one office
 	case B::HOSPITAL: return { 15, 3.0, 0.4, 1.0, 1.33, 0.33, 1.0, 6 }; // wards of a few beds, not one great room
+	case B::PRISON: return { 15, 3.0, 0.4, 1.0, 1.33, 0.33, 1.0, 2 }; // as a ward, in cells of two
 	case B::NURSERY: return { 5, 2.0, 0.6, 2.0, 2.67, 0.33, 2.0, 0 };        // small children are not quiet
 	case B::PRIMARY_SCHOOL: return { 6, 2.0, 0.4, 2.0, 2.67, 0.33, 1.5, 0 };
 	case B::SECONDARY_SCHOOL: return { 6, 2.0, 0.4, 2.0, 2.67, 0.33, 1.3, 0 };

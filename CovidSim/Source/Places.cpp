@@ -121,6 +121,24 @@ Places::Places(const scenario& town)
 	}
 }
 
+size_t Places::add_prison(uint32_t places, uint32_t staff, uint32_t cell, double airing, double close, uint32_t x, uint32_t y)
+{
+	building prison;
+	prison.type = building_type::PRISON;
+	prison.x = x;
+	prison.y = y;
+	prison.capacity = places + staff;
+	prison.built_for = places;
+	prison.air = air_in(building_type::PRISON);
+	prison.air.air_changes *= airing;
+	prison.air.close *= close;
+	prison.air.one_room_holds = cell;
+	prison.shared_air = shared_air_of(prison.air, prison.built_for);
+	prison.shifts = 3; // as anywhere that never shuts
+	m_buildings.push_back(prison);
+	return m_buildings.size() - 1;
+}
+
 size_t Places::add_vehicle(transport_type type, uint32_t capacity)
 {
 	building on_the_move;

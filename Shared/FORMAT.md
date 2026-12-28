@@ -26,7 +26,7 @@ it does not know, and uses the default values for any section that is missing.
 | `INFO` | text name, u32 people, u32 days, u32 grid size |
 | `DISE` | text name, real infection radius, real infection chance, u32 shortest latent time, u32 longest latent time, u32 mean infectious time, u32 its standard deviation, u32 immunity time, real chance of losing immunity |
 | `DATA` | text population pyramid, text ethnicity distribution, text adult medical data, text child medical data |
-| `BLDG` | u32 count, then for each building: u8 type, u8 size, u32 x, u32 y, u32 staff, u32 capacity, u16 opens, u16 closes. Types are numbered as in `Scenario.h`; 24, a police station, is the newest, and an older program refuses a town with one. A police station is always open, whatever its hours |
+| `BLDG` | u32 count, then for each building: u8 type, u8 size, u32 x, u32 y, u32 staff, u32 capacity, u16 opens, u16 closes. Types are numbered as in `Scenario.h`; 24, a police station, is the newest, and an older program refuses a town with one. A police station is always open, whatever its hours. 25 is the prison, which the simulation makes for itself: a file that holds one is refused |
 | `STOP` | u32 count, then for each station: u8 number of transport types, that many u8 types, u32 x, u32 y, u32 staff, u32 capacity |
 | `LINE` | u32 count, then for each line: text name, u8 transport type, u8 red, u8 green, u8 blue, u8 loop, u32 number of stops, that many u32 positions in the station list |
 | `AGES` | u8 number of age bands, then that many reals: the share of people in each |

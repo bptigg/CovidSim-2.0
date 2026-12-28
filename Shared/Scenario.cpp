@@ -1250,6 +1250,7 @@ std::string check_scenario(const scenario& town)
 	for (auto& building : town.buildings)
 	{
 		if (building.type >= building_type::COUNT || building.size >= building_size::COUNT) return "A building has an unknown type or size.";
+		if (building.type == building_type::PRISON) return "A prison is not put on the map: a town with police has one anyway (see prison.on).";
 		if (!on_grid(building.x, building.y)) return "A building is outside the town.";
 		if (taken(building.x, building.y)) return "Two things are on the same square.";
 		if (building.beds > 0 && building.type != building_type::HOSPITAL) return "Only a hospital has beds.";

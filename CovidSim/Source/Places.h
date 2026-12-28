@@ -61,6 +61,7 @@ public:
 		//Stations and vehicles have a building type too, which means nothing, so asking for the type alone is a trap.
 		bool is_a_home() const { return type == building_type::HOUSE && !station && !vehicle; }
 		bool is_a_police_station() const { return type == building_type::POLICE && !station && !vehicle; }
+		bool is_a_prison() const { return type == building_type::PRISON && !station && !vehicle; }
 		bool always_open() const { return opens == closes; }
 
 		//Whether one more could come in. Where there are beds, only patients take them up, and staff always get in.
@@ -83,10 +84,10 @@ public:
 	bool serving(size_t which, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
 	// Shuts a place to the public by order, whatever its hours, or lets it open again.
-	void order_shut(size_t which, bool shut) { m_buildings[which].ordered_shut = shut; }
+	void order_shut(size_t which, bool shut) { m_buildings[which].ordered_shut = shut && !m_buildings[which].is_a_prison(); }
 
 	// Shuts a place that has been damaged, or says it is mended. Nobody is moved out by this.
-	void damage(size_t which, bool damaged) { m_buildings[which].damaged = damaged; }
+	void damage(size_t which, bool damaged) { m_buildings[which].damaged = damaged && !m_buildings[which].is_a_prison(); }
 
 	// Keeps a list of everyone who goes in or out of anywhere, for whoever needs to know. They must empty it.
 	void note_who_moves() { m_noting = true; }
@@ -94,6 +95,11 @@ public:
 
 	// When the shift numbered from 0 starts and ends. Office hours are one shift covering the whole day.
 	void shift_times(size_t which, uint32_t shift, uint32_t& starts, uint32_t& ends) const;
+
+	// Adds the prison, which is off the map at a square given for those going in and out, and returns its place number. It
+	// has room for this many prisoners and staff together, is made for the prisoners, and nothing shuts it. Its air is a
+	// hospital ward's, in cells of this many, times these.
+	size_t add_prison(uint32_t places, uint32_t staff, uint32_t cell, double airing, double close, uint32_t x, uint32_t y);
 
 	// Adds a vehicle, which belongs to no square until it is moved, and returns its place number.
 	size_t add_vehicle(transport_type type, uint32_t capacity);

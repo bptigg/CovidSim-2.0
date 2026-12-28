@@ -17,6 +17,6 @@ inline setting_kind kind_of(const Places& places, int inside)
 	if (open_to_the_sky(place.type)) return OUTDOORS;
 	if (place.type == building_type::HOUSE) return HOMES;
 	if (place.type == building_type::HOSPITAL) return HOSPITALS;
-	if (place.type == building_type::GENERIC_WORK || place.type == building_type::POLICE) return WORK;
+	if (place.type == building_type::GENERIC_WORK || place.type == building_type::POLICE || place.type == building_type::PRISON) return WORK;
 	return shut_by(place.type) == measure::SHUT_SCHOOLS ? SCHOOLS : VENUES;
 }

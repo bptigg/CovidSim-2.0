@@ -321,9 +321,10 @@ namespace
 		for (auto& [type, count] : counts) out << "  " << count << " x " << type_name(type) << "\n";
 	}
 
-	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:yevP";
+	const char BUILDING_LETTERS[] = "hw+npscuk\"fritomgbda:yevPJ";
 	const char STATION_LETTERS[] = "BLRT";
 	static_assert(sizeof(BUILDING_LETTERS) - 1 == (size_t)building_type::COUNT);
+	static_assert((int)building_type::PRISON + 1 == (int)building_type::COUNT); // it is last, so lists of what can be placed stop at it
 	static_assert(sizeof(STATION_LETTERS) - 1 == (size_t)transport_type::COUNT);
 
 	uint32_t squares_per_letter(area where, uint32_t max_width) { return (where.x2 - where.x1) / std::max(max_width, 1u) + 1; }
@@ -435,7 +436,7 @@ namespace
 	std::vector<std::pair<char, std::string>> key_entries()
 	{
 		std::vector<std::pair<char, std::string>> entries;
-		for (int i = 0; i < (int)building_type::COUNT; i++) entries.push_back({ BUILDING_LETTERS[i], type_name((building_type)i) });
+		for (int i = 0; i < (int)building_type::PRISON; i++) entries.push_back({ BUILDING_LETTERS[i], type_name((building_type)i) });
 		for (int i = 0; i < (int)transport_type::COUNT; i++) entries.push_back({ STATION_LETTERS[i], type_name((transport_type)i) + " station" });
 		entries.push_back({ 'X', "station with several types of transport" });
 		entries.push_back({ '#', "transport lines crossing" });
@@ -774,7 +775,7 @@ std::string command_help()
 	std::string text;
 	for (auto& [name, usage] : usages()) text += "  " + usage + "\n";
 	text += "\nPut names with spaces in \"quotes\". Square 0 0 is at the bottom left.\n\nBuildings:";
-	for (int i = 0; i < (int)building_type::COUNT; i++) text += (i % 7 == 0 ? "\n  " : ", ") + type_name((building_type)i);
+	for (int i = 0; i < (int)building_type::PRISON; i++) text += (i % 7 == 0 ? "\n  " : ", ") + type_name((building_type)i);
 	text += "\nTransport:\n  bus, light-rail, rapid-transit, train\nSizes:\n  small, medium, large\n";
 	return text;
 }

@@ -64,7 +64,8 @@ void Harm::burn(size_t place, uint32_t minute_count, uint32_t days, Places& plac
 		return;
 	}
 	if (days == 0 || building.station || building.vehicle || building.type == building_type::HOUSE
-		|| building.type == building_type::HOSPITAL || building.type == building_type::POLICE || open_to_the_sky(building.type)) return;
+		|| building.type == building_type::HOSPITAL || building.type == building_type::POLICE || building.type == building_type::PRISON
+		|| open_to_the_sky(building.type)) return;
 	uint32_t until = minute_count + days * MINUTES_IN_DAY;
 	auto burnt = std::find_if(m_burnt.begin(), m_burnt.end(), [&](const auto& one) { return one.first == place; });
 	if (burnt == m_burnt.end()) m_burnt.push_back({ place, until });

@@ -21,6 +21,7 @@ enum class building_type : uint8_t
 	WALKING = 20,
 	PLAYGROUND = 21, SPORTS_GROUND = 22, NATURE_RESERVE = 23,
 	POLICE = 24, // a police station: "station" already means a bus or train stop
+	PRISON = 25, // off the map: the simulation makes it, and no scenario holds one
 	COUNT
 };
 
