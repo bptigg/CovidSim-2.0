@@ -106,6 +106,7 @@ struct crime_settings
 	double reports_by_approval = 0; // [G] how far reporting falls as approval falls
 	double deterrence = 0;         // [G] how far police put people off what they are pushed to
 	double station_spread = 1;     // [G] times infection indoors, in a police station
+	double casework_time = 1.0 / 3; // [G] the share of officers' time on cases that is kept for casework
 
 	bool operator==(const crime_settings&) const = default;
 };

@@ -64,6 +64,8 @@ struct officer
 	size_t police_station = 0;
 	int on_case = NOWHERE;   // its place in cases()
 	uint32_t busy_until = 0; // a minute count: seeing to a breach of the rules
+	double owed = 0;         // minutes of casework due: up as they screen, down as they do casework
+	bool counted = false;    // whether this job was chosen with both kinds waiting, and so moves what is owed
 };
 
 struct detainee
@@ -167,7 +169,7 @@ private:
 	police_day& on(uint32_t count);
 	bool on_duty(const officer& one, const crime_moment& moment, const police_view& view) const;
 	bool can_be_worked(const police_case& one, const police_view& view) const;
-	int choose(const police_view& view) const; // the case the next free officer takes, or NOWHERE
+	int choose(officer& who, const police_view& view) const; // the case that this free officer takes, or NOWHERE
 	void release(size_t which, uint32_t count, const police_view& view); // the one so far down those held
 	void miss_shifts(const crime_moment& moment, const police_view& view);
 	void count_those_held(const crime_moment& moment, const police_view& view);

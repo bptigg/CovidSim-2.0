@@ -41,7 +41,7 @@ TEST("crime: every setting survives being saved, opened, scripted and undone")
 		{ "crime.case_days", "86" }, { "crime.held_to", "23" }, { "crime.held_from", "7" }, { "crime.punished", "0.87" }, { "crime.prison", "0.86" },
 		{ "crime.fine", "88" }, { "crime.rule_noticed", "0.89" }, { "crime.rule_fined", "0.91" }, { "crime.rule_minutes", "92" },
 		{ "crime.rule_fine", "93" }, { "crime.rule_fairness", "0.94" }, { "crime.reports_by_approval", "0.95" }, { "crime.deterrence", "96" },
-		{ "crime.station_spread", "97" },
+		{ "crime.station_spread", "97" }, { "crime.casework_time", "0.37" },
 	};
 	scenario_editor editor;
 	editor.start(scenario());
@@ -85,12 +85,12 @@ TEST("crime: a town that says nothing about it has the file it always had")
 	town.crime.offences = true;
 	std::string with = bytes(town);
 	CHECK(with.find("CRIM") != std::string::npos);
-	//tag and length, six switches and how many, three lists of eight and how long, seventy-six numbers and how many
-	CHECK_EQUAL(with.size() - without.size(), 8u + 7u + 1u + 3u * 8u * 8u + 1u + 76u * 8u);
+	//tag and length, six switches and how many, three lists of eight and how long, seventy-seven numbers and how many
+	CHECK_EQUAL(with.size() - without.size(), 8u + 7u + 1u + 3u * 8u * 8u + 1u + 77u * 8u);
 	std::filesystem::remove(path);
 }
 
-TEST("crime: a file from before crime did harm, or before police, opens with neither asked for")
+TEST("crime: a file from before crime did harm, or before police or casework time, opens with neither asked for")
 {
 	std::string path = temp_file("covidsim_crime_before.cvsn");
 	scenario town;
@@ -105,20 +105,20 @@ TEST("crime: a file from before crime did harm, or before police, opens with nei
 	size_t tag = saved.find("CRIM");
 	CHECK(tag != std::string::npos);
 	if (tag == std::string::npos) return;
-	//as C2 wrote it, four switches and forty-five numbers; and as C1 did, one and nineteen
-	for (auto [had_switches, had_numbers] : { std::pair<size_t, size_t>{ 4, 45 }, { 1, 19 } })
+	//as police were first saved, without casework time; as C2 wrote it, four switches and forty-five numbers; and as C1 did
+	for (auto [had_switches, had_numbers] : { std::pair<size_t, size_t>{ 6, 76 }, { 4, 45 }, { 1, 19 } })
 	{
 		std::string bytes = saved;
 		size_t switches = tag + 8, many = switches + 7 + 1 + 3 * 8 * 8;
 		CHECK_EQUAL((int)bytes[switches], 6);
-		CHECK_EQUAL((int)bytes[many], 76);
+		CHECK_EQUAL((int)bytes[many], 77);
 		bytes[many] = (char)had_numbers;
-		bytes.erase(many + 1 + had_numbers * 8, (76 - had_numbers) * 8);
+		bytes.erase(many + 1 + had_numbers * 8, (77 - had_numbers) * 8);
 		bytes[switches] = (char)had_switches;
 		bytes.erase(switches + 1 + had_switches, 6 - had_switches);
 		uint32_t length = 0;
 		for (int i = 3; i >= 0; i--) length = length << 8 | (unsigned char)bytes[tag + 4 + i];
-		length -= (uint32_t)(6 - had_switches + (76 - had_numbers) * 8);
+		length -= (uint32_t)(6 - had_switches + (77 - had_numbers) * 8);
 		auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; i++) bytes[at + i] = (char)(value >> (8 * i) & 255); };
 		put(tag + 4, length);
 		//the header says how long the rest is, and has a checksum of all of it but itself
@@ -151,7 +151,8 @@ TEST("crime: settings that make no sense are refused")
 		"set crime.prison 0.6", "set crime.held_to 25", "set crime.held_from 23", "set crime.police_first 0,0,0,0,0,0.5,0,0",
 		"set crime.police_level 1.5", "set crime.case_days 0", "set crime.case_days 2.5", "set crime.case_minutes 10001",
 		"set crime.withdraw_known 11", "set crime.found_stranger -1", "set crime.fine 1001", "set crime.station_spread -1",
-		"set crime.deterrence nan" })
+		"set crime.deterrence nan",
+		"set crime.casework_time 1.5", "set crime.casework_time -0.1", "set crime.casework_time nan" })
 	{
 		if (run_command(editor, nonsense, out).empty()) CHECK_EQUAL(nonsense, "refused");
 	}

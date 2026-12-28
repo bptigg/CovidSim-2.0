@@ -541,9 +541,9 @@ TEST("police: a job takes its minutes over the level of duty spent on crime, and
 	CHECK(!alone.rule_fines && !alone.first[(size_t)offence::THEFT] && alone.first[(size_t)offence::ASSAULT]);
 }
 
-TEST("police: new cases are screened first, then the priority, then a named suspect, then the oldest")
+TEST("police: with no time kept for casework, new cases are screened first, then the priority, then a named suspect, then the oldest")
 {
-	desk town([](crime_settings& c) { c.found_unseen = 1; c.withdraw = c.withdraw_assault = 0; c.victim_sees = 0; });
+	desk town([](crime_settings& c) { c.casework_time = 0; c.found_unseen = 1; c.withdraw = c.withdraw_assault = 0; c.victim_sees = 0; });
 	town.done(EIGHT, offence::THEFT);         // case 0: the oldest
 	town.done(EIGHT + 1, offence::THEFT);     // case 1
 	town.done(EIGHT + 2, offence::ASSAULT);   // case 2: comes first of all once screened
@@ -565,7 +565,7 @@ TEST("police: new cases are screened first, then the priority, then a named susp
 	CHECK(worked == (std::vector<size_t>{ 2, 0, 1 }));
 
 	//of two alike, the one with a name goes before an older one without
-	desk named([](crime_settings& c) { c.found_unseen = 1; c.withdraw = 0; c.victim_sees = 1; c.found_stranger = 1; });
+	desk named([](crime_settings& c) { c.casework_time = 0; c.found_unseen = 1; c.withdraw = 0; c.victim_sees = 1; c.found_stranger = 1; });
 	size_t me = 0, you = 0;
 	for (size_t i = 0; i < named.simulation.population.people.size() && me == you; i++)
 	{
@@ -1691,4 +1691,88 @@ TEST("police: hours held with no officer in, those held while infectious and hom
 	CHECK_EQUAL(day.held_infectious, 1u);
 	CHECK_EQUAL(day.no_adult_at_home, 1u);
 	CHECK_EQUAL(day.held, 1u);
+}
+
+namespace
+{
+	struct share_run
+	{
+		size_t screened = 0, investigated = 0, arrested = 0;
+		double casework = 0; // the share of the minutes worked that were not screening
+	};
+
+	// One officer, on for good, and far more new cases than they could ever screen. Every suspect can be found, and is at home.
+	share_run overloaded(double casework_time)
+	{
+		desk town([&](crime_settings& c)
+		{
+			c.casework_time = casework_time;
+			c.victim_sees = 1;
+			c.found_stranger = 1;
+			c.withdraw = 0;
+		});
+		for (uint32_t i = 0; i < 700; i++) town.done(EIGHT + i);
+		town.on(0);
+		auto work = [&](uint32_t from, uint32_t until)
+		{
+			for (uint32_t count = from; count < until; count++)
+			{
+				town.police().end_what_is_over(count, *town.simulation.crime, town.acting());
+				town.police().work(town.moment(count), *town.simulation.crime, town.acting());
+			}
+		};
+		const uint32_t START = EIGHT + 700, THEN = START + 8 * A_DAY;
+		work(START, THEN); // the suspect is out of doors all this while
+		share_run run;
+		double screening = 0, other = 0;
+		for (const police_case& one : town.police().cases())
+		{
+			bool screened = one.stage != case_stage::NEW;
+			run.screened += screened;
+			run.investigated += one.stage == case_stage::TO_ARREST;
+			screening += screened ? 20 : one.minutes; // 10 minutes at half their time
+			other += screened ? one.minutes - 20 : 0;
+		}
+		if (screening + other > 0) run.casework = other / (screening + other);
+		go_home(town, town.others[0]);
+		work(THEN, THEN + 2 * A_DAY);
+		for (const police_case& one : town.police().cases()) run.arrested += one.arrested >= 0;
+		return run;
+	}
+}
+
+TEST("police: overloaded police still investigate and arrest, in the share of their time kept for it")
+{
+	share_run third = overloaded(1.0 / 3), half = overloaded(0.5);
+	std::cout << "    casework took " << third.casework << " of the time at a third and " << half.casework << " at a half, with "
+		<< third.arrested << " and " << half.arrested << " arrests\n";
+	CHECK(third.investigated > 0);
+	CHECK(third.arrested > 0);
+	CHECK(third.casework > 0.27 && third.casework < 0.40);
+	CHECK(half.casework > 0.43 && half.casework < 0.57);
+}
+
+TEST("police: with no time kept for casework, overloaded police only screen")
+{
+	share_run none = overloaded(0);
+	CHECK(none.screened > 0);
+	CHECK_EQUAL(none.investigated, 0u);
+	CHECK_EQUAL(none.arrested, 0u);
+}
+
+TEST("police: time kept for casework with nothing to investigate goes to screening, and the other way round")
+{
+	for (double share : { 0.0, 1.0 / 3, 1.0 })
+	{
+		//nothing to investigate until the first is screened, and nothing to screen after the second
+		desk town([&](crime_settings& c) { c.casework_time = share; c.found_unseen = 1; c.withdraw = 0; c.case_minutes = 100; });
+		town.done(EIGHT);
+		town.done(EIGHT);
+		town.on(0);
+		town.work(EIGHT, EIGHT + 20);
+		CHECK_EQUAL((int)town.file(0).stage, (int)case_stage::SCREENED);
+		town.work(EIGHT + 20, EIGHT + 440); //two screenings of 20 minutes and two jobs of 200
+		for (size_t i = 0; i < 2; i++) CHECK_EQUAL((int)town.file(i).stage, (int)case_stage::TO_ARREST);
+		CHECK(std::abs(town.police().days().back().hours_working - 440.0 / 60) < 0.001);
+	}
 }

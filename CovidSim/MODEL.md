@@ -693,9 +693,18 @@ officers from other jobs whether police are on or not.
 Two officers work different shifts and take different days off, so they cover 80 of the week's 168 hours, some on every
 day, and none from midnight to eight.
 
-**A case.** Each recorded offence but rule-breaking is one. An officer on duty in the station takes one case at a time:
-first the oldest that nobody has looked at, then the offences that come first (`crime.police_first`, violence unless
-said), then those with a named suspect, then the oldest. A job takes its minutes divided by the level
+**A case.** Each recorded offence but rule-breaking is one. An officer on duty in the station takes one case at a time.
+There are two kinds of job: screening, the oldest case that nobody has looked at; and casework (arrests among it), taken
+by the offences that come first (`crime.police_first`, violence unless said), then a named suspect, then the oldest.
+
+**Time kept for casework.** `crime.casework_time` (0 to 1, a third unless said: a guess) is the share of officers' time on
+cases that goes to casework when both kinds are waiting. Without it, police with more new cases than they can screen
+investigate nothing and arrest nobody, which is what 0 does: screening always comes first. Each officer keeps their own
+count, so one alone still gets the share: casework is next if they have done no more than their share of it. A job is
+finished before the next is chosen, so the share shows over days. A job chosen while only one kind was waiting is not
+counted, so time that one kind cannot use goes to the other and is not owed back. Time seeing to breaches is outside it.
+
+A job takes its minutes divided by the level
 (`crime.police_level`, the share of duty time spent on crime), and is kept when a shift ends.
 
 1. Screening. Where nobody saw the offender there is one small chance of finding a suspect; otherwise the case closes.

@@ -17,7 +17,8 @@ std::vector<double*> each_number(crime_settings& c)
 	for (double& first : c.police_first) numbers.push_back(&first);
 	for (double* number : { &c.screen_minutes, &c.case_minutes, &c.arrest_minutes, &c.withdraw_assault, &c.withdraw, &c.withdraw_known,
 		&c.found_stranger, &c.found_unseen, &c.case_days, &c.held_from, &c.held_to, &c.punished, &c.prison, &c.fine, &c.rule_noticed,
-		&c.rule_fined, &c.rule_minutes, &c.rule_fine, &c.rule_fairness, &c.reports_by_approval, &c.deterrence, &c.station_spread })
+		&c.rule_fined, &c.rule_minutes, &c.rule_fine, &c.rule_fairness, &c.reports_by_approval, &c.deterrence, &c.station_spread,
+		&c.casework_time })
 	{
 		numbers.push_back(number);
 	}
@@ -85,6 +86,7 @@ std::string check_crime(const crime_settings& crime)
 	{
 		if (!between(share, 0, 1)) return "Each share or chance for the police needs to be between 0 and 1.";
 	}
+	if (!between(crime.casework_time, 0, 1)) return "The share of officers' time kept for casework needs to be between 0 and 1.";
 	for (double first : crime.police_first)
 	{
 		if (first != 0 && first != 1) return "Whether police take an offence first needs to be 0 or 1.";

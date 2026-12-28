@@ -1097,6 +1097,7 @@ namespace
 			SETTING("crime.reports_by_approval", crime.reports_by_approval),
 			SETTING("crime.deterrence", crime.deterrence),
 			SETTING("crime.station_spread", crime.station_spread),
+			SETTING("crime.casework_time", crime.casework_time),
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),

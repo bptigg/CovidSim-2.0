@@ -278,10 +278,12 @@ bool Police::can_be_worked(const police_case& one, const police_view& view) cons
 	return one.stage == case_stage::NEW || one.stage == case_stage::SCREENED;
 }
 
-//The oldest that nobody has looked at, and then the offences that come first, those with a name, and the oldest
-int Police::choose(const police_view& view) const
+//Screening is the oldest case that nobody has looked at. Casework, arrests among it, is the offences that come first, then
+//those with a name, then the oldest. Screening goes first unless casework is kept time and is owed some of it. Only a job
+//chosen while both kinds wait counts towards that, so time that one kind could not use is not owed back to it.
+int Police::choose(officer& who, const police_view& view) const
 {
-	int best = NOWHERE;
+	int screening = NOWHERE, casework = NOWHERE;
 	auto rank = [&](const police_case& one)
 	{
 		return (m_plan.first[(size_t)one.record.what] ? 2 : 0) + (one.record.suspect >= 0 ? 1 : 0);
@@ -290,10 +292,16 @@ int Police::choose(const police_view& view) const
 	{
 		const police_case& one = m_cases[i];
 		if (!can_be_worked(one, view)) continue;
-		if (one.stage == case_stage::NEW) return (int)i;
-		if (best == NOWHERE || rank(one) > rank(m_cases[(size_t)best])) best = (int)i;
+		if (one.stage == case_stage::NEW)
+		{
+			if (screening == NOWHERE) screening = (int)i;
+		}
+		else if (casework == NOWHERE || rank(one) > rank(m_cases[(size_t)casework])) casework = (int)i;
 	}
-	return best;
+	who.counted = screening != NOWHERE && casework != NOWHERE;
+	if (screening == NOWHERE) return casework;
+	if (casework == NOWHERE) return screening;
+	return m_settings.casework_time > 0 && who.owed >= -ROUNDING ? casework : screening;
 }
 
 void Police::free_the_officer(police_case& one)
@@ -331,6 +339,7 @@ void Police::a_minute_of(officer& who, uint32_t count, const Crime& crime)
 		close(which, case_end::WITHDRAWN, count);
 		return;
 	}
+	if (who.counted) who.owed += m_settings.casework_time - (one.stage == case_stage::NEW ? 0 : 1);
 	one.done += m_plan.level;
 	one.touched = count;
 	one.minutes += 1;
@@ -433,7 +442,7 @@ void Police::work(const crime_moment& moment, const Crime& crime, const police_v
 		today.officer_hours += 1.0 / 60;
 		if (who.on_case == NOWHERE && moment.count >= who.busy_until)
 		{
-			int which = m_plan.level > 0 ? choose(view) : NOWHERE; //with no duty time for crime, none is taken up
+			int which = m_plan.level > 0 ? choose(who, view) : NOWHERE; //with no duty time for crime, none is taken up
 			if (which != NOWHERE)
 			{
 				who.on_case = which;
