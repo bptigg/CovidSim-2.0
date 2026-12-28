@@ -17,7 +17,7 @@ jobs:
   make:
     name: Linux, make
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: CovidSim
@@ -30,10 +30,21 @@ jobs:
           build/release/cvsn edit market-town.cvsn < ../Scenarios/market-town.txt
           build/release/cvsn map market-town.cvsn
           build/release/CovidSim --scenario market-town.cvsn --seed 1
-      - name: Tests with memory checks
-        run: make DEBUG=1 -j4 && make DEBUG=1 test
       - name: Speed (for information, never fails on a slow machine)
         run: make benchmark
+
+  memory:
+    name: Linux, memory checks
+    runs-on: ubuntu-latest
+    # Every test runs far slower with the checks on, so this has its own job and limit.
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: CovidSim
+    steps:
+      - uses: actions/checkout@v5
+      - run: make DEBUG=1 -j4
+      - run: make DEBUG=1 test
 
   cmake:
     name: ${{ matrix.os }}, CMake
