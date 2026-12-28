@@ -143,6 +143,17 @@ void Prison::start_the_minute(uint32_t minute_count, Places& places, Behaviour& 
 	}
 }
 
+void Prison::note_infections(const std::vector<Agent*>& caught)
+{
+	for (const Agent* agent : caught)
+	{
+		if (agent->get_inside() != (int)m_place) continue;
+		if (agent->outsider()) m_caught_outsiders++;
+		else if (guard(agent->number())) m_caught_guards++;
+		else m_caught_prisoners++;
+	}
+}
+
 void Prison::see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day)
 {
 	for (size_t k = 0; k < m_outsiders.size(); k++)

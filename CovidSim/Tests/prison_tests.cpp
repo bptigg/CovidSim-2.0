@@ -646,3 +646,81 @@ TEST("prison: a guard held at their own station is not at work")
 	}
 	CHECK(on_duty > 0);
 }
+
+namespace
+{
+	// The town of 200 with its prison, this much infection inside, and nobody ill but those the test says.
+	std::unique_ptr<Simulation> a_prison_with(uint32_t seed, double spread, uint32_t outsiders_ill, uint32_t guards = 5, uint32_t cell = 2)
+	{
+		simulation_options options = prison_town();
+		options.seed = seed;
+		options.town.crime.prison_spread = spread;
+		options.town.crime.prison_start_infected = outsiders_ill;
+		options.town.crime.prison_staff = guards;
+		options.town.crime.prison_cell = cell;
+		auto simulation = std::make_unique<Simulation>(options);
+		simulation->infection->start_them_off({});
+		return simulation;
+	}
+
+	// Outsiders who caught it from the one who started ill, over ten days with no guards, added up over these runs.
+	uint32_t caught_among_outsiders(double spread, uint32_t cell, uint32_t runs)
+	{
+		uint32_t caught = 0;
+		for (uint32_t seed = 1; seed <= runs; seed++)
+		{
+			auto simulation = a_prison_with(seed, spread, 1, 0, cell);
+			step(*simulation, 10 * A_DAY);
+			caught += simulation->prison->caught_by_outsiders();
+		}
+		return caught;
+	}
+}
+
+TEST("prison: an infected guard brings it in, and an infected outsider gives it to a guard")
+{
+	if (a_prison_with(1, 28, 0)->prison == nullptr) return CHECK(false);
+	bool brought_in = false, taken_out = false;
+	for (uint32_t seed = 1; seed <= 50 && !brought_in; seed++)
+	{
+		auto simulation = a_prison_with(seed, 28, 0);
+		simulation->infection->start_them_off({ simulation->agents[simulation->population.guards[seed % 5]] });
+		for (int day = 0; day < 8 && !brought_in; day++)
+		{
+			step(*simulation, A_DAY);
+			brought_in = simulation->prison->caught_by_outsiders() > 0;
+		}
+	}
+	for (uint32_t seed = 1; seed <= 50 && !taken_out; seed++)
+	{
+		auto simulation = a_prison_with(seed, 28, 1);
+		for (int day = 0; day < 8 && !taken_out; day++)
+		{
+			step(*simulation, A_DAY);
+			taken_out = simulation->prison->caught_by_guards() > 0;
+		}
+	}
+	CHECK(brought_in);
+	CHECK(taken_out);
+}
+
+TEST("prison: with no guards and nobody sentenced, the outsiders are never ill")
+{
+	auto simulation = a_prison_with(3, 28, 0, 0);
+	if (simulation->prison == nullptr) return CHECK(false);
+	simulation->infection->start_them_off({ simulation->agents.begin(), simulation->agents.begin() + 40 });
+	step(*simulation, 10 * A_DAY);
+	CHECK(simulation->infection->num_sucept() < 160); // it did get about the town
+	size_t ill = 0;
+	for (const auto& outsider : simulation->prison->outsiders()) ill += outsider->get_infection_state() != Agent::infection_state::SUCEPTIBLE;
+	CHECK_EQUAL(ill, 0u);
+	CHECK_EQUAL(simulation->prison->caught_by_outsiders(), 0u);
+}
+
+TEST("prison: how much spreads inside is the scenario's figure, in place of the one for indoors")
+{
+	if (a_prison_with(1, 1, 0)->prison == nullptr) return CHECK(false);
+	CHECK_EQUAL(caught_among_outsiders(0, 2, 2), 0u);
+	uint32_t little = caught_among_outsiders(1, 2, 6), much = caught_among_outsiders(28, 2, 6);
+	CHECK(much > little + 6);
+}

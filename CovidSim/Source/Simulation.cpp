@@ -92,6 +92,7 @@ Simulation::Simulation(const simulation_options& options)
 	infection->set_places(&places);
 	infection->set_square_size(options.town.metres_per_square);
 	infection->set_station_spread(options.town.crime.station_spread); //police or none, as the building is there either way
+	infection->set_prison_spread(options.town.crime.prison_spread);
 
 	for (size_t i = 0; i < agents.size() && i < population.people.size(); i++) set_by_age(*agents[i], population.people[i].age);
 
@@ -424,6 +425,7 @@ void Simulation::step()
 	{
 		police->note_infections(infection->just_caught_it(), m_minute_count, { places, *world, cars, behaviour, agents });
 	}
+	if (prison != nullptr) prison->note_infections(infection->just_caught_it());
 	if (prison != nullptr) prison->count_the_minute(agents);
 	world->update_world_clock();
 	m_minute_count++;

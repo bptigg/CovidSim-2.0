@@ -62,6 +62,12 @@ public:
 	// Call once a minute: whoever needs a bed goes to the nearest hospital with one free, and back once they do not.
 	void see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day);
 
+	// Call once a minute, with whoever has just caught it: those who did so inside are counted.
+	void note_infections(const std::vector<Agent*>& caught);
+	uint32_t caught_by_outsiders() const { return m_caught_outsiders; }
+	uint32_t caught_by_guards() const { return m_caught_guards; }
+	uint32_t caught_by_prisoners() const { return m_caught_prisoners; }
+
 	uint32_t turned_away() const { return m_turned_away; } // times an outsider needed a bed and there was none
 
 private:
@@ -83,4 +89,5 @@ private:
 	std::vector<std::shared_ptr<Agent>> m_outsiders;
 	std::vector<bool> m_refused; // already counted, for this spell of needing a bed
 	uint32_t m_turned_away = 0;
+	uint32_t m_caught_outsiders = 0, m_caught_guards = 0, m_caught_prisoners = 0;
 };
