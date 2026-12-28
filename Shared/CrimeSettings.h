@@ -29,6 +29,7 @@ struct crime_settings
 	// What is done about them. Police do nothing without a police station on the map.
 	bool police = false;     // recorded crime is taken on as cases, and whoever is found is arrested
 	bool rule_fines = false; // and they warn or fine whoever they notice breaking a rule, if there is a government
+	bool prison_on = true;   // there is a prison off the map, with outsiders and guards; counts only with police on
 
 	// The lists are in the order of the offences above.
 	// The chance each day that an average adult intends it. [G] Placeholders until they are solved for.
@@ -107,6 +108,23 @@ struct crime_settings
 	double deterrence = 0;         // [G] how far police put people off what they are pushed to
 	double station_spread = 1;     // [G] times infection indoors, in a police station
 	double casework_time = 1.0 / 3; // [G] the share of officers' time on cases that is kept for casework
+
+	// Prison. None of these counts unless police and prison are on. "prison.something" in files and on command lines.
+	// Days really served for each offence, in the order of the lists above: burglary and shoplifting [U], the rest [G].
+	double prison_sentence[DRAWN] = { 0, 200, 20, 70, 70, 70, 70, 70 };
+	double prison_sentence_arson = 210;  // [U]
+	double prison_sentence_injury = 140; // [U] an assault that injured
+	double prison_speed = 10;            // [R] sentences run this many times faster
+	double prison_shortest = 2;          // [G] days
+	double prison_job_lost = 0.67;       // [R]
+	// [R] -1 for 20 places, 16 outsiders and 5 guards for each full 600 people, and at least one lot
+	double prison_places = -1, prison_outsiders = -1, prison_staff = -1;
+	double prison_start_infected = 0;    // outsiders who start ill
+	double prison_cell = 2;              // [G] people to a cell
+	double prison_spread = 1;            // [R] times infection inside: stands in for the usual 28
+	double prison_airing = 1, prison_close = 1; // [G] times a hospital ward's
+	double prison_age_from = 25, prison_age_to = 64; // [G] outsiders' ages
+	double prison_pay_after = 1;         // [G] 1 for pay lost with a job still counting after release, 0 for not
 
 	bool operator==(const crime_settings&) const = default;
 };

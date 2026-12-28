@@ -22,6 +22,13 @@ std::vector<double*> each_number(crime_settings& c)
 	{
 		numbers.push_back(number);
 	}
+	for (double& days : c.prison_sentence) numbers.push_back(&days);
+	for (double* number : { &c.prison_sentence_arson, &c.prison_sentence_injury, &c.prison_speed, &c.prison_shortest, &c.prison_job_lost,
+		&c.prison_places, &c.prison_outsiders, &c.prison_staff, &c.prison_start_infected, &c.prison_cell, &c.prison_spread,
+		&c.prison_airing, &c.prison_close, &c.prison_age_from, &c.prison_age_to, &c.prison_pay_after })
+	{
+		numbers.push_back(number);
+	}
 	return numbers;
 }
 
@@ -109,5 +116,38 @@ std::string check_crime(const crime_settings& crime)
 	{
 		if (!between(times, 0, 1000)) return "Police fines, deterrence and infection in a police station need to be between 0 and 1,000.";
 	}
+	auto whole = [&](double value, double low, double high) { return between(value, low, high) && value == (double)(int64_t)value; };
+	for (double days : crime.prison_sentence)
+	{
+		if (!between(days, 0, 36'500)) return "The days served for an offence need to be between 0 and 36,500.";
+	}
+	for (double days : { crime.prison_sentence_arson, crime.prison_sentence_injury })
+	{
+		if (!between(days, 0, 36'500)) return "The days served for an offence need to be between 0 and 36,500.";
+	}
+	if (!(crime.prison_speed > 0 && crime.prison_speed <= 1000)) return "How fast sentences run needs to be above 0 and no more than 1,000.";
+	if (!whole(crime.prison_shortest, 1, 365)) return "The shortest stay in prison needs to be a whole number of days from 1 to 365.";
+	if (!between(crime.prison_job_lost, 0, 1)) return "The chance of losing a job to prison needs to be between 0 and 1.";
+	for (double many : { crime.prison_places, crime.prison_outsiders, crime.prison_staff })
+	{
+		if (!whole(many, -1, 1'000'000)) return "Prison places, outsiders and staff need to be whole numbers, or -1 to go by the town's size.";
+	}
+	if (!whole(crime.prison_start_infected, 0, 1'000'000)) return "The outsiders who start ill need to be a whole number.";
+	if (crime.prison_places >= 0 && crime.prison_outsiders > crime.prison_places) return "A prison cannot hold more outsiders than it has places.";
+	if (crime.prison_outsiders >= 0 && crime.prison_start_infected > crime.prison_outsiders)
+	{
+		return "No more outsiders can start ill than there are.";
+	}
+	if (!whole(crime.prison_cell, 1, 100)) return "The people to a prison cell need to be a whole number from 1 to 100.";
+	if (!between(crime.prison_spread, 0, 1000)) return "Infection in prison needs to be between 0 and 1,000.";
+	for (double times : { crime.prison_airing, crime.prison_close })
+	{
+		if (!between(times, 0, 100)) return "A prison's air and closeness need to be between 0 and 100 times a ward's.";
+	}
+	if (!whole(crime.prison_age_from, 0, 120) || !whole(crime.prison_age_to, 0, 120) || crime.prison_age_from > crime.prison_age_to)
+	{
+		return "Outsiders' ages need to be whole years from 0 to 120, the youngest no more than the oldest.";
+	}
+	if (crime.prison_pay_after != 0 && crime.prison_pay_after != 1) return "Whether lost pay counts after release needs to be 0 or 1.";
 	return "";
 }

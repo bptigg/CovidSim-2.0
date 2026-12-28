@@ -734,8 +734,11 @@ namespace
 	{
 		const crime_settings& crime = town.crime;
 		if (crime == crime_settings()) return;
-		out.number((uint8_t)6); // switches
-		for (bool on : { crime.offences, crime.breaches, crime.effects, crime.wariness, crime.police, crime.rule_fines }) out.number((uint8_t)on);
+		out.number((uint8_t)7); // switches
+		for (bool on : { crime.offences, crime.breaches, crime.effects, crime.wariness, crime.police, crime.rule_fines, crime.prison_on })
+		{
+			out.number((uint8_t)on);
+		}
 		out.number((uint8_t)crime_settings::DRAWN);
 		for (double rate : crime.rates) out.real(rate);
 		for (double chance : crime.reports) out.real(chance);
@@ -748,7 +751,7 @@ namespace
 	{
 		crime_settings& crime = town.crime;
 		size_t switches = in.number<uint8_t>();
-		bool* const known[] = { &crime.offences, &crime.breaches, &crime.effects, &crime.wariness, &crime.police, &crime.rule_fines };
+		bool* const known[] = { &crime.offences, &crime.breaches, &crime.effects, &crime.wariness, &crime.police, &crime.rule_fines, &crime.prison_on };
 		if (switches > std::size(known)) throw std::runtime_error("it uses a part of crime this version does not know");
 		for (size_t i = 0; i < switches; i++) *known[i] = in.number<uint8_t>() != 0;
 		size_t offences = in.number<uint8_t>();
@@ -1098,6 +1101,24 @@ namespace
 			SETTING("crime.deterrence", crime.deterrence),
 			SETTING("crime.station_spread", crime.station_spread),
 			SETTING("crime.casework_time", crime.casework_time),
+			SETTING("prison.on", crime.prison_on),
+			LIST_SETTING("prison.sentence", crime.prison_sentence), // in the order of crime.rates
+			SETTING("prison.sentence_arson", crime.prison_sentence_arson),
+			SETTING("prison.sentence_injury", crime.prison_sentence_injury),
+			SETTING("prison.speed", crime.prison_speed),
+			SETTING("prison.shortest", crime.prison_shortest),
+			SETTING("prison.job_lost", crime.prison_job_lost),
+			SETTING("prison.places", crime.prison_places),
+			SETTING("prison.outsiders", crime.prison_outsiders),
+			SETTING("prison.staff", crime.prison_staff),
+			SETTING("prison.start_infected", crime.prison_start_infected),
+			SETTING("prison.cell", crime.prison_cell),
+			SETTING("prison.spread", crime.prison_spread),
+			SETTING("prison.airing", crime.prison_airing),
+			SETTING("prison.close", crime.prison_close),
+			SETTING("prison.age_from", crime.prison_age_from),
+			SETTING("prison.age_to", crime.prison_age_to),
+			SETTING("prison.pay_after", crime.prison_pay_after),
 			SETTING("data.population_pyramid", population_pyramid),
 			SETTING("data.population_race_dist", population_race_dist),
 			SETTING("data.adult_medical", adult_medical_data),
