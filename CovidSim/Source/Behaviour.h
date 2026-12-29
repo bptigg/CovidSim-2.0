@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Agent.h"
+#include "Jobs.h"
 #include "Keyed.h"
 #include "Places.h"
 #include "Population.h"
@@ -146,6 +147,8 @@ public:
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
+	// They work here from now on, on these hours, and whatever they had set off for is forgotten.
+	void give_job(size_t person, const job& one);
 	// Gives someone other hours, at the same place, and other days off: one bit per day, Monday first.
 	void set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days);
 	// They work nowhere from now on: nobody hires anyone.

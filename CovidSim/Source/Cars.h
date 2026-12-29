@@ -33,6 +33,11 @@
 class Cars
 {
 public:
+	// Whoever has a new job may park where their workplace keeps room for its staff.
+	void give_job(size_t person, int place)
+	{
+		if (person < m_people.size() && m_people[person].house != NOWHERE) m_people[person].works_at = place;
+	}
 	struct car
 	{
 		size_t house = 0;        // the place it belongs to

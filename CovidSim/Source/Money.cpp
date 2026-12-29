@@ -40,6 +40,8 @@ namespace
 	double short_of(double have, double wanted) { return wanted > 0 ? 1 - std::clamp(have / wanted, 0.0, 1.0) : 0; }
 }
 
+bool of_working_age(uint32_t age) { return age >= ADULT && age < RETIRED; }
+
 bool lost_a_days_work(const person_plan& person, const Places& places, CONSTANTS::DAY_OF_THE_WEEK day)
 {
 	if (!person.staff || person.daily_place == NOWHERE || person.rests_on(day)) return false;
@@ -135,6 +137,21 @@ void Money::lose_job(size_t person)
 	}
 	m_people[person].staff = false;
 	m_people[person].daily_place = NOWHERE;
+}
+
+void Money::give_job(size_t person, const Places& places, const job& one)
+{
+	if (!budgets()) return;
+	person_plan& plan = m_people[person];
+	//whoever lost a job was counted among their household's earners then, and still is
+	if (!m_lost_job[person]) m_households[m_lives_in[person]].earners++;
+	plan.staff = true;
+	plan.daily_place = one.place;
+	plan.shift_starts = one.shift_starts;
+	plan.shift_ends = one.shift_ends;
+	plan.rest_days = one.rest_days;
+	m_wages[person] = wage_at(m_budget, places.at((size_t)one.place));
+	m_today.jobs_found++;
 }
 
 void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,

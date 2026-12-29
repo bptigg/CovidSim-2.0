@@ -77,6 +77,21 @@ Police::Police(const scenario& town, const Places& places, const population_plan
 	if (!m_officers.empty()) m_strength = (m_plan.level * m_hours_a_week / (double)population.people.size()) / (0.5 * 80 / 600);
 }
 
+void Police::give_job(size_t person, const job& one, bool at_a_station)
+{
+	m_people[person].staff = true;
+	m_people[person].daily_place = one.place;
+	set_shift(person, one.shift_starts, one.shift_ends, one.rest_days);
+	if (!at_a_station) return; //an officer who has left is never on duty, as they are never at work there again
+	for (officer& who : m_officers)
+	{
+		if (who.person != (uint32_t)person) continue;
+		who.police_station = (size_t)one.place;
+		return;
+	}
+	m_officers.push_back({ (uint32_t)person, (size_t)one.place });
+}
+
 police_day& Police::on(uint32_t count)
 {
 	size_t day = count / MINUTES_IN_DAY;

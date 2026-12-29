@@ -59,6 +59,7 @@ struct prisoner
 	sentence_end how = sentence_end::SERVING;
 	bool infectious_when_freed = false;
 	bool refused = false; // already counted, for this spell of needing a bed
+	bool hired_again = false; // they have found work since, so the job they lost is no longer missed
 	person_plan job;      // what they did when sentenced, by which the shifts they miss are counted
 };
 
@@ -101,6 +102,12 @@ public:
 	// Sends someone whom the police are holding at that station, from now and for this many days: into the prison if it
 	// has a place for them, and otherwise they wait where they are.
 	void sentence(size_t person, size_t police_station, uint32_t count, uint32_t days, bool stranded, const police_view& view);
+
+	// They have found work: no more pay is counted as lost to any job that a sentence has cost them.
+	void give_job(size_t person)
+	{
+		for (prisoner& one : m_sentences) if (one.person == person) one.hired_again = true;
+	}
 
 	// The police need a cell at a station whose cells are full, and someone sentenced is waiting in one: whoever has a place
 	// and the least time left goes home early, and the one there who has waited longest takes it.

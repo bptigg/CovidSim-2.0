@@ -59,6 +59,9 @@ public:
 	// this many days, everyone in it put out; homes, hospitals, stations and open spaces do not shut.
 	void burn(size_t place, uint32_t minute_count, uint32_t days, Places& places, Cars& cars);
 
+	// They work from now on at this place, on these hours.
+	void give_job(size_t person, const job& one);
+
 	// Whom crime had hurt, or burnt out of work, when their shift began on the day that ended. Good from midnight until the next.
 	const std::vector<bool>& kept_from_work() const { return m_kept_yesterday; }
 	// And how many of them went without pay for it, on the day of this minute.

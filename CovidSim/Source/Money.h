@@ -13,12 +13,16 @@
 
 #include "Agent.h"
 #include "ApprovalSettings.h"
+#include "Jobs.h"
 #include "Places.h"
 #include "Population.h"
 
 // Whether this person had a day's work that day, and lost it because the place was shut by order. Only pubs, shops and the
 // like stop paying: offices work from home, and schools are assumed to go on paying. Ask before the orders change.
 bool lost_a_days_work(const person_plan& person, const Places& places, CONSTANTS::DAY_OF_THE_WEEK day);
+
+// Old enough to be paid for it, and not yet of an age to have retired.
+bool of_working_age(uint32_t age);
 
 // One home's budget, in days' pay of an average job.
 struct home_money
@@ -64,6 +68,9 @@ public:
 	void miss_a_day(size_t person, uint32_t day);
 	// They earn nothing more. Their household still counts them among its earners, so that what is lost weighs the same.
 	void lose_job(size_t person);
+	// With budgets only: they work at this place from now on, and are paid what it pays.
+	void give_job(size_t person, const Places& places, const job& one);
+	bool has_lost_job(size_t person) const { return budgets() && m_lost_job[person]; }
 	// How many went without a day's pay on the day that ended because crime kept them from work.
 	double kept_pay() const { return m_kept_pay; }
 

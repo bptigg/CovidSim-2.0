@@ -9,6 +9,7 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Jobs.h"
 #include "Keyed.h"
 #include "../Tools/fingerprint.h"
 #include "Money.h"
@@ -797,4 +798,44 @@ TEST("money: people who go without go out less, and money.csv is told how often"
 		}
 		CHECK(paid[1] * 2 < paid[0]);
 	}
+}
+
+TEST("money: a free job is found by about the share of lookers that the scenario says, and never where there is none")
+{
+	auto everyone = [](size_t) { return true; };
+	Jobs jobs;
+	CHECK(jobs.fill(1, 1, 1, 100, everyone).empty());
+	for (uint32_t seed = 1; seed <= 20; seed++)
+	{
+		Jobs many;
+		for (int i = 0; i < 20000; i++) many.comes_free({ 1, 0, 0, 0 });
+		size_t found = many.fill(seed, 3, 0.02, 20000, everyone).size();
+		CHECK(found > 320 && found < 480);
+		CHECK_EQUAL(many.free(), 20000 - found);
+	}
+}
+
+TEST("money: a job goes to one person only, and the one free longest goes first")
+{
+	Jobs jobs;
+	jobs.comes_free({ 7, 60, 120, 1 });
+	auto hired = jobs.fill(1, 1, 1, 3, [](size_t i) { return i > 0; });
+	CHECK_EQUAL(hired.size(), 1u);
+	CHECK(hired[0].first == 1 && hired[0].second.place == 7 && hired[0].second.shift_starts == 60);
+	CHECK_EQUAL(jobs.free(), 0u);
+	jobs.comes_free({ 8, 0, 0, 0 });
+	jobs.comes_free({ 9, 0, 0, 0 });
+	auto two = jobs.fill(1, 2, 1, 3, [](size_t) { return true; });
+	CHECK(two.size() == 2 && two[0].second.place == 8 && two[1].second.place == 9);
+}
+
+TEST("money: whoever is given a job is paid what that place pays")
+{
+	street town;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
+	money.give_job(4, town.places, { 1, 600, 900, 0 });
+	CHECK_EQUAL(money.today().jobs_found, 1u);
+	CHECK(near(money.wage(4), 0.65));
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(money.today().pay, 0.65));
 }

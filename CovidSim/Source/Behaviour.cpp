@@ -542,6 +542,16 @@ void Behaviour::set_caution_for_everyone(double caution)
 	for (resident& who : m_people) who.traits.caution = caution;
 }
 
+void Behaviour::give_job(size_t person, const job& one)
+{
+	resident& who = m_people[person];
+	who.plan.staff = true;
+	who.plan.daily_place = one.place;
+	set_shift(person, one.shift_starts, one.shift_ends, one.rest_days);
+	who.way_to_work = reckoning();
+	who.setting_off_for = appointment();
+}
+
 void Behaviour::set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days)
 {
 	person_plan& plan = m_people[person].plan;

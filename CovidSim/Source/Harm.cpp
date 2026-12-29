@@ -25,6 +25,18 @@ Harm::Harm(const crime_settings& crime, const population_plan& population, unsig
 	}
 }
 
+void Harm::give_job(size_t person, const job& one)
+{
+	for (auto& starting : m_starting) std::erase(starting, (uint32_t)person);
+	person_plan& plan = m_people[person];
+	plan.staff = true;
+	plan.daily_place = one.place;
+	plan.shift_starts = one.shift_starts;
+	plan.shift_ends = one.shift_ends;
+	plan.rest_days = one.rest_days;
+	m_starting[one.shift_starts % MINUTES_IN_DAY].push_back((uint32_t)person);
+}
+
 double Harm::between(uint32_t offender, uint32_t about, uint32_t day, keyed::purpose why, double from, double to) const
 {
 	uint32_t fewest = (uint32_t)from, most = (uint32_t)to;
