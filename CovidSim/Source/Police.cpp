@@ -285,8 +285,11 @@ void Police::end_what_is_over(uint32_t count, const Crime&, const police_view& v
 
 bool misses_a_shift(const person_plan& plan, size_t person, const crime_moment& moment, const police_view& view)
 {
-	return plan.staff && plan.daily_place != NOWHERE && moment.of_day == (int)plan.shift_starts && !plan.rests_on(moment.today)
-		&& !view.agents[person]->hurt() && !view.behaviour.shut_out(person, view.places.at((size_t)plan.daily_place));
+	if (!plan.staff || plan.daily_place == NOWHERE || moment.of_day != (int)plan.shift_starts || plan.rests_on(moment.today)) return false;
+	//with budgets, someone locked up cannot work from home either, and would have been paid for staying away while hurt or
+	//while the place was damaged
+	if (view.money != nullptr && view.money->budgets()) return true;
+	return !view.agents[person]->hurt() && !view.behaviour.shut_out(person, view.places.at((size_t)plan.daily_place));
 }
 
 //Whoever is held as their shift begins loses that day's pay

@@ -112,7 +112,8 @@ struct police_view
 };
 
 // Whether being kept away this minute costs this person a day's pay: it is the minute their shift starts, whatever the
-// job, and they are neither hurt, which Harm counts, nor sent home by the government or a damaged workplace.
+// job, and they are neither hurt, which Harm counts, nor sent home by the government or a damaged workplace. With budgets
+// those two make no difference: nobody locked up is paid.
 bool misses_a_shift(const person_plan& plan, size_t person, const crime_moment& moment, const police_view& view);
 
 class Police

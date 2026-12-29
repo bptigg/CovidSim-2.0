@@ -1362,7 +1362,7 @@ TEST("police: a day's pay is lost by whoever is held when their shift begins")
 
 TEST("money: whoever is held when their shift begins is not paid for that day")
 {
-	for (bool resting : { false, true })
+	for (bool damaged : { false, true }) for (bool resting : { false, true })
 	{
 		desk town([](crime_settings& c) { c.held_from = c.held_to = 24; }, 2, false,
 			[](simulation_options& options) { options.town.budget.on = true; });
@@ -1373,6 +1373,7 @@ TEST("money: whoever is held when their shift begins is not paid for that day")
 		for (int day = 0; day < 7; day++) if (plan.rests_on((DAY)day) == resting) { town.today = (DAY)day; break; }
 		Money& money = *town.simulation.money;
 		go_home(town, who);
+		if (damaged) town.simulation.places.damage((size_t)plan.daily_place, true); //they are not at home working either
 		town.police().arrest(who, (plan.shift_starts + A_DAY - 30) % A_DAY, town.acting());
 		Money free = money;
 		uint32_t from = (plan.shift_starts + A_DAY - 30) % A_DAY;
