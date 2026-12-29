@@ -1456,3 +1456,110 @@ TEST("prison: a guard who loses the job leaves the seat empty")
 	CHECK_EQUAL(on_duty, 0u);
 	CHECK(simulation.prison->guard_minutes() > 0);
 }
+
+TEST("prison: each day's counts add up to what happened")
+{
+	simulation_options options = a_town_with_no_crime(1);
+	for (scenario_building& building : options.town.buildings) if (building.type == building_type::HOSPITAL) building.beds = 1;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(false);
+	simulation.infection->start_them_off({});
+	step(simulation, NOON);
+	std::vector<size_t> them = townspeople(simulation, 7, true);
+	std::erase(them, (size_t)0); // the first case, who stays ill for good once nobody else is
+	them.resize(6);
+	for (size_t k = 0; k < 6; k++) send(simulation, them[k], NOON, 2);
+	needs_a_bed(*simulation.prison->outsiders()[0]); // who takes the only one
+	step(simulation, 2);
+	needs_a_bed(*simulation.agents[them[0]]);
+	needs_a_bed(*simulation.agents[them[1]]);
+	step(simulation, 2);
+	simulation.prison->outsiders()[1]->set_infection_state(Agent::infection_state::DEAD);
+	step(simulation, A_DAY - NOON - 4); // to the end of the first day
+	const std::vector<prison_day>& days = simulation.prison->days();
+	CHECK_EQUAL(days.size(), 1u);
+	if (days.empty()) return;
+	CHECK_EQUAL(days[0].outsiders_inside, 14u);
+	CHECK_EQUAL(days[0].townspeople_inside, 4u);
+	CHECK_EQUAL(days[0].waiting, 2u);
+	CHECK_EQUAL(days[0].outsider_beds, 1u);
+	CHECK_EQUAL(days[0].turned_away, 2u);
+	CHECK_EQUAL(days[0].turned_away_outsider_in_bed, 2u);
+	CHECK_EQUAL(days[0].outsiders_dead, 1u);
+	CHECK_EQUAL(days[0].sentenced, 6u);
+	CHECK_EQUAL(days[0].jobs_lost, 6u);
+	CHECK_EQUAL(days[0].released, 0u);
+	CHECK(days[0].guard_minutes + days[0].minutes_unguarded > 0);
+	for (size_t k : { 0, 1 }) needs_a_bed(*simulation.agents[them[k]], false);
+	step(simulation, 3 * A_DAY);
+	uint32_t released = 0, early = 0, infectious = 0, dead = 0;
+	double pay = 0;
+	for (const prison_day& day : simulation.prison->days())
+	{
+		released += day.released;
+		early += day.released_early;
+		infectious += day.released_infectious;
+		dead += day.townspeople_dead;
+		pay += day.pay_lost;
+	}
+	CHECK_EQUAL(released, 6u);
+	CHECK_EQUAL(early, 0u);
+	CHECK_EQUAL(infectious, 0u);
+	CHECK_EQUAL(dead, 0u);
+	CHECK(pay > 0);
+	CHECK(near(pay, simulation.prison->pay_lost()));
+}
+
+TEST("prison: a run writes what happened in it, and writes nothing without one")
+{
+	namespace fs = std::filesystem;
+	std::string path = temp_file("covidsim_prison_run.cvsn");
+	fs::path start = fs::current_path(), folder = fs::temp_directory_path() / "covidsim_prison_run";
+	for (bool on : { false, true })
+	{
+		scenario saved = a_town_with_no_crime(0.67).town; // so that nobody can be sentenced, whatever the luck
+		saved.crime.prison_on = on;
+		CHECK_EQUAL(save_scenario(saved, path), "");
+		fs::remove_all(folder);
+		fs::create_directories(folder);
+		fs::current_path(folder);
+		std::string command = std::string("\"") + COVIDSIM_EXE + "\" --seed 1 --days 2 --scenario \"" + path + "\" > run.txt";
+#ifdef _WIN32
+		command = "\"" + command + "\"";
+#endif
+		CHECK_EQUAL(std::system(command.c_str()), 0);
+		std::map<std::string, std::vector<std::string>> files;
+		for (auto& entry : fs::recursive_directory_iterator(folder))
+		{
+			std::ifstream file(entry.path());
+			if (!entry.is_regular_file()) continue;
+			auto& lines = files[entry.path().filename().string()];
+			for (std::string line; std::getline(file, line);) lines.push_back(line);
+		}
+		fs::current_path(start);
+		auto said = [&](const std::string& what)
+		{
+			for (const std::string& line : files["run.txt"]) if (line.find(what) != std::string::npos) return true;
+			return false;
+		};
+		CHECK_EQUAL(said("Prison: 20 places, 5 guards, 0 sentences"), on);
+		CHECK_EQUAL(said("caught inside: "), on);
+		CHECK_EQUAL(said("Real prisons hold about 0.3 for a town of 200; this one holds 20"), on);
+		CHECK_EQUAL(said("139 per 100,000"), on);
+		CHECK_EQUAL(said("not targets"), on);
+		CHECK_EQUAL(files.count("prison.csv") > 0, on);
+		CHECK_EQUAL(files.count("prison sentences.csv") > 0, on);
+		if (!on || files["prison.csv"].empty() || files["prison sentences.csv"].empty()) continue;
+		const std::vector<std::string>& daily = files["prison.csv"];
+		CHECK_EQUAL(daily[0], "day,outsiders inside,townspeople inside,waiting,guards on duty hours,hours with no guard,"
+			"caught by outsiders,caught by guards,caught by prisoners,beds used by outsiders,turned away,"
+			"turned away while an outsider had a bed,outsiders dead,townspeople dead,sentenced,released,released infectious,"
+			"released early,jobs lost,no adult left at home,pay lost");
+		CHECK_EQUAL(daily.size(), 3u);
+		for (const std::string& line : daily) CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 20);
+		CHECK_EQUAL(files["prison sentences.csv"][0], "person,from,until,freed,how it ended,job lost");
+	}
+	fs::current_path(start);
+	fs::remove_all(folder);
+	fs::remove(path);
+}

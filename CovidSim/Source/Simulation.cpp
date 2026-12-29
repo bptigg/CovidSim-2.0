@@ -440,8 +440,8 @@ void Simulation::step()
 	{
 		police->note_infections(infection->just_caught_it(), m_minute_count, { places, *world, cars, behaviour, agents });
 	}
-	if (prison != nullptr) prison->note_infections(infection->just_caught_it());
-	if (prison != nullptr) prison->count_the_minute(agents);
+	if (prison != nullptr) prison->note_infections(m_minute_count, infection->just_caught_it());
+	if (prison != nullptr) prison->count_the_minute(m_minute_count, agents, behaviour);
 	world->update_world_clock();
 	m_minute_count++;
 }

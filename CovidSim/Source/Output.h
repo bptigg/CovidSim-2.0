@@ -9,6 +9,7 @@
 #include "Infection.h"
 #include "Log.h"
 #include "Police.h"
+#include "Prison.h"
 #include "Transport.h"
 
 //The headings of approval.csv, and the line for the day that approval has reached.
@@ -68,6 +69,9 @@ public:
 
 	//What the police did, by day, and every case they took on. Nothing in either is from the true list. Call it at the end.
 	void write_police(const Police& police);
+
+	//What happened in the prison, by day, and everyone sentenced to it. Call it at the end.
+	void write_prison(const Prison& prison);
 
 	void record(); //adds one line to each file that is switched on
 

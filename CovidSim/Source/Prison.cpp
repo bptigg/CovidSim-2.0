@@ -179,6 +179,10 @@ void Prison::sentence(size_t person, size_t police_station, uint32_t count, uint
 			copy->daily_place = NOWHERE;
 		}
 	}
+	prison_day& today = on(count);
+	today.sentenced++;
+	today.jobs_lost += one.lost_job;
+	today.no_adult_at_home += stranded;
 	m_holding[person] = (int)m_sentences.size();
 	m_sentences.push_back(one);
 	admit(m_sentences.back(), view);
@@ -194,6 +198,11 @@ void Prison::end(prisoner& one, uint32_t count, sentence_end how, const police_v
 	one.freed = (int)count;
 	one.how = how;
 	m_holding[one.person] = NOWHERE;
+	prison_day& today = on(count);
+	if (how == sentence_end::DIED) today.townspeople_dead++;
+	else today.released++;
+	today.released_early += how == sentence_end::EARLY;
+	today.released_infectious += one.infectious_when_freed;
 }
 
 void Prison::give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Police& police)
@@ -226,7 +235,7 @@ void Prison::miss_shifts(const crime_moment& moment, const police_view& view)
 			|| !misses_a_shift(one.job, one.person, moment, view)) continue;
 		view.money->take(one.person, 1);
 		m_paid_to[one.person] = day;
-		m_pay_lost += 1;
+		on(moment.count).pay_lost += 1;
 	}
 }
 
@@ -253,6 +262,7 @@ Prison::Prison(const scenario& town, size_t place, Places& places, population_pl
 		m_outsiders.push_back(std::move(outsider));
 	}
 	m_refused.resize(m_outsiders.size());
+	m_counted_dead.resize(m_outsiders.size());
 	for (uint32_t person : population.guards)
 	{
 		m_guard_of[person] = (int)m_guards.size();
@@ -270,16 +280,40 @@ Prison::Prison(const scenario& town, size_t place, Places& places, population_pl
 	}
 }
 
-void Prison::count_the_minute(const std::vector<std::shared_ptr<Agent>>& agents)
+prison_day& Prison::on(uint32_t count)
 {
-	uint32_t on = 0;
+	size_t day = count / MINUTES_IN_DAY;
+	if (m_days.size() <= day) m_days.resize(day + 1);
+	return m_days[day];
+}
+
+void Prison::count_the_minute(uint32_t count, const std::vector<std::shared_ptr<Agent>>& agents, const Behaviour& behaviour)
+{
+	prison_day& today = on(count);
+	uint32_t in = 0;
 	for (const officer_inside& one : m_guards)
 	{
 		const Agent& agent = *agents[one.person];
-		on += agent.get_inside() == (int)m_place && agent.working_here();
+		in += agent.get_inside() == (int)m_place && agent.working_here();
 	}
-	m_guard_minutes += on;
-	m_minutes_unguarded += on == 0;
+	today.guard_minutes += in;
+	today.minutes_unguarded += in == 0;
+
+	today.outsiders_inside = today.outsider_beds = today.townspeople_inside = today.waiting = 0;
+	for (const auto& outsider : m_outsiders)
+	{
+		today.outsiders_inside += !dead(*outsider) && outsider->get_inside() == (int)m_place;
+		today.outsider_beds += !dead(*outsider) && outsider->in_a_bed();
+	}
+	for (const prisoner& one : m_sentences)
+	{
+		if (one.how != sentence_end::SERVING) continue;
+		today.townspeople_inside += one.now == whereabouts::INSIDE;
+		today.waiting += one.bunk == NOWHERE;
+	}
+	size_t without = behaviour.no_bed().size();
+	if (today.outsider_beds > 0) today.turned_away_outsider_in_bed += (uint32_t)(without - m_no_bed_seen);
+	m_no_bed_seen = without;
 }
 
 void Prison::start_the_minute(uint32_t minute_count, const police_view& view, Police& police)
@@ -296,9 +330,12 @@ void Prison::start_the_minute(uint32_t minute_count, const police_view& view, Po
 	{
 		if (minute_count >= (m_guards[which].slot + 1) * SLOT) give_shift(which, m_guards[which].slot + 1, behaviour, police);
 	}
-	for (auto& outsider : m_outsiders)
+	for (size_t k = 0; k < m_outsiders.size(); k++)
 	{
-		if (dead(*outsider)) places.leave(*outsider); //from a hospital bed too, which nothing else would see to
+		if (!dead(*m_outsiders[k]) || m_counted_dead[k]) continue;
+		places.leave(*m_outsiders[k]); //from a hospital bed too, which nothing else would see to
+		m_counted_dead[k] = true;
+		on(minute_count).outsiders_dead++;
 	}
 	for (prisoner& one : m_sentences) //in the order they were sentenced, so whoever has waited longest goes first
 	{
@@ -306,14 +343,14 @@ void Prison::start_the_minute(uint32_t minute_count, const police_view& view, Po
 	}
 }
 
-void Prison::note_infections(const std::vector<Agent*>& caught)
+void Prison::note_infections(uint32_t count, const std::vector<Agent*>& caught)
 {
 	for (const Agent* agent : caught)
 	{
 		if (agent->get_inside() != (int)m_place) continue;
-		if (agent->outsider()) m_caught_outsiders++;
-		else if (guard(agent->number())) m_caught_guards++;
-		else m_caught_prisoners++;
+		if (agent->outsider()) on(count).caught_by_outsiders++;
+		else if (holds(agent->number()) || !guard(agent->number())) on(count).caught_by_prisoners++;
+		else on(count).caught_by_guards++;
 	}
 }
 
@@ -357,7 +394,7 @@ void Prison::see_to_beds(const police_view& view, uint32_t count, int minute_of_
 		else if (!m_refused[k])
 		{
 			m_refused[k] = true;
-			m_turned_away++;
+			on(count).turned_away++;
 		}
 	}
 
@@ -402,7 +439,7 @@ void Prison::see_to_beds(const police_view& view, uint32_t count, int minute_of_
 		{
 			go_back(); //they stay where they are held, and hope
 			view.behaviour.note_no_bed(one.person, count, !ill);
-			if (!one.refused) m_turned_away++;
+			if (!one.refused) on(count).turned_away++;
 			one.refused = true;
 		}
 	}

@@ -62,6 +62,20 @@ struct prisoner
 	person_plan job;      // what they did when sentenced, by which the shifts they miss are counted
 };
 
+// What happened on one day. The first three, and the outsiders' beds, are as they stood at the end of it.
+struct prison_day
+{
+	uint32_t outsiders_inside = 0, townspeople_inside = 0, waiting = 0;
+	uint32_t guard_minutes = 0, minutes_unguarded = 0;
+	uint32_t caught_by_outsiders = 0, caught_by_guards = 0, caught_by_prisoners = 0; // inside
+	uint32_t outsider_beds = 0;
+	uint32_t turned_away = 0;                    // prisoners who needed a bed and found none
+	uint32_t turned_away_outsider_in_bed = 0;    // anyone in the town turned away while an outsider had one
+	uint32_t outsiders_dead = 0, townspeople_dead = 0;
+	uint32_t sentenced = 0, released = 0, released_infectious = 0, released_early = 0, jobs_lost = 0, no_adult_at_home = 0;
+	double pay_lost = 0;                         // days' pay
+};
+
 class Prison
 {
 public:
@@ -96,26 +110,32 @@ public:
 	// Call once a minute: whoever is inside as their shift starts loses that day's pay, and so, unless the scenario says
 	// not, does whoever lost their job to it, for the rest of the run. Never twice for one day.
 	void miss_shifts(const crime_moment& moment, const police_view& view);
-	double pay_lost() const { return m_pay_lost; } // in days' pay
+	double pay_lost() const // in days' pay
+	{
+		double sum = 0;
+		for (const prison_day& one : m_days) sum += one.pay_lost;
+		return sum;
+	}
 
 	// Call once a minute, before anyone moves: the dead are taken away, whoever has served their time is let out, any
 	// guard whose shift has ended is given the hours of their next, and free places are filled from those waiting.
 	void start_the_minute(uint32_t minute_count, const police_view& view, Police& police);
 	// Call once a minute, after everyone has moved.
-	void count_the_minute(const std::vector<std::shared_ptr<Agent>>& agents);
-	uint32_t guard_minutes() const { return m_guard_minutes; }         // spent inside on duty, all guards together
-	uint32_t minutes_unguarded() const { return m_minutes_unguarded; } // with nobody on duty inside
+	void count_the_minute(uint32_t count, const std::vector<std::shared_ptr<Agent>>& agents, const Behaviour& behaviour);
+	const std::vector<prison_day>& days() const { return m_days; }
+	uint32_t guard_minutes() const { return total(&prison_day::guard_minutes); }         // spent inside on duty, all guards together
+	uint32_t minutes_unguarded() const { return total(&prison_day::minutes_unguarded); } // with nobody on duty inside
 	// Call once a minute: whoever needs a bed, outsider or sentenced, goes to the nearest hospital with one free, and back
 	// once they do not.
 	void see_to_beds(const police_view& view, uint32_t count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day);
 
 	// Call once a minute, with whoever has just caught it: those who did so inside are counted.
-	void note_infections(const std::vector<Agent*>& caught);
-	uint32_t caught_by_outsiders() const { return m_caught_outsiders; }
-	uint32_t caught_by_guards() const { return m_caught_guards; }
-	uint32_t caught_by_prisoners() const { return m_caught_prisoners; }
+	void note_infections(uint32_t count, const std::vector<Agent*>& caught);
+	uint32_t caught_by_outsiders() const { return total(&prison_day::caught_by_outsiders); }
+	uint32_t caught_by_guards() const { return total(&prison_day::caught_by_guards); }
+	uint32_t caught_by_prisoners() const { return total(&prison_day::caught_by_prisoners); }
 
-	uint32_t turned_away() const { return m_turned_away; } // times a prisoner needed a bed and there was none
+	uint32_t turned_away() const { return total(&prison_day::turned_away); } // times a prisoner needed a bed and there was none
 
 private:
 	std::vector<prisoner> m_sentences;
@@ -124,7 +144,16 @@ private:
 	std::vector<person_plan>* m_located;
 	Police* m_police;
 	std::vector<uint32_t> m_paid_to; // for each person, the day after the last that they lost pay for
-	double m_pay_lost = 0;
+	std::vector<prison_day> m_days;
+	std::vector<bool> m_counted_dead; // of the outsiders
+	size_t m_no_bed_seen = 0;         // of Behaviour's list of those who went without
+	prison_day& on(uint32_t count);
+	uint32_t total(uint32_t prison_day::* what) const
+	{
+		uint32_t sum = 0;
+		for (const prison_day& one : m_days) sum += one.*what;
+		return sum;
+	}
 	bool m_pay_after;
 	uint32_t m_seed;
 	double m_job_lost;
@@ -138,7 +167,6 @@ private:
 	};
 	std::vector<officer_inside> m_guards; // in the order they take turns
 	std::vector<int> m_guard_of;          // for each person, their place in that, or NOWHERE
-	uint32_t m_guard_minutes = 0, m_minutes_unguarded = 0;
 
 	void give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Police& police); // the first from that slot on
 
@@ -152,6 +180,4 @@ private:
 	std::vector<std::string> m_warnings;
 	std::vector<std::shared_ptr<Agent>> m_outsiders;
 	std::vector<bool> m_refused; // already counted, for this spell of needing a bed
-	uint32_t m_turned_away = 0;
-	uint32_t m_caught_outsiders = 0, m_caught_guards = 0, m_caught_prisoners = 0;
 };
