@@ -6,6 +6,7 @@
 // And, if the scenario asks for household budgets, what each home has: every midnight pay goes in, needs are paid first
 // and wants from what is left. Nobody owes anything. Nothing here is drawn at random.
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -71,6 +72,13 @@ public:
 	double lost(size_t person) const { return m_households[m_lives_in[person]].lost; }       // on the day that ended
 	double covered(size_t person) const { return m_households[m_lives_in[person]].covered; } // by furlough, that day
 	double hardship(size_t person) const { return m_households[m_lives_in[person]].hardship; } // what they have lost so far, fading
+
+	// How hard the lack of money pushes them to take what is not theirs, from 0 to 1: lost pay without budgets,
+	// as much of it as the scenario says pushes hardest, and with them how desperate the home is.
+	double pull_to_theft(size_t person, double hardship_at) const
+	{
+		return budgets() ? desperate(person) : std::min(1.0, hardship(person) / hardship_at);
+	}
 
 	// The rest only with budgets.
 	bool budgets() const { return !m_homes.empty(); }

@@ -234,7 +234,8 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		const person_plan& plan = population.people[i];
 		one.kept_away = governance != nullptr && plan.daily_place != NOWHERE && !plan.rests_on(ended)
 			&& governance->sent_home(i, places.at((size_t)plan.daily_place));
-		one.pay_lost = money->lost(i);
+		//with budgets it is going without that costs approval, however it came about
+		one.pay_lost = money->budgets() ? money->disgruntled(i) : money->lost(i);
 		one.pay_covered = money->covered(i);
 		one.no_bed_close = no_bed[i];
 		if (plan.house != NOWHERE)

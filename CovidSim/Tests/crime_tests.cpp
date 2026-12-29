@@ -546,7 +546,7 @@ TEST("crime: each push raises only its own offences")
 	auto raised = [&](const crime_settings& with)
 	{
 		double baseline[crime_settings::DRAWN], pressed[crime_settings::DRAWN];
-		chances_today(with, traits, 0, 100, seen, baseline, pressed);
+		chances_today(with, traits, 0, 1, seen, baseline, pressed);
 		std::string which;
 		for (size_t o = 0; o < crime_settings::DRAWN; o++)
 		{

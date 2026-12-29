@@ -615,3 +615,84 @@ TEST("money: money.csv has a line for each day")
 	CHECK_EQUAL(line.substr(0, 2), "1,");
 	CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 15);
 }
+
+namespace
+{
+	// The town above with the pubs shut and household budgets on: nobody poor has a penny or any help, and everyone rich has years.
+	simulation_options rich_or_poor(bool poor)
+	{
+		simulation_options options = a_working_town({ measure::SHUT_HOSPITALITY });
+		options.town.budget.on = true;
+		options.town.budget.savings_spread = 0;
+		options.town.budget.savings = poor ? 0 : 10000;
+		if (poor)
+		{
+			options.town.budget.rent = 100;
+			options.town.budget.benefit = 0;
+		}
+		return options;
+	}
+}
+
+TEST("money: what pushes to theft is lost pay without budgets, and desperation with them")
+{
+	street town;
+	town.works_at(0, 1);
+	Money without(money_settings(), town.population);
+	without.take(0, 3);
+	CHECK(near(without.pull_to_theft(0, 6), 0.5));
+	CHECK(near(without.pull_to_theft(0, 2), 1));
+	budget_settings budget = plain_budget();
+	budget.savings = 0;
+	budget.rent = 100;
+	Money with(money_settings(), town.population, budget, &town.places, 1);
+	with.take(0, 3);
+	CHECK_EQUAL(with.pull_to_theft(0, 6), 0.0);
+	with.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(with.desperate(0) > 0);
+	CHECK_EQUAL(with.pull_to_theft(0, 6), with.desperate(0));
+}
+
+TEST("money: need pushes people to theft, and pay lost alone does not")
+{
+	for (unsigned int seed : { 17u, 18u, 19u })
+	{
+		std::vector<size_t> pushed;
+		for (bool poor : { false, true })
+		{
+			simulation_options options = rich_or_poor(poor);
+			options.seed = seed;
+			options.town.crime.offences = true;
+			options.town.crime.by_hardship = 5;
+			for (double& rate : options.town.crime.rates) rate = 0.125;
+			Simulation simulation(options);
+			for (uint32_t minute = 0; minute <= 5 * 1440; minute++) simulation.step();
+			size_t found = 0;
+			for (const true_offence& one : simulation.crime->all()) found += one.pressed;
+			pushed.push_back(found);
+		}
+		CHECK_EQUAL(pushed[0], 0u);
+		CHECK(pushed[1] > 0);
+	}
+}
+
+TEST("money: going without costs approval, and pay lost that savings cover does not")
+{
+	for (unsigned int seed : { 17u, 18u, 19u })
+	{
+		std::vector<double> money_part;
+		for (bool poor : { false, true })
+		{
+			simulation_options options = rich_or_poor(poor);
+			options.seed = seed;
+			options.town.approval.on = true;
+			options.town.money.furlough = 0;
+			Simulation simulation(options);
+			for (uint32_t minute = 0; minute <= 4 * 1440; minute++) simulation.step();
+			double sum = 0;
+			for (size_t i = 0; i < simulation.agents.size(); i++) sum += simulation.approval->part(i, approval_part::MONEY);
+			money_part.push_back(sum / (double)simulation.agents.size());
+		}
+		CHECK(money_part[1] < money_part[0] - 0.01);
+	}
+}
