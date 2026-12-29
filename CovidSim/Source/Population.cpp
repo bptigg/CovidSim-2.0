@@ -9,6 +9,7 @@ namespace
 {
 	const uint32_t ADULT_AGE = 18;
 	const uint32_t OLDEST_STUDENT_AGE = 21;
+	const uint32_t RETIRING_AGE = 65;
 	const double GOES_TO_UNIVERSITY = 0.4; //of those old enough, where there is room
 
 	//Draws an age for everyone, following the bands in the scenario.
@@ -215,6 +216,7 @@ namespace
 		while (jobs.any() && next_adult < adults.size())
 		{
 			person_plan& person = plan.people[adults[next_adult++]];
+			if (!person.in_workforce) continue;
 			person.daily_place = jobs.take();
 			person.staff = true;
 			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++);
@@ -236,7 +238,7 @@ namespace
 		for (size_t i = from; i < adults.size() && jobs.any(); i++)
 		{
 			person_plan& person = plan.people[adults[i]];
-			if (person.daily_place != NOWHERE) continue;
+			if (person.daily_place != NOWHERE || !person.in_workforce) continue;
 			person.daily_place = jobs.take();
 			person.staff = true;
 			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++);
@@ -311,6 +313,17 @@ population_plan plan_population(const scenario& town, const Places& places)
 
 	if (town.life.families) give_families(places, plan, adults, children);
 	else give_homes(places, plan, adults, children);
+	//Where not everyone wants work, the grown-ups are shuffled again: homes were handed out in their order, so hiring in
+	//the same order would give every home a worker before any home had two
+	if (town.life.work_share < 1 || town.life.work_share_over_65 < 1)
+	{
+		rng::shuffle(adults);
+		for (uint32_t grown : adults)
+		{
+			person_plan& person = plan.people[grown];
+			person.in_workforce = rng::Chance(person.age < RETIRING_AGE ? town.life.work_share : town.life.work_share_over_65);
+		}
+	}
 	size_t next_adult = give_jobs(town, places, plan, adults);
 	give_school_places(town, places, plan, children, adults);
 	give_other_jobs(town, places, plan, adults, next_adult);

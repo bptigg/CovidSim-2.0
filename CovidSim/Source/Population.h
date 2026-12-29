@@ -15,6 +15,7 @@ struct person_plan
 	int house = NOWHERE;        // the place they live, or NOWHERE if there was no room for them
 	int daily_place = NOWHERE;  // where they go on a working day: school, university or work
 	bool staff = false;         // they work at daily_place rather than attend it
+	bool in_workforce = true;   // grown-ups only: they want work, whether or not they have any
 	uint32_t shift_starts = 0;  // when they are due there, and when they leave
 	uint32_t shift_ends = 0;
 	uint8_t rest_days = 0;      // one bit per day, Monday first; nobody is due anywhere on those days

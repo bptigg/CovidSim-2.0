@@ -178,7 +178,7 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		m_homes[at].needs += adult ? m_budget.needs_adult : m_budget.needs_child;
 		m_homes[at].wants += adult ? m_budget.wants_adult : 0;
 		bool works = person.staff && person.daily_place != NOWHERE;
-		if (!works && (m_lost_job[i] || (person.daily_place == NOWHERE && adult && person.age < RETIRED))) today.without_work++;
+		if (!works && (m_lost_job[i] || (person.daily_place == NOWHERE && person.in_workforce && adult && person.age < RETIRED))) today.without_work++;
 		if (!works || person.rests_on(ended)) continue;
 
 		//one reason for going unpaid, the first that applies

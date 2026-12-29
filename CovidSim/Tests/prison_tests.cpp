@@ -1442,6 +1442,22 @@ TEST("money: a job lost to prison is found by someone, who turns up, is paid, an
 	}
 }
 
+TEST("workforce: a job that comes free does not go to someone who does not want one")
+{
+	for (bool wanted : { true, false })
+	{
+		Simulation simulation(a_town_where_work_is_found(building_type::COUNT));
+		if (simulation.prison == nullptr) return CHECK(false);
+		keep_well(simulation);
+		const size_t person = a_worker(simulation);
+		//everyone with no work of their own says whether they want some
+		for (person_plan& other : simulation.population.people) if (other.daily_place == NOWHERE) other.in_workforce = wanted;
+		send(simulation, person, 0, 3);
+		step(simulation, A_DAY + 1);
+		CHECK_EQUAL(simulation.money->today().jobs_found, wanted ? 1u : 0u);
+	}
+}
+
 TEST("money: a guard's seat stays empty, and a guard who loses it is never hired again")
 {
 	simulation_options options = a_town_where_work_is_found(building_type::COUNT);

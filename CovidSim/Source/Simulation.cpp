@@ -178,6 +178,7 @@ void Simulation::find_work(int day)
 	{
 		const person_plan& person = population.people[i];
 		if (person.staff || person.daily_place != NOWHERE) return false; //in work, or a student
+		if (!person.in_workforce) return false;
 		if (!of_working_age(person.age) && !money->has_lost_job(i)) return false;
 		return agents[i]->get_infection_state() != Agent::infection_state::DEAD && !agents[i]->in_hospital()
 			&& !behaviour.held(i) && !prison->holds(i) && !prison->guard(i);

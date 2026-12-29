@@ -304,6 +304,8 @@ struct travel_settings
 struct life_settings
 {
 	bool families = false; // children live with their brothers and sisters, in the shares of real families
+	double work_share = 1;         // of grown-ups under 65, the share who want work; the rest are never hired
+	double work_share_over_65 = 1; // and of those of 65 and over
 
 	bool operator==(const life_settings&) const = default;
 };

@@ -942,3 +942,12 @@ TEST("money: hardship levels off when people can find work again, and goes on cl
 	CHECK(later < 1.25 * earlier);
 	CHECK(after > 1.25 * before);
 }
+
+TEST("workforce: those who do not want work are not counted as without it")
+{
+	street town;
+	town.population.people[0].in_workforce = false;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK_EQUAL(money.today().without_work, 4u);
+}

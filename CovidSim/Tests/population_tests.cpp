@@ -375,3 +375,106 @@ TEST("households: whether a town has families is saved, and only when it has")
 	CHECK(loaded == town);
 	CHECK(describe_scenario(loaded).find("homes.families = on\n") != std::string::npos);
 }
+
+namespace
+{
+	// The census homes, with a police station, a school, a hospital and one great workplace of so many jobs.
+	scenario town_with_jobs(uint32_t people, uint32_t homes, uint32_t office_jobs)
+	{
+		scenario town = census_town(people, homes);
+		auto put = [&](building_type type, uint32_t x, uint32_t staff, uint32_t capacity)
+		{
+			scenario_building one;
+			one.type = type;
+			one.x = x;
+			one.y = 99;
+			one.staff = staff;
+			one.capacity = capacity;
+			town.buildings.push_back(one);
+		};
+		put(building_type::GENERIC_WORK, 0, office_jobs, office_jobs);
+		put(building_type::POLICE, 1, 10, 6);
+		put(building_type::PRIMARY_SCHOOL, 2, 35, 1000);
+		put(building_type::HOSPITAL, 3, 120, 200);
+		return town;
+	}
+
+	size_t homes_with_no_worker(const population_plan& plan)
+	{
+		std::vector<uint32_t> grown(plan.houses.size()), working(plan.houses.size());
+		for (auto& person : plan.people)
+		{
+			if (person.house == NOWHERE || person.age < ADULT) continue;
+			grown[(size_t)person.house]++;
+			working[(size_t)person.house] += person.staff;
+		}
+		size_t none = 0;
+		for (size_t i = 0; i < grown.size(); i++) none += grown[i] > 0 && working[i] == 0;
+		return none;
+	}
+}
+
+TEST("workforce: the asked-for shares want work, nobody else is hired, and the posts that come first are still filled")
+{
+	scenario town = town_with_jobs(10000, 4300, 8000);
+	CHECK_EQUAL(change_scenario(town, "work.share", "0.77"), "");
+	CHECK_EQUAL(change_scenario(town, "work.share_over_65", "0.12"), "");
+	for (uint32_t seed = 1; seed <= 20; seed++)
+	{
+		Places places(town);
+		rng::set_seed(seed);
+		population_plan plan = plan_population(town, places);
+		double under = 0, wanting_under = 0, over = 0, wanting_over = 0;
+		size_t hired_outside = 0, police = 0, teachers = 0, nurses = 0;
+		for (auto& person : plan.people)
+		{
+			if (person.age < ADULT) continue;
+			(person.age < 65 ? under : over)++;
+			if (person.in_workforce) (person.age < 65 ? wanting_under : wanting_over)++;
+			if (!person.staff) continue;
+			hired_outside += !person.in_workforce;
+			building_type at = places.at((size_t)person.daily_place).type;
+			police += at == building_type::POLICE;
+			teachers += at == building_type::PRIMARY_SCHOOL;
+			nurses += at == building_type::HOSPITAL;
+		}
+		CHECK(std::abs(wanting_under / under - 0.77) < 0.03);
+		CHECK(std::abs(wanting_over / over - 0.12) < 0.03);
+		CHECK_EQUAL(hired_outside, 0u);
+		CHECK_EQUAL(police, 10u);
+		CHECK_EQUAL(teachers, 35u);
+		CHECK_EQUAL(nurses, 120u);
+		CHECK(homes_with_no_worker(plan) > 0);
+	}
+}
+
+TEST("workforce: with some out of it, jobs are not handed out in the order that homes were")
+{
+	scenario town = town_with_jobs(2000, 850, 700);
+	town.ages = { { 0, 0, 60, 40, 0 } };
+	rng::set_seed(4);
+	CHECK_EQUAL(homes_with_no_worker(plan_population(town, Places(town))), 0u); //as it has always been
+	CHECK_EQUAL(change_scenario(town, "work.share_over_65", "0.5"), ""); //which puts nobody out here, as none are over 65
+	rng::set_seed(4);
+	CHECK(homes_with_no_worker(plan_population(town, Places(town))) > 85);
+}
+
+TEST("workforce: the shares are saved, and one that is not a share is refused")
+{
+	scenario town;
+	CHECK_EQUAL(change_scenario(town, "work.share", "0.77"), "");
+	CHECK_EQUAL(change_scenario(town, "work.share_over_65", "0.12"), "");
+	CHECK_EQUAL(save_scenario(town, harness::temp_file("covidsim_work.cvsn")), "");
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, harness::temp_file("covidsim_work.cvsn")), "");
+	CHECK(loaded == town);
+	CHECK(describe_scenario(loaded).find("work.share = 0.77\n") != std::string::npos);
+	CHECK(describe_scenario(loaded).find("work.share_over_65 = 0.12\n") != std::string::npos);
+	for (const char* value : { "-0.1", "1.1", "nan" })
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		CHECK(!editor.set("work.share", value).empty());
+		CHECK(!editor.set("work.share_over_65", value).empty());
+	}
+}

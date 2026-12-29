@@ -799,12 +799,17 @@ namespace
 	{
 		if (town.life == life_settings()) return;
 		out.number((uint8_t)town.life.families);
-		out.number((uint8_t)0); // numbers
+		out.number((uint8_t)2); // numbers
+		out.real(town.life.work_share);
+		out.real(town.life.work_share_over_65);
 	}
 	void read_life(reader& in, scenario& town)
 	{
 		town.life.families = in.number<uint8_t>() != 0;
-		if (in.number<uint8_t>() > 0) throw std::runtime_error("it uses a setting for how people live that this version does not know");
+		double* const known[] = { &town.life.work_share, &town.life.work_share_over_65 };
+		size_t many = in.number<uint8_t>();
+		if (many > std::size(known)) throw std::runtime_error("it uses a setting for how people live that this version does not know");
+		for (size_t i = 0; i < many; i++) *known[i] = in.real();
 	}
 
 	const section SECTIONS[] = {
@@ -1088,6 +1093,8 @@ namespace
 			SETTING("money.job_found", budget.job_found),
 			SETTING("money.cut_back", budget.cut_back),
 			SETTING("homes.families", life.families),
+			SETTING("work.share", life.work_share),
+			SETTING("work.share_over_65", life.work_share_over_65),
 			SETTING("approval", approval.on), // after the others: some are only checked against each other when it is on
 			SETTING("crime.offences", crime.offences),
 			SETTING("crime.breaches", crime.breaches),
@@ -1261,6 +1268,11 @@ std::string check_scenario(const scenario& town)
 
 	std::string budget_problem = check_budget(town.budget);
 	if (!budget_problem.empty()) return budget_problem;
+
+	for (double share : { town.life.work_share, town.life.work_share_over_65 })
+	{
+		if (!between(share, 0, 1)) return "The share who want work needs to be between 0 and 1.";
+	}
 
 	std::string crime_problem = check_crime(town.crime);
 	if (!crime_problem.empty()) return crime_problem;
