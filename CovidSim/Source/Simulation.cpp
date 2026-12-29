@@ -103,7 +103,10 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_governance(governance.get());
 	}
 
-	if (options.town.approval.on || options.town.crime.offences) money = std::make_unique<Money>(options.town.money, population);
+	if (options.town.approval.on || options.town.crime.offences || options.town.budget.on)
+	{
+		money = std::make_unique<Money>(options.town.money, population, options.town.budget, &places, options.seed);
+	}
 	if (options.town.approval.on)
 	{
 		approval = std::make_unique<Approval>(options.town, behaviour, options.seed);
@@ -166,9 +169,14 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	//whom crime kept from work on the day that ended
 	const std::vector<bool> nobody;
 	const std::vector<bool>& hurt = harm != nullptr ? harm->kept_from_work() : nobody;
+	std::vector<bool> off_sick;
+	if (day > 0 && money->budgets())
+	{
+		for (size_t i = 0; i < population.people.size(); i++) off_sick.push_back(behaviour.off_sick(i, day - 1));
+	}
 	if (approval == nullptr)
 	{
-		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt);
+		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt, off_sick);
 		if (day > 0 && harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 		return;
 	}
@@ -212,7 +220,7 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		stayed_off[one.person] = true;
 		town.stayed_off++;
 	}
-	money->end_the_day(places, ended, agents, stayed_off, hurt);
+	money->end_the_day(places, ended, agents, stayed_off, hurt, off_sick);
 	if (harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 	//Yesterday's masks and orders still stand, so this counts those who wore one with nobody having told them to
 	for (size_t i = 0; i < agents.size(); i++)

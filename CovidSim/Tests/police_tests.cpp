@@ -1360,6 +1360,33 @@ TEST("police: a day's pay is lost by whoever is held when their shift begins")
 	}
 }
 
+TEST("money: whoever is held when their shift begins is not paid for that day")
+{
+	for (bool resting : { false, true })
+	{
+		desk town([](crime_settings& c) { c.held_from = c.held_to = 24; }, 2, false,
+			[](simulation_options& options) { options.town.budget.on = true; });
+		size_t who = 0;
+		for (size_t i : town.others) if (town.simulation.population.people[i].staff) { who = i; break; }
+		const person_plan& plan = town.simulation.population.people[who];
+		CHECK(plan.staff);
+		for (int day = 0; day < 7; day++) if (plan.rests_on((DAY)day) == resting) { town.today = (DAY)day; break; }
+		Money& money = *town.simulation.money;
+		go_home(town, who);
+		town.police().arrest(who, (plan.shift_starts + A_DAY - 30) % A_DAY, town.acting());
+		Money free = money;
+		uint32_t from = (plan.shift_starts + A_DAY - 30) % A_DAY;
+		for (uint32_t count = from; count < from + 120; count++) town.work(count, count + 1);
+		for (int day = 0; day < 2; day++) //the shift may have begun on the second day
+		{
+			money.end_the_day(town.simulation.places, town.today, town.simulation.agents);
+			free.end_the_day(town.simulation.places, town.today, town.simulation.agents);
+		}
+		double missed = free.home(who).came_in - money.home(who).came_in;
+		CHECK(std::abs(missed - (resting ? 0 : money.wage(who))) < 1e-9);
+	}
+}
+
 namespace
 {
 	// Police who notice every breach, in a town where the only rule is masks, and there is approval.

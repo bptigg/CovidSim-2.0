@@ -296,7 +296,7 @@ void Police::miss_shifts(const crime_moment& moment, const police_view& view)
 	for (const detainee& one : m_held)
 	{
 		if (!misses_a_shift(m_people[one.person], one.person, moment, view)) continue;
-		view.money->take(one.person, 1);
+		view.money->miss_a_day(one.person, moment.count / MINUTES_IN_DAY);
 		on(moment.count).pay_lost += 1;
 	}
 }

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -9,7 +10,10 @@
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Keyed.h"
+#include "../Tools/fingerprint.h"
 #include "Money.h"
+#include "Output.h"
+#include "Simulation.h"
 
 namespace
 {
@@ -495,4 +499,118 @@ TEST("money: savings at the start average what the scenario says, however uneven
 		CHECK(std::abs(total / HOMES - 20) < 0.4);
 		if (spread == 1) CHECK(std::abs(short_of_two_days / HOMES - 0.095) < 0.01); //about one home in ten
 	}
+}
+
+namespace
+{
+	struct Says : Government //the same thing every day
+	{
+		orders what;
+		explicit Says(const orders& all) : what(all) {}
+		orders decide(const situation&) override { return what; }
+	};
+
+	// Somewhere with an office, a pub, shops, a school, a hospital and some cars.
+	simulation_options a_working_town(const std::vector<measure>& ordered)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "fill house 0 0 5 9", "place pub 12 5 capacity=60 staff=20", "place supermarket 13 9 capacity=60 staff=9",
+			"place shop 7 3 staff=3", "place primary-school 9 9 hours=09:00-15:00", "place work 9 5 staff=40 capacity=40", "place park 11 2",
+			"place hospital 15 5 staff=9 capacity=2", "set cars.owned 0.8", "set government rules", "set government.cases_for_level 0,0,0" })
+		{
+			CHECK_EQUAL(run_command(editor, command, out), "");
+		}
+		simulation_options options;
+		options.seed = 17;
+		options.town = editor.town();
+		options.town.people = 200;
+		orders what;
+		for (measure each : ordered) what.in_force[(size_t)each] = true;
+		options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
+		return options;
+	}
+}
+
+TEST("money: budgets only count: a town runs the same with them as without")
+{
+	for (unsigned int seed : { 17u, 18u, 19u })
+	{
+		std::vector<uint64_t> runs;
+		for (bool budgets : { false, true })
+		{
+			simulation_options options = a_working_town({ measure::SHUT_HOSPITALITY });
+			options.town.budget.on = budgets;
+			options.seed = seed;
+			Simulation simulation(options);
+			fingerprint so_far;
+			for (uint32_t minute = 0; minute <= 3 * 1440; minute++)
+			{
+				simulation.step();
+				if (minute % 60 == 59) so_far.add_everyone(simulation);
+			}
+			so_far.add_next_draw();
+			runs.push_back(so_far.value());
+			CHECK_EQUAL(simulation.money != nullptr, budgets); //which nothing else here asks for
+			if (!budgets) continue;
+			CHECK_EQUAL(simulation.money->days_ended(), 3u);
+			CHECK(simulation.money->today().pay > 0);
+			CHECK(simulation.money->home(0).came_in > 0 || simulation.money->home(0).at_start > 0);
+		}
+		CHECK_EQUAL(runs[0], runs[1]);
+	}
+}
+
+TEST("money: whoever is ill as their shift begins is off sick, and no one else")
+{
+	for (unsigned int seed : { 1u, 2u, 3u })
+	{
+		for (bool ill : { false, true })
+		{
+			simulation_options options = a_working_town({});
+			options.seed = seed;
+			options.town.budget.on = true;
+			options.town.budget.sick_pay = 0.5;
+			options.town.disease.infection_chance = 0;
+			options.town.disease.latent_min = options.town.disease.latent_max = 1;
+			options.town.disease.infectious_mean = 20 * 1440;
+			options.town.disease.infectious_sd = 0;
+			options.town.disease.hospital_chance = options.town.disease.death_chance = by_age{};
+			Simulation simulation(options);
+			simulation.behaviour.set_caution_for_everyone(1); //so that whoever is ill keeps in
+			if (ill) simulation.infection->start_them_off(simulation.agents);
+			else
+			{
+				simulation.infection->start_them_off({});
+				simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE); //ill from the outset otherwise
+			}
+			double sick = 0;
+			for (uint32_t minute = 0; minute <= 3 * 1440; minute++)
+			{
+				simulation.step();
+				if (minute > 0 && minute % 1440 == 0) sick += simulation.money->today().sick_pay;
+			}
+			CHECK_EQUAL(sick > 0, ill);
+			//and once everyone has caught it, nobody is paid in full
+			if (ill) CHECK_EQUAL(simulation.money->today().pay, 0.0);
+		}
+	}
+}
+
+TEST("money: money.csv has a line for each day")
+{
+	street town;
+	town.works_at(0, 1);
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	std::ostringstream file;
+	write_money_headings(file);
+	write_money(file, money);
+	const std::string text = file.str();
+	CHECK_EQUAL(text.substr(0, text.find('\n')), "day,average savings,homes with none,homes disgruntled,homes desperate,disgruntled,desperate,"
+		"pay,furlough,sick pay,benefit,not paid of fines and losses,without work,jobs lost,jobs found,outings cut");
+	std::string line = text.substr(text.find('\n') + 1);
+	CHECK_EQUAL(line.substr(0, 2), "1,");
+	CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 15);
 }

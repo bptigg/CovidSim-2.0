@@ -79,7 +79,8 @@ public:
 	double desperate(size_t person) const { return home(person).short_needs; }
 	const money_day& today() const { return m_today; }
 	uint32_t days_ended() const { return m_days_ended; }
-	double average_wage() const; // of those with a job, for a day worked
+	double wage(size_t person) const { return m_wages[person]; } // for a day worked, by the job they began the run with
+	double average_wage() const; // of those with a job
 
 private:
 	struct household

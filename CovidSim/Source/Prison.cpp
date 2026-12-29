@@ -233,7 +233,7 @@ void Prison::miss_shifts(const crime_moment& moment, const police_view& view)
 		bool after = !inside && one.how != sentence_end::DIED && one.lost_job && m_pay_after;
 		if ((!inside && !after) || m_paid_to[one.person] == day || dead(*view.agents[one.person])
 			|| !misses_a_shift(one.job, one.person, moment, view)) continue;
-		view.money->take(one.person, 1);
+		view.money->miss_a_day(one.person, moment.count / MINUTES_IN_DAY);
 		m_paid_to[one.person] = day;
 		on(moment.count).pay_lost += 1;
 	}

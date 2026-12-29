@@ -28,6 +28,11 @@ void output::record()
 		m_approval_written = m_approval->day();
 		write_approval(m_approval_file, *m_approval);
 	}
+	if (m_money != nullptr && m_money->days_ended() != m_money_written)
+	{
+		m_money_written = m_money->days_ended();
+		write_money(m_money_file, *m_money);
+	}
 	if (m_vaccinated.is_open()) { m_vaccinated << m_governance->doses_given() << '\n'; }
 }
 
@@ -47,6 +52,20 @@ void write_approval(std::ostream& file, const Approval& approval)
 	for (double share : now.follow) file << ',' << share;
 	file << ',' << now.unasked[(size_t)choice::NO_MIXING] << ',' << now.unasked[(size_t)choice::STAY_AT_HOME] << ',' << now.news.visibly_ill << ','
 		<< now.news.reported << ',' << now.news.no_bed << ',' << now.news.stayed_off << ',' << now.news.masked_unasked << '\n';
+}
+
+void write_money_headings(std::ostream& file)
+{
+	file << "day,average savings,homes with none,homes disgruntled,homes desperate,disgruntled,desperate,pay,furlough,sick pay,benefit,"
+		"not paid of fines and losses,without work,jobs lost,jobs found,outings cut\n";
+}
+
+void write_money(std::ostream& file, const Money& money)
+{
+	const money_day& now = money.today();
+	file << money.days_ended() << ',' << now.average_savings << ',' << now.with_none << ',' << now.homes_disgruntled << ',' << now.homes_desperate
+		<< ',' << now.disgruntled << ',' << now.desperate << ',' << now.pay << ',' << now.furlough << ',' << now.sick_pay << ',' << now.benefit
+		<< ',' << now.not_paid << ',' << now.without_work << ',' << now.jobs_lost << ',' << now.jobs_found << ',' << now.outings_cut << '\n';
 }
 
 void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tell)
@@ -154,6 +173,14 @@ void output::add_approval(const Approval* approval)
 	m_approval_file.open(m_filepath + "/approval.csv");
 	if (!m_approval_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
 	write_approval_headings(m_approval_file);
+}
+
+void output::add_money(const Money* money)
+{
+	m_money = money;
+	m_money_file.open(m_filepath + "/money.csv");
+	if (!m_money_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
+	write_money_headings(m_money_file);
 }
 
 void output::write_transport(const RideRecord& rides, const scenario& town)

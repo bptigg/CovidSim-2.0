@@ -103,6 +103,7 @@ int main(int argc, char* argv[])
 
 	if (simulation.governance != nullptr) data_out.add_governance(simulation.governance.get());
 	if (simulation.approval != nullptr) data_out.add_approval(simulation.approval.get());
+	if (simulation.money != nullptr && simulation.money->budgets()) data_out.add_money(simulation.money.get());
 
 	Log::info("MODEL STARTS");
 
@@ -231,6 +232,12 @@ int main(int argc, char* argv[])
 		size_t wanted = troubles.no_car + cars.all().size();
 		if (troubles.no_car > 0) std::cout << troubles.no_car << " of " << wanted << " cars had nowhere to be kept, so their households do without"
 			<< (troubles.no_car * 20 > wanted ? ". That is a lot: give more houses a drive, or the streets more spaces." : ".") << std::endl;
+	}
+
+	if (simulation.money != nullptr && simulation.money->budgets())
+	{
+		std::cout << "Household money: the jobs the town began with pay " << simulation.money->average_wage()
+			<< " on average for a day worked, where 1 is what the figures are given in" << std::endl;
 	}
 
 	if (!simulation.behaviour.no_bed().empty()) std::cout << "Needed a hospital bed when there was none: " << simulation.behaviour.no_bed().size() << std::endl;

@@ -183,6 +183,9 @@ public:
 	struct absence { int day = 0; uint32_t person = 0; };
 	const std::vector<absence>& stayed_off() const { return m_stayed_off; }
 
+	// Whether illness, or needing a bed, kept them in as their shift began on this day of the run.
+	bool off_sick(size_t person, int day) const { return m_people[person].off_sick_on[day & 1] == day; }
+
 	// Moves what people want along, and is called once a minute for everyone.
 	void pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places);
 
@@ -215,6 +218,7 @@ private:
 		appointment meeting;             // and when the outing they are on is to meet friends, that
 		int kept_away_at = -1000000;     // the last minute count at which illness kept them from work, a club or anything else
 		int no_bed_at = -1;              // the last minute count at which they needed a hospital bed and there was none free
+		int off_sick_on[2] = { -1, -1 }; // days; two, because the first minute of a day comes before the last one is added up
 		bool no_bed_counted = false;     // this illness is in the list of those who went without
 		bool no_injury_bed_counted = false; // and this injury
 		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
@@ -249,6 +253,7 @@ private:
 	std::map<uint32_t, meeting> m_meet_ups;
 	unsigned int m_seed = 0;
 	double m_wary_trips = 1;
+	void note_off_sick(resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 	// Whether being wary keeps them from this one: a trip decided this minute, or a club decided once for the day.
 	bool too_wary(size_t person, uint32_t minute_count, uint32_t what, uint32_t when, keyed::purpose why) const;
 	uint32_t m_next_meet_up = 0;

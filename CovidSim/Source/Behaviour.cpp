@@ -601,6 +601,14 @@ int Behaviour::shift_began(const resident& who, uint32_t minute_count, int minut
 	return (int)minute_count - ago;
 }
 
+//Only asked of those whom illness keeps in: it notes the one minute at which their shift begins.
+void Behaviour::note_off_sick(resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
+{
+	if (!who.plan.staff || who.plan.daily_place == NOWHERE || who.plan.rests_on(day) || minute_of_day != (int)who.plan.shift_starts) return;
+	int today = (int)(minute_count / MINUTES_IN_DAY);
+	who.off_sick_on[today & 1] = today;
+}
+
 void Behaviour::note_no_bed(size_t person, uint32_t minute_count, bool hurt)
 {
 	resident& who = m_people[person];
@@ -622,6 +630,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	if (agent.needs_care() && agent.ready_for_care())
 	{
 		who.kept_away_at = (int)minute_count;
+		note_off_sick(who, minute_count, minute_of_day, day);
 		if (agent.in_a_bed())
 		{
 			return agent.get_inside();
@@ -710,6 +719,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 			return who.plan.daily_place;
 		}
 		who.kept_away_at = (int)minute_count;
+		note_off_sick(who, minute_count, minute_of_day, day);
 	}
 
 	//People turn up to what they have arranged: the club, the game, the choir. Only illness and a careful nature

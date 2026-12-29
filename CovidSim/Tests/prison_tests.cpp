@@ -1327,6 +1327,27 @@ TEST("prison: about two in three lose their job, and only those who have one")
 	for (const prisoner& one : simulation.prison->sentences()) CHECK(!one.lost_job);
 }
 
+TEST("money: whoever is in prison when their shift begins is not paid for that day")
+{
+	auto run = [](bool sent, size_t* person)
+	{
+		simulation_options options = a_town_with_no_crime(0);
+		options.town.budget.on = true;
+		auto simulation = std::make_unique<Simulation>(options);
+		simulation->infection->start_them_off({}); // so that nobody is off sick
+		*person = a_worker(*simulation);
+		if (sent) send(*simulation, *person, 0, 4);
+		step(*simulation, 3 * A_DAY + 1);
+		return simulation;
+	};
+	size_t person = 0;
+	auto free = run(false, &person), held = run(true, &person);
+	if (held->prison == nullptr) return CHECK(false);
+	CHECK(held->prison->pay_lost() > 0);
+	double missed = free->money->home(person).came_in - held->money->home(person).came_in;
+	CHECK(std::abs(missed - held->prison->pay_lost() * held->money->wage(person)) < 1e-9);
+}
+
 TEST("prison: a kept job is gone back to, and a lost one is not")
 {
 	for (double job_lost : { 0.0, 1.0 })
