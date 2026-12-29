@@ -75,6 +75,11 @@ bool guard_on_duty(uint32_t which, uint32_t guards, uint64_t slot)
 	return (which + seats - (slot * at_once) % seats) % seats < at_once;
 }
 
+bool loses_job(uint32_t seed, uint32_t person, uint32_t count, double chance)
+{
+	return keyed::luck(seed, person, count, (uint32_t)keyed::purpose::JOB_LOST) < chance;
+}
+
 uint32_t days_inside(const crime_settings& settings, const std::vector<police_record>& offences)
 {
 	double longest = 0; // in days really served
@@ -159,9 +164,21 @@ void Prison::sentence(size_t person, size_t police_station, uint32_t count, uint
 	one.until = count + days * MINUTES_IN_DAY;
 	one.stranded = stranded;
 	//drawn now, from nothing that depends on how long they got
-	const person_plan& plan = m_population->people[person];
-	one.lost_job = plan.staff && plan.daily_place != NOWHERE
-		&& keyed::luck(m_seed, (uint32_t)person, count, (uint32_t)keyed::purpose::JOB_LOST) < m_job_lost;
+	person_plan& plan = m_population->people[person];
+	one.job = plan;
+	one.lost_job = plan.staff && plan.daily_place != NOWHERE && loses_job(m_seed, (uint32_t)person, count, m_job_lost);
+	if (one.lost_job)
+	{
+		//every copy of the plan that goes by where people work
+		view.behaviour.lose_job(person);
+		m_police->lose_job(person);
+		if (view.money != nullptr) view.money->lose_job(person);
+		for (person_plan* copy : { &plan, &(*m_located)[person] })
+		{
+			copy->staff = false;
+			copy->daily_place = NOWHERE;
+		}
+	}
 	m_holding[person] = (int)m_sentences.size();
 	m_sentences.push_back(one);
 	admit(m_sentences.back(), view);
@@ -188,10 +205,35 @@ void Prison::give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Po
 	uint8_t rests = (uint8_t)(0x7F & ~(1u << (one.slot * SLOT / MINUTES_IN_DAY % 7)));
 	behaviour.set_shift(one.person, starts, ends, rests);
 	police.set_shift(one.person, starts, ends, rests);
+	for (prisoner& sentenced : m_sentences) //a guard who is inside goes on missing the shifts that the rota gives them
+	{
+		if (sentenced.person != one.person) continue;
+		sentenced.job.shift_starts = starts;
+		sentenced.job.shift_ends = ends;
+		sentenced.job.rest_days = rests;
+	}
 }
 
-Prison::Prison(const scenario& town, size_t place, Places& places, const population_plan& population, Behaviour& behaviour,
-	Police& police, uint32_t seed) : m_holding(population.people.size(), NOWHERE), m_population(&population), m_seed(seed),
+void Prison::miss_shifts(const crime_moment& moment, const police_view& view)
+{
+	if (view.money == nullptr) return;
+	uint32_t day = moment.count / MINUTES_IN_DAY + 1;
+	for (const prisoner& one : m_sentences)
+	{
+		bool inside = one.how == sentence_end::SERVING;
+		bool after = !inside && one.how != sentence_end::DIED && one.lost_job && m_pay_after;
+		if ((!inside && !after) || m_paid_to[one.person] == day || dead(*view.agents[one.person])
+			|| !misses_a_shift(one.job, one.person, moment, view)) continue;
+		view.money->take(one.person, 1);
+		m_paid_to[one.person] = day;
+		m_pay_lost += 1;
+	}
+}
+
+Prison::Prison(const scenario& town, size_t place, Places& places, population_plan& population, std::vector<person_plan>& located,
+	Behaviour& behaviour, Police& police, uint32_t seed) : m_holding(population.people.size(), NOWHERE), m_population(&population),
+	m_located(&located), m_police(&police), m_paid_to(population.people.size()), m_pay_after(town.crime.prison_pay_after > 0),
+	m_seed(seed),
 	m_job_lost(town.crime.prison_job_lost), m_guard_of(population.people.size(), NOWHERE), m_place(place)
 {
 	uint32_t people = town.people;

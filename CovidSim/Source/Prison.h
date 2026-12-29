@@ -35,6 +35,9 @@ void hire_guards(population_plan& population, const Places& places, uint32_t man
 // them at a time. With fewer than five, the seats left over are empty.
 bool guard_on_duty(uint32_t which, uint32_t guards, uint64_t slot);
 
+// Whether this sentence costs them their job: one draw, when they are sentenced, and only for someone who has one.
+bool loses_job(uint32_t seed, uint32_t person, uint32_t count, double chance);
+
 // The days a sentence lasts, for offences settled together: the longest of them, run at the scenario's speed.
 uint32_t days_inside(const crime_settings& settings, const std::vector<police_record>& offences);
 
@@ -56,6 +59,7 @@ struct prisoner
 	sentence_end how = sentence_end::SERVING;
 	bool infectious_when_freed = false;
 	bool refused = false; // already counted, for this spell of needing a bed
+	person_plan job;      // what they did when sentenced, by which the shifts they miss are counted
 };
 
 class Prison
@@ -63,8 +67,9 @@ class Prison
 public:
 	// The place is the one that Places::add_prison made, and the guards those that hire_guards took on. The outsiders are
 	// made and put in it, and each guard is given the hours of their first shift.
-	Prison(const scenario& town, size_t place, Places& places, const population_plan& population, Behaviour& behaviour,
-		Police& police, uint32_t seed);
+	// The plan, and the copy of it with homes as place numbers, are changed when somebody loses a job.
+	Prison(const scenario& town, size_t place, Places& places, population_plan& population, std::vector<person_plan>& located,
+		Behaviour& behaviour, Police& police, uint32_t seed);
 
 	size_t place() const { return m_place; }
 	const std::vector<std::shared_ptr<Agent>>& outsiders() const { return m_outsiders; }
@@ -88,6 +93,11 @@ public:
 	bool can_make_room(size_t police_station) const;
 	void make_room(size_t police_station, uint32_t count, const police_view& view);
 
+	// Call once a minute: whoever is inside as their shift starts loses that day's pay, and so, unless the scenario says
+	// not, does whoever lost their job to it, for the rest of the run. Never twice for one day.
+	void miss_shifts(const crime_moment& moment, const police_view& view);
+	double pay_lost() const { return m_pay_lost; } // in days' pay
+
 	// Call once a minute, before anyone moves: the dead are taken away, whoever has served their time is let out, any
 	// guard whose shift has ended is given the hours of their next, and free places are filled from those waiting.
 	void start_the_minute(uint32_t minute_count, const police_view& view, Police& police);
@@ -110,7 +120,12 @@ public:
 private:
 	std::vector<prisoner> m_sentences;
 	std::vector<int> m_holding; // for each person, the sentence they are serving, or NOWHERE
-	const population_plan* m_population;
+	population_plan* m_population;
+	std::vector<person_plan>* m_located;
+	Police* m_police;
+	std::vector<uint32_t> m_paid_to; // for each person, the day after the last that they lost pay for
+	double m_pay_lost = 0;
+	bool m_pay_after;
 	uint32_t m_seed;
 	double m_job_lost;
 	uint32_t m_cells; // that the bunks are dealt round

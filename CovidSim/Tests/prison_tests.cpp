@@ -1,3 +1,4 @@
+#include <bit>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -1269,4 +1270,189 @@ TEST("prison: waiting counts towards the sentence, and there are never more than
 	CHECK(simulation.prison->holds(them[5])); // got in when the four left, and has a day still to serve
 	CHECK_EQUAL(simulation.agents[them[5]]->get_inside(), (int)simulation.prison->place());
 	CHECK_EQUAL(all[5].until, NOON + 4 * A_DAY);
+}
+
+namespace
+{
+	// The town with a prison and no crime, so that nothing but the prison touches anyone's pay, which does not fade.
+	simulation_options a_town_with_no_crime(double job_lost, double pay_after = 1, const std::vector<measure>& ordered = {})
+	{
+		simulation_options options = prison_town(ordered);
+		for (double& rate : options.town.crime.rates) rate = 0;
+		options.town.crime.arson = 0;
+		options.town.crime.prison_job_lost = job_lost;
+		options.town.crime.prison_pay_after = pay_after;
+		options.town.money.hardship_fades = 0;
+		return options;
+	}
+
+	// The first with a home and a job, at this kind of place if one is named, who is not a guard, nor the first case,
+	// who stays ill for good once nobody else is.
+	size_t a_worker(const Simulation& simulation, building_type at = building_type::COUNT)
+	{
+		for (size_t i : townspeople(simulation, 200, true))
+		{
+			const person_plan& plan = simulation.population.people[i];
+			if (i != 0 && plan.house != NOWHERE && (at == building_type::COUNT || simulation.places.at((size_t)plan.daily_place).type == at)) return i;
+		}
+		return 0;
+	}
+
+	double pay_of_a_week(const Simulation& simulation, size_t person, const person_plan& plan)
+	{
+		uint32_t earners = 0;
+		for (const person_plan& other : simulation.population.people) earners += other.house == plan.house && other.staff && other.daily_place != NOWHERE;
+		return (7 - std::popcount((unsigned int)plan.rest_days)) / (double)std::max(1u, earners);
+	}
+
+	bool near(double one, double other) { return std::abs(one - other) < 1e-9; }
+}
+
+TEST("prison: about two in three lose their job, and only those who have one")
+{
+	size_t lost = 0;
+	for (uint32_t i = 0; i < 20000; i++) lost += loses_job(5, i % 500, i, 0.67);
+	CHECK(lost > 13100 && lost < 13700);
+	Simulation simulation(a_town_with_no_crime(1));
+	if (simulation.prison == nullptr) return CHECK(false);
+	size_t without = 0;
+	for (size_t i = 0; i < 200; i++)
+	{
+		const person_plan& plan = simulation.population.people[i];
+		if (simulation.prison->guard(i) || (plan.staff && plan.daily_place != NOWHERE)) continue;
+		send(simulation, i, 0, 2);
+		if (++without == 4) break;
+	}
+	CHECK(without > 0);
+	for (const prisoner& one : simulation.prison->sentences()) CHECK(!one.lost_job);
+}
+
+TEST("prison: a kept job is gone back to, and a lost one is not")
+{
+	for (double job_lost : { 0.0, 1.0 })
+	{
+		Simulation simulation(a_town_with_no_crime(job_lost));
+		if (simulation.prison == nullptr) return CHECK(false);
+		simulation.infection->start_them_off({}); // so that nobody is off sick
+		const size_t person = a_worker(simulation);
+		const person_plan before = simulation.population.people[person];
+		send(simulation, person, 0, 2);
+		CHECK_EQUAL(simulation.prison->sentences()[0].lost_job, job_lost > 0);
+		CHECK_EQUAL(simulation.population.people[person].staff, job_lost == 0);
+		CHECK_EQUAL(simulation.population.people[person].daily_place, job_lost > 0 ? NOWHERE : before.daily_place);
+		step(simulation, 2 * A_DAY);
+		size_t at_work = 0;
+		for (uint32_t minute = 0; minute < 7 * A_DAY; minute++)
+		{
+			simulation.step();
+			const Agent& agent = *simulation.agents[person];
+			at_work += agent.get_inside() == before.daily_place && agent.working_here();
+		}
+		CHECK_EQUAL(at_work > 0, job_lost == 0);
+	}
+}
+
+TEST("prison: a shop whose only worker is inside does not open")
+{
+	for (bool sent : { false, true })
+	{
+		simulation_options options = a_town_with_no_crime(0);
+		scenario_building shop;
+		shop.type = building_type::SHOP;
+		shop.x = 20;
+		shop.y = 20;
+		shop.staff = 1;
+		shop.capacity = 10;
+		options.town.buildings.push_back(shop);
+		Simulation simulation(options);
+		if (simulation.prison == nullptr) return CHECK(false);
+		simulation.infection->start_them_off({}); // so that nobody is off sick
+		size_t the_shop = 0;
+		for (size_t i = 0; i < simulation.places.count(); i++) if (simulation.places.at(i).x == 20 && simulation.places.at(i).y == 20) the_shop = i;
+		std::vector<size_t> staff;
+		for (size_t i = 0; i < 200; i++) if (simulation.population.people[i].daily_place == (int)the_shop) staff.push_back(i);
+		CHECK_EQUAL(staff.size(), 1u);
+		if (staff.size() != 1) return;
+		if (sent) send(simulation, staff[0], 0, 7);
+		size_t open = 0;
+		for (uint32_t minute = 0; minute < 7 * A_DAY; minute++)
+		{
+			simulation.step();
+			open += simulation.places.serving(the_shop, simulation.minute_of_day(), simulation.day());
+		}
+		CHECK_EQUAL(open > 0, !sent);
+	}
+}
+
+TEST("prison: pay is lost once a shift, and goes on being lost with the job unless the scenario says not")
+{
+	const std::vector<std::pair<double, double>> cases = { { 0, 1 }, { 1, 1 }, { 1, 0 } }; // job lost, pay after
+	for (const auto& [job_lost, pay_after] : cases)
+	{
+		Simulation simulation(a_town_with_no_crime(job_lost, pay_after));
+		if (simulation.prison == nullptr) return CHECK(false);
+		simulation.infection->start_them_off({}); // so that nobody is off sick
+		const size_t person = a_worker(simulation);
+		const person_plan before = simulation.population.people[person];
+		const double week = pay_of_a_week(simulation, person, before);
+		send(simulation, person, 0, 7);
+		step(simulation, 7 * A_DAY);
+		CHECK(near(simulation.money->hardship(person), week));
+		step(simulation, 7 * A_DAY);
+		CHECK(near(simulation.money->hardship(person), job_lost > 0 && pay_after > 0 ? 2 * week : week));
+		//held by the police again, they lose no more by it than before
+		if (job_lost > 0)
+		{
+			const double so_far = simulation.money->hardship(person);
+			police_view view = view_of(simulation);
+			simulation.places.leave(*simulation.agents[person]);
+			simulation.places.enter((size_t)the_station(simulation), *simulation.agents[person], false);
+			if (!simulation.police->station_for(person, view)) return CHECK(false);
+			simulation.police->arrest(person, 14 * A_DAY, view);
+			step(simulation, A_DAY);
+			const double more = simulation.money->hardship(person) - so_far;
+			CHECK(more <= (pay_after > 0 ? week : 0) + 1e-9);
+			if (pay_after == 0) CHECK(near(more, 0));
+		}
+	}
+}
+
+TEST("prison: pay is not taken twice when the shop is shut by order")
+{
+	double hardship[2] = {};
+	for (int sent : { 0, 1 })
+	{
+		Simulation simulation(a_town_with_no_crime(0, 1, { measure::SHUT_SHOPS }));
+		if (simulation.prison == nullptr) return CHECK(false);
+		simulation.infection->start_them_off({}); // so that nobody is off sick
+		step(simulation, 1); // so that the order is given
+		const size_t person = a_worker(simulation, building_type::SHOP);
+		CHECK_EQUAL((int)simulation.places.at((size_t)simulation.population.people[person].daily_place).type, (int)building_type::SHOP);
+		if (sent) send(simulation, person, 1, 7);
+		step(simulation, 7 * A_DAY);
+		hardship[sent] = simulation.money->hardship(person);
+	}
+	CHECK(hardship[0] > 0);
+	CHECK(near(hardship[0], hardship[1]));
+}
+
+TEST("prison: a guard who loses the job leaves the seat empty")
+{
+	simulation_options options = long_town(false, false, true);
+	options.town.crime.prison_job_lost = 1;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr || simulation.population.guards.empty()) return CHECK(false);
+	simulation.infection->start_them_off({}); // so that nobody is off sick
+	const size_t guard = simulation.population.guards.front();
+	send(simulation, guard, 0, 2);
+	step(simulation, 2 * A_DAY);
+	size_t on_duty = 0;
+	for (uint32_t minute = 0; minute < 10 * A_DAY; minute++)
+	{
+		simulation.step();
+		const Agent& agent = *simulation.agents[guard];
+		on_duty += agent.get_inside() == (int)simulation.prison->place() && agent.working_here();
+	}
+	CHECK_EQUAL(on_duty, 0u);
+	CHECK(simulation.prison->guard_minutes() > 0);
 }

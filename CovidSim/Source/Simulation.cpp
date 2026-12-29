@@ -125,7 +125,8 @@ Simulation::Simulation(const simulation_options& options)
 	}
 
 	//the outsiders last of all, so that the town's people are drawn the same way with a prison or without
-	if (imprisons) prison = std::make_unique<Prison>(options.town, prison_place, places, population, behaviour, *police, options.seed);
+	if (imprisons) prison = std::make_unique<Prison>(options.town, prison_place, places, population, m_located, behaviour, *police,
+		options.seed);
 
 	infection->start_them_off(std::vector<std::shared_ptr<Agent>>{ agents[0] });
 	if (prison != nullptr)
@@ -291,6 +292,12 @@ void Simulation::step()
 	behaviour.clear_away_meet_ups(m_minute_count);
 	//before anyone moves, and with the cars gone that are going
 	if (police != nullptr) police->work({ m_minute_count, minute, today }, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get(), prison.get() });
+	//after the police, so that whoever they have just handed over is not missed
+	if (prison != nullptr)
+	{
+		prison->miss_shifts({ m_minute_count, minute, today },
+			{ places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
+	}
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{

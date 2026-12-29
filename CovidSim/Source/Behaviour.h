@@ -143,6 +143,8 @@ public:
 
 	// Gives someone other hours, at the same place, and other days off: one bit per day, Monday first.
 	void set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days);
+	// They work nowhere from now on: nobody hires anyone.
+	void lose_job(size_t person) { m_people[person].plan.staff = false; m_people[person].plan.daily_place = NOWHERE; }
 
 	//Forgets what friends arranged once it is over, so that a long run does not fill up with old evenings. Called once
 	//a minute, and has a look round once an hour.

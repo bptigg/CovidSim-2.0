@@ -111,6 +111,10 @@ struct police_view
 	Prison* prison = nullptr;           // where some are sent; with none they are let go
 };
 
+// Whether being kept away this minute costs this person a day's pay: it is the minute their shift starts, whatever the
+// job, and they are neither hurt, which Harm counts, nor sent home by the government or a damaged workplace.
+bool misses_a_shift(const person_plan& plan, size_t person, const crime_moment& moment, const police_view& view);
+
 class Police
 {
 public:
@@ -147,6 +151,8 @@ public:
 		m_people[person].shift_ends = ends;
 		m_people[person].rest_days = rest_days;
 	}
+
+	void lose_job(size_t person) { m_people[person].staff = false; m_people[person].daily_place = NOWHERE; }
 
 	const std::vector<police_case>& cases() const { return m_cases; }
 	const std::vector<officer>& officers() const { return m_officers; }

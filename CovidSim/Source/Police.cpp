@@ -283,16 +283,19 @@ void Police::end_what_is_over(uint32_t count, const Crime&, const police_view& v
 	}
 }
 
-//Whoever is held as their shift begins loses that day's pay, whatever the job: everyone held does. Not those that Harm
-//counts, being hurt or burnt out, nor those the government has sent home.
+bool misses_a_shift(const person_plan& plan, size_t person, const crime_moment& moment, const police_view& view)
+{
+	return plan.staff && plan.daily_place != NOWHERE && moment.of_day == (int)plan.shift_starts && !plan.rests_on(moment.today)
+		&& !view.agents[person]->hurt() && !view.behaviour.shut_out(person, view.places.at((size_t)plan.daily_place));
+}
+
+//Whoever is held as their shift begins loses that day's pay
 void Police::miss_shifts(const crime_moment& moment, const police_view& view)
 {
 	if (view.money == nullptr) return;
 	for (const detainee& one : m_held)
 	{
-		const person_plan& plan = m_people[one.person];
-		if (!plan.staff || plan.daily_place == NOWHERE || moment.of_day != (int)plan.shift_starts || plan.rests_on(moment.today)
-			|| view.agents[one.person]->hurt() || view.behaviour.shut_out(one.person, view.places.at((size_t)plan.daily_place))) continue;
+		if (!misses_a_shift(m_people[one.person], one.person, moment, view)) continue;
 		view.money->take(one.person, 1);
 		on(moment.count).pay_lost += 1;
 	}
