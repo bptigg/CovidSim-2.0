@@ -92,7 +92,7 @@ size_t Prison::waiting_at(size_t police_station) const
 {
 	return (size_t)std::count_if(m_sentences.begin(), m_sentences.end(), [&](const prisoner& one)
 	{
-		return one.how == sentence_end::SERVING && one.now == whereabouts::WAITING && one.gate == police_station;
+		return one.how == sentence_end::SERVING && one.now == whereabouts::WAITING && one.gate == police_station; //not those in hospital
 	});
 }
 
@@ -114,11 +114,12 @@ void Prison::admit(prisoner& one, const police_view& view)
 	int bunk = free_bunk();
 	if (bunk == NOWHERE) return;
 	one.bunk = bunk;
-	one.now = whereabouts::INSIDE;
 	Agent& agent = *view.agents[one.person];
 	agent.set_cell((int)((uint32_t)bunk % m_cells));
-	view.places.enter(m_place, agent, false); //their square stays the station's, where they will come out
 	view.behaviour.hold(one.person, m_place);
+	if (agent.in_a_bed()) return; //they will come from the hospital when they are better
+	one.now = whereabouts::INSIDE;
+	view.places.enter(m_place, agent, false); //their square stays the station's, where they will come out
 }
 
 void Prison::sentence(size_t person, size_t police_station, uint32_t count, uint32_t days, bool stranded, const police_view& view)
@@ -231,7 +232,7 @@ void Prison::start_the_minute(uint32_t minute_count, const police_view& view, Po
 	}
 	for (prisoner& one : m_sentences) //in the order they were sentenced, so whoever has waited longest goes first
 	{
-		if (one.how == sentence_end::SERVING && one.now == whereabouts::WAITING) admit(one, view);
+		if (one.how == sentence_end::SERVING && one.bunk == NOWHERE) admit(one, view);
 	}
 }
 
@@ -246,8 +247,30 @@ void Prison::note_infections(const std::vector<Agent*>& caught)
 	}
 }
 
-void Prison::see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day)
+//The nearest one, rather than looking about as townspeople do, which would draw from their dice
+int Prison::nearest_hospital(const Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const
 {
+	const Places::building& here = places.at(m_place);
+	int nearest = NOWHERE;
+	double best = 0;
+	for (size_t i = 0; i < places.count(); i++)
+	{
+		const Places::building& there = places.at(i);
+		if (there.type != building_type::HOSPITAL || there.station || there.vehicle || !there.has_room(false)
+			|| !places.serving(i, minute_of_day, day)) continue;
+		double away = std::hypot((double)there.x - here.x, (double)there.y - here.y);
+		if (nearest == NOWHERE || away < best)
+		{
+			nearest = (int)i;
+			best = away;
+		}
+	}
+	return nearest;
+}
+
+void Prison::see_to_beds(const police_view& view, uint32_t count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day)
+{
+	Places& places = view.places;
 	for (size_t k = 0; k < m_outsiders.size(); k++)
 	{
 		Agent& outsider = *m_outsiders[k];
@@ -259,27 +282,58 @@ void Prison::see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_TH
 			continue;
 		}
 		if (outsider.in_a_bed()) continue;
-		//the nearest one, rather than looking about as townspeople do, which would draw from their dice
-		const Places::building& here = places.at(m_place);
-		int nearest = NOWHERE;
-		double best = 0;
-		for (size_t i = 0; i < places.count(); i++)
-		{
-			const Places::building& there = places.at(i);
-			if (there.type != building_type::HOSPITAL || there.station || there.vehicle || !there.has_room(false)
-				|| !places.serving(i, minute_of_day, day)) continue;
-			double away = std::hypot((double)there.x - here.x, (double)there.y - here.y);
-			if (nearest == NOWHERE || away < best)
-			{
-				nearest = (int)i;
-				best = away;
-			}
-		}
+		int nearest = nearest_hospital(places, minute_of_day, day);
 		if (nearest != NOWHERE) places.enter((size_t)nearest, outsider, false);
 		else if (!m_refused[k])
 		{
 			m_refused[k] = true;
 			m_turned_away++;
+		}
+	}
+
+	//Townspeople are on the map, so their squares go with them
+	for (prisoner& one : m_sentences)
+	{
+		if (one.how != sentence_end::SERVING) continue;
+		Agent& agent = *view.agents[one.person];
+		if (dead(agent)) continue;
+		if (!agent.needs_care()) view.behaviour.over_illness(one.person);
+		if (!agent.hurt()) view.behaviour.over_injury(one.person);
+		bool ill = agent.needs_care() && agent.ready_for_care();
+		auto go_to = [&](size_t square_of, size_t place)
+		{
+			const Places::building& there = places.at(square_of);
+			view.world.edit_agent_location({ there.x, there.y }, agent); //never set_location
+			places.enter(place, agent, false);
+		};
+		auto go_back = [&]()
+		{
+			size_t back = one.bunk == NOWHERE ? one.gate : m_place;
+			one.now = one.bunk == NOWHERE ? whereabouts::WAITING : whereabouts::INSIDE;
+			if (agent.get_inside() != (int)back) go_to(one.gate, back);
+		};
+		if (!ill && !agent.hurt_needs_bed())
+		{
+			one.refused = false;
+			go_back();
+		}
+		else if (agent.in_a_bed())
+		{
+			//the bed is kept, and only what it is for changes
+			agent.set_in_hospital(ill);
+			agent.set_in_injury_bed(!ill);
+		}
+		else if (int nearest = nearest_hospital(places, minute_of_day, day); nearest != NOWHERE)
+		{
+			go_to((size_t)nearest, (size_t)nearest);
+			one.now = whereabouts::HOSPITAL;
+		}
+		else
+		{
+			go_back(); //they stay where they are held, and hope
+			view.behaviour.note_no_bed(one.person, count, !ill);
+			if (!one.refused) m_turned_away++;
+			one.refused = true;
 		}
 	}
 }

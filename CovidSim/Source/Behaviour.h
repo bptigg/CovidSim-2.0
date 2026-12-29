@@ -168,6 +168,12 @@ public:
 	// And those hurt by crime who found none, listed apart: it is not the epidemic that left them without.
 	const std::vector<went_without>& no_injury_bed() const { return m_no_injury_bed; }
 
+	// Notes that they needed a bed at this minute count and there was none, for an illness or, if hurt, for an injury;
+	// and that they are over it, so that another time would be counted again.
+	void note_no_bed(size_t person, uint32_t minute_count, bool hurt = false);
+	void over_illness(size_t person) { m_people[person].no_bed_counted = false; }
+	void over_injury(size_t person) { m_people[person].no_injury_bed_counted = false; }
+
 	// Whether this person has needed a bed and found none free at this minute count or since.
 	bool had_no_bed(size_t person, uint32_t since) const { return m_people[person].no_bed_at >= (int)since; }
 

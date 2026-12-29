@@ -38,7 +38,8 @@ bool guard_on_duty(uint32_t which, uint32_t guards, uint64_t slot);
 // The days a sentence lasts, for offences settled together: the longest of them, run at the scenario's speed.
 uint32_t days_inside(const crime_settings& settings, const std::vector<police_record>& offences);
 
-// Where someone sentenced is: still in a police cell for want of a place, in the prison, or in a hospital bed.
+// Where someone sentenced is: still in a police cell for want of a place, in the prison, or in a hospital bed. Who has a
+// place in the prison is whoever has a bunk, in hospital or not.
 enum class whereabouts : uint8_t { WAITING, INSIDE, HOSPITAL };
 enum class sentence_end : uint8_t { SERVING, SERVED, EARLY, DIED };
 
@@ -54,6 +55,7 @@ struct prisoner
 	int freed = -1;                  // the minute count they got out, or died
 	sentence_end how = sentence_end::SERVING;
 	bool infectious_when_freed = false;
+	bool refused = false; // already counted, for this spell of needing a bed
 };
 
 class Prison
@@ -88,8 +90,9 @@ public:
 	void count_the_minute(const std::vector<std::shared_ptr<Agent>>& agents);
 	uint32_t guard_minutes() const { return m_guard_minutes; }         // spent inside on duty, all guards together
 	uint32_t minutes_unguarded() const { return m_minutes_unguarded; } // with nobody on duty inside
-	// Call once a minute: whoever needs a bed goes to the nearest hospital with one free, and back once they do not.
-	void see_to_beds(Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day);
+	// Call once a minute: whoever needs a bed, outsider or sentenced, goes to the nearest hospital with one free, and back
+	// once they do not.
+	void see_to_beds(const police_view& view, uint32_t count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day);
 
 	// Call once a minute, with whoever has just caught it: those who did so inside are counted.
 	void note_infections(const std::vector<Agent*>& caught);
@@ -97,7 +100,7 @@ public:
 	uint32_t caught_by_guards() const { return m_caught_guards; }
 	uint32_t caught_by_prisoners() const { return m_caught_prisoners; }
 
-	uint32_t turned_away() const { return m_turned_away; } // times an outsider needed a bed and there was none
+	uint32_t turned_away() const { return m_turned_away; } // times a prisoner needed a bed and there was none
 
 private:
 	std::vector<prisoner> m_sentences;
@@ -119,6 +122,7 @@ private:
 
 	void give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Police& police); // the first from that slot on
 
+	int nearest_hospital(const Places& places, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const; // with a bed free, or NOWHERE
 	int free_bunk() const; // the lowest that no townsperson has, or NOWHERE
 	void admit(prisoner& one, const police_view& view); // if there is a place
 	void end(prisoner& one, uint32_t count, sentence_end how, const police_view& view);

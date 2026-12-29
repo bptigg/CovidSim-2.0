@@ -1054,3 +1054,137 @@ TEST("prison: freed at the gate, with a car left behind, no home or a shift to g
 	}
 	CHECK_EQUAL(astray_on_the_squares(simulation, 120), 0u);
 }
+
+namespace
+{
+	bool on_square_of(const Simulation& simulation, size_t person, size_t place)
+	{
+		const Places::building& there = simulation.places.at(place);
+		return simulation.agents[person]->get_location() == std::make_pair((unsigned int)there.x, (unsigned int)there.y);
+	}
+
+	size_t entries_for(const Simulation& simulation, size_t person)
+	{
+		return (size_t)std::count_if(simulation.behaviour.no_bed().begin(), simulation.behaviour.no_bed().end(),
+			[&](const Behaviour::went_without& one) { return one.person == person; });
+	}
+}
+
+TEST("prison: a prisoner who falls badly ill or is badly hurt goes to a bed, and back when better")
+{
+	for (bool hurt : { false, true })
+	{
+		Simulation simulation(prison_town());
+		if (simulation.prison == nullptr) return CHECK(false);
+		step(simulation, NOON);
+		const size_t person = townspeople(simulation, 1)[0], prison = simulation.prison->place(),
+			hospital = the_hospital(simulation), station = the_station(simulation);
+		send(simulation, person, NOON, 4);
+		Agent& agent = *simulation.agents[person];
+		if (hurt)
+		{
+			agent.set_hurt(true);
+			agent.set_hurt_needs_bed(true);
+		}
+		else needs_a_bed(agent);
+		step(simulation, 2);
+		CHECK_EQUAL(agent.get_inside(), (int)hospital);
+		CHECK_EQUAL(agent.in_injury_bed(), hurt);
+		CHECK_EQUAL(agent.in_hospital(), !hurt);
+		CHECK(on_square_of(simulation, person, hospital));
+		CHECK(simulation.behaviour.held(person));
+		CHECK_EQUAL((int)simulation.prison->sentences()[0].now, (int)whereabouts::HOSPITAL);
+		CHECK_EQUAL(agent.cell(), 6); // their bunk is kept for them
+		step(simulation, 6 * 60);
+		CHECK_EQUAL(agent.get_inside(), (int)hospital);
+		if (hurt)
+		{
+			agent.set_hurt(false);
+			agent.set_hurt_needs_bed(false);
+		}
+		else needs_a_bed(agent, false);
+		step(simulation, 1);
+		CHECK_EQUAL(agent.get_inside(), (int)prison);
+		CHECK(!agent.in_a_bed());
+		CHECK(on_square_of(simulation, person, station));
+		CHECK_EQUAL((int)simulation.prison->sentences()[0].now, (int)whereabouts::INSIDE);
+		CHECK_EQUAL(astray_on_the_squares(simulation, 40), 0u);
+	}
+}
+
+TEST("prison: with no bed a prisoner stays inside, is counted once and never goes home")
+{
+	simulation_options options = prison_town();
+	for (scenario_building& building : options.town.buildings) if (building.type == building_type::HOSPITAL) building.beds = 1;
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(false);
+	step(simulation, NOON);
+	const size_t person = townspeople(simulation, 1)[0], prison = simulation.prison->place();
+	needs_a_bed(*simulation.prison->outsiders()[0]); // who takes the only one
+	step(simulation, 2);
+	send(simulation, person, NOON + 2, 4);
+	needs_a_bed(*simulation.agents[person]);
+	size_t elsewhere = 0;
+	for (uint32_t minute = 0; minute < 2 * A_DAY; minute++)
+	{
+		simulation.step();
+		elsewhere += simulation.agents[person]->get_inside() != (int)prison;
+	}
+	CHECK_EQUAL(elsewhere, 0u);
+	CHECK(simulation.behaviour.had_no_bed(person, NOON + 2));
+	CHECK_EQUAL(entries_for(simulation, person), 1u);
+	CHECK_EQUAL(simulation.prison->turned_away(), 1u);
+}
+
+TEST("prison: a sentence that ends in hospital leaves them in the bed, and then they go home")
+{
+	Simulation simulation(prison_town());
+	if (simulation.prison == nullptr) return CHECK(false);
+	step(simulation, NOON);
+	size_t person = 0;
+	for (size_t i : townspeople(simulation, 200)) if (simulation.population.people[i].house != NOWHERE) { person = i; break; }
+	const size_t hospital = the_hospital(simulation);
+	Agent& agent = *simulation.agents[person];
+	needs_a_bed(agent); // in the very minute that they are sentenced
+	send(simulation, person, NOON, 2);
+	step(simulation, 1);
+	CHECK_EQUAL(agent.get_inside(), (int)hospital);
+	step(simulation, 2 * A_DAY + 60);
+	CHECK(!simulation.prison->holds(person));
+	CHECK(!simulation.behaviour.held(person));
+	CHECK_EQUAL(agent.cell(), -1);
+	CHECK_EQUAL(agent.get_inside(), (int)hospital);
+	CHECK(agent.in_hospital());
+	needs_a_bed(agent, false);
+	bool home = false;
+	for (uint32_t minute = 0; minute < A_DAY; minute++)
+	{
+		simulation.step();
+		home = home || agent.get_inside() == (int)simulation.population.houses[(size_t)simulation.population.people[person].house];
+	}
+	CHECK(home);
+}
+
+TEST("prison: a prisoner who dies is taken away and serves no more")
+{
+	Simulation simulation(prison_town());
+	if (simulation.prison == nullptr) return CHECK(false);
+	step(simulation, NOON);
+	const std::vector<size_t> two = townspeople(simulation, 2);
+	for (size_t person : two) send(simulation, person, NOON, 4);
+	needs_a_bed(*simulation.agents[two[0]]);
+	step(simulation, 2);
+	for (size_t person : two)
+	{
+		simulation.agents[person]->set_infection_state(Agent::infection_state::DEAD);
+		needs_a_bed(*simulation.agents[person], false);
+	}
+	step(simulation, 1);
+	for (size_t k = 0; k < 2; k++)
+	{
+		CHECK(!simulation.prison->holds(two[k]));
+		CHECK_EQUAL(simulation.agents[two[k]]->get_inside(), NOWHERE);
+		CHECK_EQUAL((int)simulation.prison->sentences()[k].how, (int)sentence_end::DIED);
+		CHECK_EQUAL(simulation.agents[two[k]]->cell(), -1);
+	}
+}

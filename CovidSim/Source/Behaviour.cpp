@@ -601,13 +601,22 @@ int Behaviour::shift_began(const resident& who, uint32_t minute_count, int minut
 	return (int)minute_count - ago;
 }
 
+void Behaviour::note_no_bed(size_t person, uint32_t minute_count, bool hurt)
+{
+	resident& who = m_people[person];
+	if (!hurt) who.no_bed_at = (int)minute_count;
+	bool& counted = hurt ? who.no_injury_bed_counted : who.no_bed_counted;
+	if (!counted) (hurt ? m_no_injury_bed : m_no_bed).push_back({ minute_count, (uint32_t)person });
+	counted = true;
+}
+
 int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day,
 	double weather, const Places& places, const Agent& agent)
 {
 	resident& who = m_people[person];
 	bool feels_ill = agent.get_infection_state() == Agent::infection_state::INFECTED;
 	who.expected = appointment();
-	if (!agent.needs_care()) who.no_bed_counted = false; //over that illness, so another would be counted again
+	if (!agent.needs_care()) over_illness(person); //over that illness, so another would be counted again
 
 	//Anyone ill enough to need a bed goes looking for one, and stays until they are over it
 	if (agent.needs_care() && agent.ready_for_care())
@@ -634,9 +643,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		const std::vector<size_t>& hospitals = m_by_type[(size_t)building_type::HOSPITAL];
 		if (std::none_of(hospitals.begin(), hospitals.end(), [&](size_t which) { return places.at(which).has_room(false); }))
 		{
-			who.no_bed_at = (int)minute_count;
-			if (!who.no_bed_counted) m_no_bed.push_back({ minute_count, (uint32_t)person });
-			who.no_bed_counted = true;
+			note_no_bed(person, minute_count);
 		}
 		give_up(person);
 		return who.plan.house;
@@ -651,7 +658,7 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 	}
 
 	//Anyone hurt goes home, or to hospital if they need a bed, until they are better
-	if (!agent.hurt()) who.no_injury_bed_counted = false;
+	if (!agent.hurt()) over_injury(person);
 	else
 	{
 		who.kept_away_at = (int)minute_count;
@@ -662,11 +669,9 @@ int Behaviour::where_to_be(size_t person, uint32_t minute_count, int minute_of_d
 		int bed = somewhere_to_go(building_type::HOSPITAL, home ? home->x : 0, home ? home->y : 0, minute_of_day, day, places);
 		if (bed != NOWHERE) return bed;
 		const std::vector<size_t>& hospitals = m_by_type[(size_t)building_type::HOSPITAL];
-		if (std::none_of(hospitals.begin(), hospitals.end(), [&](size_t which) { return places.at(which).has_room(false); })
-			&& !who.no_injury_bed_counted)
+		if (std::none_of(hospitals.begin(), hospitals.end(), [&](size_t which) { return places.at(which).has_room(false); }))
 		{
-			m_no_injury_bed.push_back({ minute_count, (uint32_t)person });
-			who.no_injury_bed_counted = true;
+			note_no_bed(person, minute_count, true);
 		}
 		return who.plan.house;
 	}

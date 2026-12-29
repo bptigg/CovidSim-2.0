@@ -278,7 +278,8 @@ void Simulation::step()
 		{ places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() }, *police);
 	//let go before the cars are run and anyone moves
 	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get(), prison.get() });
-	if (prison != nullptr) prison->see_to_beds(places, minute_of_day(), day());
+	if (prison != nullptr) prison->see_to_beds({ places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() },
+		m_minute_count, minute_of_day(), day());
 	if (harm != nullptr) cars.start_the_minute(m_minute_count, places);
 	int minute = minute_of_day();
 	CONSTANTS::DAY_OF_THE_WEEK today = day();
