@@ -852,3 +852,93 @@ TEST("money: whoever is given a job is paid what that place pays")
 	money.end_the_day(town.places, DAY::MONDAY, town.agents);
 	CHECK(near(money.today().pay, 0.65));
 }
+
+namespace
+{
+	// Two hundred homes like the example town's, on paper: every grown-up has a job, nearly every home has two or three of
+	// them, and most have a child. Every other day somebody loses their job. Money and Jobs only: there is no town to step
+	// through, and so no disease.
+	// Gives the average desperation in days 181 to 240 and in days 301 to 360, added up over 60 runs.
+	std::pair<double, double> paper_town(double job_found)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "place house 0 0", "place work 1 0", "place primary-school 2 0", "place shop 3 0", "place pub 4 0" })
+		{
+			CHECK_EQUAL(run_command(editor, command, out), "");
+		}
+		const Places places(editor.town());
+		const uint32_t HOMES = 200;
+		population_plan town;
+		std::vector<job> first_jobs;
+		for (uint32_t home = 0; home < HOMES; home++)
+		{
+			town.houses.push_back(0);
+			uint32_t adults = home % 25 == 0 ? 1 : home % 2 == 0 ? 2 : 3;
+			for (uint32_t i = 0; i < adults + (home % 10 < 7 ? 1u : 0u); i++)
+			{
+				person_plan person;
+				person.house = (int)home;
+				person.age = i < adults ? 40 : 8;
+				if (i < adults)
+				{
+					size_t which = first_jobs.size() % 10;
+					person.staff = true;
+					person.daily_place = which < 5 ? 1 : which < 7 ? 2 : which < 9 ? 3 : 4;
+					uint32_t off = (uint32_t)(first_jobs.size() % 7); //two days off a week, spread over it
+					person.rest_days = (uint8_t)((1 << off) | (1 << (off + 1) % 7));
+					first_jobs.push_back({ person.daily_place, 540, 1020, person.rest_days });
+				}
+				town.people.push_back(person);
+			}
+		}
+		std::vector<std::shared_ptr<Agent>> agents;
+		for (size_t i = 0; i < town.people.size(); i++) agents.push_back(std::make_shared<Agent>());
+
+		budget_settings budget;
+		budget.on = true;
+		std::pair<double, double> desperate;
+		for (uint32_t seed = 1; seed <= 60; seed++)
+		{
+			Money money(money_settings(), town, budget, &places, seed);
+			Jobs jobs;
+			std::vector<person_plan> now = town.people;
+			for (uint32_t day = 1; day <= 360; day++)
+			{
+				if (day % 2 == 0)
+				{
+					std::vector<size_t> working;
+					for (size_t i = 0; i < now.size(); i++) if (now[i].staff) working.push_back(i);
+					size_t who = working[(size_t)(keyed::luck(seed, 0, day, 1) * (double)working.size())];
+					jobs.comes_free({ now[who].daily_place, 540, 1020, now[who].rest_days });
+					now[who].staff = false;
+					money.lose_job(who);
+				}
+				money.end_the_day(places, (DAY)((day - 1) % 7), agents);
+				auto looking = [&](size_t i) { return !now[i].staff && now[i].age >= 18; };
+				for (const auto& [person, one] : jobs.fill(seed, day, job_found, now.size(), looking))
+				{
+					now[person].staff = true;
+					now[person].daily_place = one.place;
+					now[person].rest_days = one.rest_days;
+					money.give_job(person, places, one);
+				}
+				if (day > 180 && day <= 240) desperate.first += money.today().desperate;
+				if (day > 300) desperate.second += money.today().desperate;
+			}
+		}
+		return desperate;
+	}
+}
+
+TEST("money: hardship levels off when people can find work again, and goes on climbing when they cannot")
+{
+	auto [earlier, later] = paper_town(budget_settings().job_found);
+	auto [before, after] = paper_town(0);
+	std::printf("     desperation, days 301-360 against 181-240: %+.0f%% with work to be found, %+.0f%% without\n",
+		100 * (later / earlier - 1), 100 * (after / before - 1));
+	CHECK(earlier > 0);
+	CHECK(later < 1.25 * earlier);
+	CHECK(after > 1.25 * before);
+}
