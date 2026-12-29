@@ -1327,6 +1327,21 @@ TEST("prison: about two in three lose their job, and only those who have one")
 	for (const prisoner& one : simulation.prison->sentences()) CHECK(!one.lost_job);
 }
 
+namespace
+{
+	//Tests of money and not of illness: nobody catches anything, and nobody begins with it, inside or out
+	void no_disease(simulation_options& options)
+	{
+		options.town.disease.infection_chance = 0;
+		options.town.crime.prison_start_infected = 0;
+	}
+	void keep_well(Simulation& simulation)
+	{
+		simulation.infection->start_them_off({});
+		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE); //ill from the outset otherwise
+	}
+}
+
 TEST("money: whoever is in prison when their shift begins is not paid for that day")
 {
 	//a place that is damaged, or whose staff are sent to work from home, does not pay someone who could not have done either
@@ -1336,8 +1351,9 @@ TEST("money: whoever is in prison when their shift begins is not paid for that d
 	{
 		simulation_options options = a_town_with_no_crime(0);
 		options.town.budget.on = true;
+		no_disease(options);
 		auto simulation = std::make_unique<Simulation>(options);
-		simulation->infection->start_them_off({}); // so that nobody is off sick
+		keep_well(*simulation);
 		*person = a_worker(*simulation);
 		if (damaged) simulation->places.damage((size_t)simulation->population.people[*person].daily_place, true);
 		if (sent) send(*simulation, *person, 0, 4);
@@ -1360,6 +1376,7 @@ namespace
 		simulation_options options = a_town_with_no_crime(job_lost);
 		options.town.budget.on = true;
 		options.town.budget.job_found = 1;
+		no_disease(options);
 		return options;
 	}
 
@@ -1382,8 +1399,7 @@ TEST("money: a job lost to prison is found by someone, who turns up, is paid, an
 	{
 		Simulation simulation(a_town_where_work_is_found(at));
 		if (simulation.prison == nullptr) return CHECK(false);
-		simulation.infection->start_them_off({}); // so that nobody is off sick
-		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE); //ill from the outset otherwise, who may be hired
+		keep_well(simulation);
 		const size_t person = a_worker(simulation, at);
 		if (person == 0) continue; //there may be no officer with a home
 		const person_plan before = simulation.population.people[person];
@@ -1431,7 +1447,7 @@ TEST("money: a guard's seat stays empty, and a guard who loses it is never hired
 	simulation_options options = a_town_where_work_is_found(building_type::COUNT);
 	Simulation simulation(options);
 	if (simulation.prison == nullptr) return CHECK(false);
-	simulation.infection->start_them_off({});
+	keep_well(simulation);
 	size_t guard = 0, other = a_worker(simulation);
 	for (size_t i = 1; i < simulation.population.people.size(); i++) if (simulation.prison->guard(i)) { guard = i; break; }
 	CHECK(guard > 0);

@@ -1365,7 +1365,10 @@ TEST("money: whoever is held when their shift begins is not paid for that day")
 	for (bool damaged : { false, true }) for (bool resting : { false, true })
 	{
 		desk town([](crime_settings& c) { c.held_from = c.held_to = 24; }, 2, false,
-			[](simulation_options& options) { options.town.budget.on = true; });
+			[](simulation_options& options) { options.town.budget.on = true;
+				options.town.disease.infection_chance = 0; }); //money and not illness, so nobody has it or catches it
+		town.simulation.infection->start_them_off({});
+		town.agent(0).set_infection_state(Agent::infection_state::SUCEPTIBLE);
 		size_t who = 0;
 		for (size_t i : town.others) if (town.simulation.population.people[i].staff) { who = i; break; }
 		const person_plan& plan = town.simulation.population.people[who];

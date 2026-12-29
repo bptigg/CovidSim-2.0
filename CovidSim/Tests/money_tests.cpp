@@ -513,6 +513,13 @@ namespace
 	};
 
 	// Somewhere with an office, a pub, shops, a school, a hospital and some cars.
+	//Most of these tests are of money and not of illness, so nobody catches anything and nobody begins with it
+	void keep_well(Simulation& simulation)
+	{
+		simulation.infection->start_them_off({});
+		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE); //ill from the outset otherwise
+	}
+
 	simulation_options a_working_town(const std::vector<measure>& ordered)
 	{
 		scenario_editor editor;
@@ -528,6 +535,7 @@ namespace
 		options.seed = 17;
 		options.town = editor.town();
 		options.town.people = 200;
+		options.town.disease.infection_chance = 0;
 		orders what;
 		for (measure each : ordered) what.in_force[(size_t)each] = true;
 		options.government = [what](const government_settings&) { return std::make_unique<Says>(what); };
@@ -548,6 +556,7 @@ TEST("money: budgets only count: a town runs the same with them as without")
 			options.town.budget.job_found = 0;
 			options.seed = seed;
 			Simulation simulation(options);
+			keep_well(simulation);
 			fingerprint so_far;
 			for (uint32_t minute = 0; minute <= 3 * 1440; minute++)
 			{
@@ -669,6 +678,7 @@ TEST("money: need pushes people to theft, and pay lost alone does not")
 			options.town.crime.by_hardship = 5;
 			for (double& rate : options.town.crime.rates) rate = 0.125;
 			Simulation simulation(options);
+			keep_well(simulation);
 			for (uint32_t minute = 0; minute <= 5 * 1440; minute++) simulation.step();
 			size_t found = 0;
 			for (const true_offence& one : simulation.crime->all()) found += one.pressed;
@@ -691,6 +701,7 @@ TEST("money: going without costs approval, and pay lost that savings cover does 
 			options.town.approval.on = true;
 			options.town.money.furlough = 0;
 			Simulation simulation(options);
+			keep_well(simulation);
 			for (uint32_t minute = 0; minute <= 4 * 1440; minute++) simulation.step();
 			double sum = 0;
 			for (size_t i = 0; i < simulation.agents.size(); i++) sum += simulation.approval->part(i, approval_part::MONEY);
@@ -748,6 +759,7 @@ TEST("money: whoever has cut everything goes nowhere that costs money, and still
 			simulation_options options = a_town_to_go_out_in();
 			options.seed = seed;
 			Simulation simulation(options);
+			keep_well(simulation);
 			if (how >= 0) for (size_t i = 0; i < simulation.agents.size(); i++) simulation.behaviour.set_cut_back(i, how);
 			fingerprint so_far;
 			outings seen;
@@ -785,6 +797,7 @@ TEST("money: people who go without go out less, and money.csv is told how often"
 			options.town.budget.job_found = 0;
 			options.town.budget.cut_back = cut_back;
 			Simulation simulation(options);
+			keep_well(simulation);
 			outings seen;
 			uint32_t cut = 0;
 			for (uint32_t minute = 0; minute <= 10 * 1440; minute++)
