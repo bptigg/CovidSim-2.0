@@ -83,6 +83,11 @@ public:
 	// has a place for them, and otherwise they wait where they are.
 	void sentence(size_t person, size_t police_station, uint32_t count, uint32_t days, bool stranded, const police_view& view);
 
+	// The police need a cell at a station whose cells are full, and someone sentenced is waiting in one: whoever has a place
+	// and the least time left goes home early, and the one there who has waited longest takes it.
+	bool can_make_room(size_t police_station) const;
+	void make_room(size_t police_station, uint32_t count, const police_view& view);
+
 	// Call once a minute, before anyone moves: the dead are taken away, whoever has served their time is let out, any
 	// guard whose shift has ended is given the hours of their next, and free places are filled from those waiting.
 	void start_the_minute(uint32_t minute_count, const police_view& view, Police& police);

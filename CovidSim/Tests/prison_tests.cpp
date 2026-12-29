@@ -1188,3 +1188,85 @@ TEST("prison: a prisoner who dies is taken away and serves no more")
 		CHECK_EQUAL(simulation.agents[two[k]]->cell(), -1);
 	}
 }
+
+namespace
+{
+	size_t with_a_bunk(const Simulation& simulation)
+	{
+		return (size_t)std::count_if(simulation.prison->sentences().begin(), simulation.prison->sentences().end(),
+			[](const prisoner& one) { return one.how == sentence_end::SERVING && one.bunk != NOWHERE; });
+	}
+
+	// The first grown-up, not one of these, whom the police could take.
+	size_t one_to_arrest(Simulation& simulation, const std::vector<size_t>& others)
+	{
+		for (size_t i : townspeople(simulation, 200))
+		{
+			if (std::find(others.begin(), others.end(), i) == others.end() && simulation.police->can_be_arrested(i, view_of(simulation))) return i;
+		}
+		return 0;
+	}
+}
+
+TEST("prison: when a cell is needed the townsperson with least time left goes home early")
+{
+	for (bool a_tie : { false, true })
+	{
+		Simulation simulation(prison_town());
+		if (simulation.prison == nullptr) return CHECK(false);
+		step(simulation, NOON);
+		police_view view = view_of(simulation);
+		view.prison = simulation.prison.get();
+		const size_t station = the_station(simulation), prison = simulation.prison->place();
+		const std::vector<size_t> them = townspeople(simulation, 6);
+		//four places, and two more in the station's two cells
+		const uint32_t days[] = { 10, a_tie ? 5u : 8u, 5, 9, 6, 7 };
+		for (size_t k = 0; k < 4; k++) send(simulation, them[k], NOON, days[k]);
+		CHECK_EQUAL(with_a_bunk(simulation), 4u);
+		const size_t seventh = one_to_arrest(simulation, them);
+		CHECK(seventh != 0);
+		send(simulation, them[4], NOON, days[4]);
+		CHECK(simulation.police->station_for(seventh, view).has_value()); // a cell is still free
+		send(simulation, them[5], NOON, days[5]);
+		CHECK_EQUAL(with_a_bunk(simulation), 4u);
+		CHECK_EQUAL(simulation.agents[them[4]]->get_inside(), (int)station);
+		CHECK_EQUAL(simulation.agents[them[5]]->get_inside(), (int)station);
+		CHECK(simulation.police->station_for(seventh, view) == std::optional<size_t>(station));
+		if (simulation.police->station_for(seventh, view) != std::optional<size_t>(station)) return;
+		simulation.police->arrest(seventh, NOON, view);
+		const size_t freed = a_tie ? them[1] : them[2]; // the lower number of two alike
+		for (size_t k = 0; k < 4; k++) CHECK_EQUAL(simulation.prison->holds(them[k]), them[k] != freed);
+		CHECK_EQUAL((int)simulation.prison->sentences()[a_tie ? 1 : 2].how, (int)sentence_end::EARLY);
+		CHECK(!simulation.behaviour.held(freed));
+		CHECK(simulation.agents[freed]->get_inside() != (int)prison);
+		CHECK_EQUAL(simulation.agents[them[4]]->get_inside(), (int)prison);
+		CHECK_EQUAL(simulation.agents[them[5]]->get_inside(), (int)station);
+		CHECK_EQUAL(simulation.agents[seventh]->get_inside(), (int)station);
+		CHECK_EQUAL(with_a_bunk(simulation), 4u);
+		CHECK_EQUAL(astray_on_the_squares(simulation, 40), 0u);
+	}
+}
+
+TEST("prison: waiting counts towards the sentence, and there are never more than four townspeople")
+{
+	Simulation simulation(prison_town());
+	if (simulation.prison == nullptr) return CHECK(false);
+	step(simulation, NOON);
+	const std::vector<size_t> them = townspeople(simulation, 6);
+	const uint32_t days[] = { 3, 3, 3, 3, 2, 4 };
+	for (size_t k = 0; k < 6; k++) send(simulation, them[k], NOON, days[k]);
+	size_t too_many = 0;
+	for (uint32_t minute = 0; minute <= 3 * A_DAY; minute++)
+	{
+		simulation.step();
+		too_many += with_a_bunk(simulation) > 4;
+	}
+	CHECK_EQUAL(too_many, 0u);
+	const std::vector<prisoner>& all = simulation.prison->sentences();
+	CHECK_EQUAL((int)all[4].how, (int)sentence_end::SERVED); // who never got in
+	CHECK_EQUAL(all[4].freed, (int)(NOON + 2 * A_DAY));
+	CHECK_EQUAL(all[4].bunk, NOWHERE);
+	CHECK(simulation.prison->holds(them[5])); // got in when the four left, and has a day still to serve
+	CHECK_EQUAL(simulation.agents[them[5]]->get_inside(), (int)simulation.prison->place());
+	CHECK_EQUAL(all[5].until, NOON + 4 * A_DAY);
+}

@@ -146,6 +146,18 @@ std::optional<size_t> Police::station_for(size_t person, const police_view& view
 			best = away;
 		}
 	}
+	if (nearest || view.prison == nullptr) return nearest;
+	//with every cell taken, one in which someone waits for the prison can be had
+	for (size_t station : m_stations)
+	{
+		const Places::building& place = view.places.at(station);
+		double away = std::hypot((double)place.x - x, (double)place.y - y);
+		if (view.prison->can_make_room(station) && (!nearest || away < best))
+		{
+			nearest = station;
+			best = away;
+		}
+	}
 	return nearest;
 }
 
@@ -157,6 +169,12 @@ void Police::arrest(size_t person, uint32_t count, const police_view& view)
 	view.behaviour.give_up(person);
 	view.places.leave(agent);
 	view.world.edit_agent_location({ place.x, place.y }, agent); //never set_location, which leaves them on the old square's list
+	if (view.prison != nullptr)
+	{
+		size_t used = view.prison->waiting_at(station)
+			+ (size_t)std::count_if(m_held.begin(), m_held.end(), [&](const detainee& one) { return one.police_station == station; });
+		if (used >= place.capacity) view.prison->make_room(station, count, view);
+	}
 	view.places.enter(station, agent, false);
 	view.behaviour.hold(person, station);
 	double luck = keyed::luck(m_seed, (uint32_t)person, count, (uint32_t)keyed::purpose::HOURS_HELD);

@@ -96,6 +96,34 @@ size_t Prison::waiting_at(size_t police_station) const
 	});
 }
 
+bool Prison::can_make_room(size_t police_station) const
+{
+	return waiting_at(police_station) > 0 && std::any_of(m_sentences.begin(), m_sentences.end(), [](const prisoner& one)
+	{
+		return one.how == sentence_end::SERVING && one.bunk != NOWHERE; //with no places for townspeople, there is nobody
+	});
+}
+
+void Prison::make_room(size_t police_station, uint32_t count, const police_view& view)
+{
+	prisoner* least = nullptr; //never an outsider, who is not in this list
+	for (prisoner& one : m_sentences)
+	{
+		if (one.how != sentence_end::SERVING || one.bunk == NOWHERE) continue;
+		if (least == nullptr || std::make_pair(one.until, one.person) < std::make_pair(least->until, least->person)) least = &one;
+	}
+	if (least == nullptr) return;
+	end(*least, count, sentence_end::EARLY, view);
+	for (prisoner& one : m_sentences)
+	{
+		if (one.how == sentence_end::SERVING && one.now == whereabouts::WAITING && one.gate == police_station)
+		{
+			admit(one, view);
+			return;
+		}
+	}
+}
+
 //The outsiders' own are the first, and stay theirs even when one of them has died
 int Prison::free_bunk() const
 {
