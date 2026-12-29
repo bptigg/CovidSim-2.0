@@ -793,6 +793,20 @@ namespace
 		for (size_t i = 0; i < many; i++) *numbers[i] = in.real();
 	}
 
+	// How lives are arranged. Left out when every setting is usual. The numbers say how many there are, so that more can be
+	// added at the end.
+	void write_life(writer& out, const scenario& town)
+	{
+		if (town.life == life_settings()) return;
+		out.number((uint8_t)town.life.families);
+		out.number((uint8_t)0); // numbers
+	}
+	void read_life(reader& in, scenario& town)
+	{
+		town.life.families = in.number<uint8_t>() != 0;
+		if (in.number<uint8_t>() > 0) throw std::runtime_error("it uses a setting for how people live that this version does not know");
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -820,6 +834,7 @@ namespace
 		{ "APRV", write_approval, read_approval },
 		{ "CRIM", write_crime, read_crime },
 		{ "MONY", write_budget, read_budget },
+		{ "LIFE", write_life, read_life },
 	};
 
 	// The settings that can be read and changed by name.
@@ -1072,6 +1087,7 @@ namespace
 			SETTING("money.sick_pay", budget.sick_pay),
 			SETTING("money.job_found", budget.job_found),
 			SETTING("money.cut_back", budget.cut_back),
+			SETTING("homes.families", life.families),
 			SETTING("approval", approval.on), // after the others: some are only checked against each other when it is on
 			SETTING("crime.offences", crime.offences),
 			SETTING("crime.breaches", crime.breaches),
