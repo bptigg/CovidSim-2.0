@@ -765,6 +765,33 @@ namespace
 		for (size_t i = 0; i < many; i++) *numbers[i] = in.real();
 	}
 
+	// Its numbers, in the order they are saved: add to the end, never reorder.
+	template<typename Budget> auto each_number_of(Budget& budget)
+	{
+		return std::vector<decltype(&budget.rent)>{ &budget.wage_office, &budget.wage_health, &budget.wage_school, &budget.wage_police,
+			&budget.wage_transport, &budget.wage_other, &budget.wage_shop, &budget.wage_venue, &budget.rent, &budget.needs_adult,
+			&budget.needs_child, &budget.wants_adult, &budget.savings, &budget.savings_spread, &budget.cushion, &budget.sinks_in,
+			&budget.benefit, &budget.sick_pay, &budget.job_found, &budget.cut_back };
+	}
+	void write_budget(writer& out, const scenario& town)
+	{
+		if (town.budget == budget_settings()) return;
+		out.number((uint8_t)town.budget.on);
+		out.number(town.budget.benefit_after);
+		auto numbers = each_number_of(town.budget);
+		out.number((uint8_t)numbers.size());
+		for (const double* number : numbers) out.real(*number);
+	}
+	void read_budget(reader& in, scenario& town)
+	{
+		town.budget.on = in.number<uint8_t>() != 0;
+		town.budget.benefit_after = in.number<uint32_t>();
+		auto numbers = each_number_of(town.budget);
+		size_t many = in.number<uint8_t>();
+		if (many > numbers.size()) throw std::runtime_error("it uses a setting for household money this version does not know");
+		for (size_t i = 0; i < many; i++) *numbers[i] = in.real();
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -791,6 +818,7 @@ namespace
 		{ "BEDS", write_beds, read_beds },
 		{ "APRV", write_approval, read_approval },
 		{ "CRIM", write_crime, read_crime },
+		{ "MONY", write_budget, read_budget },
 	};
 
 	// The settings that can be read and changed by name.
@@ -1021,6 +1049,28 @@ namespace
 			LIST_SETTING("approval.by_worry", approval.by_worry),
 			SETTING("money.furlough", money.furlough),
 			SETTING("money.hardship_fades", money.hardship_fades),
+			SETTING("money.budgets", budget.on),
+			SETTING("money.wage_office", budget.wage_office),
+			SETTING("money.wage_health", budget.wage_health),
+			SETTING("money.wage_school", budget.wage_school),
+			SETTING("money.wage_police", budget.wage_police),
+			SETTING("money.wage_transport", budget.wage_transport),
+			SETTING("money.wage_other", budget.wage_other),
+			SETTING("money.wage_shop", budget.wage_shop),
+			SETTING("money.wage_venue", budget.wage_venue),
+			SETTING("money.rent", budget.rent),
+			SETTING("money.needs_adult", budget.needs_adult),
+			SETTING("money.needs_child", budget.needs_child),
+			SETTING("money.wants_adult", budget.wants_adult),
+			SETTING("money.savings", budget.savings),
+			SETTING("money.savings_spread", budget.savings_spread),
+			SETTING("money.cushion", budget.cushion),
+			SETTING("money.sinks_in", budget.sinks_in),
+			SETTING("money.benefit", budget.benefit),
+			SETTING("money.benefit_after", budget.benefit_after),
+			SETTING("money.sick_pay", budget.sick_pay),
+			SETTING("money.job_found", budget.job_found),
+			SETTING("money.cut_back", budget.cut_back),
 			SETTING("approval", approval.on), // after the others: some are only checked against each other when it is on
 			SETTING("crime.offences", crime.offences),
 			SETTING("crime.breaches", crime.breaches),
@@ -1191,6 +1241,9 @@ std::string check_scenario(const scenario& town)
 
 	std::string approval_problem = check_approval(town.approval, town.money);
 	if (!approval_problem.empty()) return approval_problem;
+
+	std::string budget_problem = check_budget(town.budget);
+	if (!budget_problem.empty()) return budget_problem;
 
 	std::string crime_problem = check_crime(town.crime);
 	if (!crime_problem.empty()) return crime_problem;

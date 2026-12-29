@@ -38,3 +38,22 @@ std::string check_approval(const approval_settings& approval, const money_settin
 	}
 	return "";
 }
+
+std::string check_budget(const budget_settings& budget)
+{
+	auto between = [](double value, double low, double high) { return value >= low && value <= high; }; // false for NaN
+	for (double amount : { budget.wage_office, budget.wage_health, budget.wage_school, budget.wage_police, budget.wage_transport, budget.wage_other,
+		budget.wage_shop, budget.wage_venue, budget.rent, budget.needs_adult, budget.needs_child, budget.wants_adult })
+	{
+		if (!between(amount, 0, 100)) return "Each wage, the rent, and each home's needs and wants need to be between 0 and 100 a day.";
+	}
+	for (double share : { budget.savings_spread, budget.benefit, budget.sick_pay, budget.job_found, budget.cut_back })
+	{
+		if (!between(share, 0, 1)) return "The spread of savings, the benefit, sick pay, finding work and cutting back need to be between 0 and 1.";
+	}
+	if (!between(budget.savings, 0, 10'000)) return "The savings that homes start with need to be between 0 and 10,000 days of needs.";
+	if (!(budget.cushion > 0 && budget.cushion <= 1000)) return "The cushion of savings needs to be above 0 days, and 1,000 at most.";
+	if (!between(budget.sinks_in, 1, 1000)) return "The days it takes money troubles to sink in need to be between 1 and 1,000.";
+	if (budget.benefit_after > 1000) return "The days without pay before the benefit need to be 1,000 at most.";
+	return "";
+}
