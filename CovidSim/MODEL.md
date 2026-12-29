@@ -651,7 +651,14 @@ with, and is never less than desperation: nobody goes without needs and does not
   and days off. Students, the dead, those held, sentenced or in hospital and former guards do not look, and a guard's seat
   stays empty. There are never more jobs than the town began with.
 
-`money.csv` has a line a day. "Outings cut" counts the times someone thought better of going.
+**Pensions.** With `money.pension` above 0, each midnight every living person of 65 or over with no job brings in that
+share of their own needs: what they need themselves and their part of the rent, which is split evenly between the
+grown-ups at home. Those in prison, or waiting to go, are not paid. A pension is not pay, so the benefit still looks at
+how long a home has had none, and then makes up only what the pension falls short of. The money comes from nowhere: there
+is no tax. It is off, at 0, unless a town asks.
+
+`money.csv` has a line a day. "Outings cut" counts the times someone thought better of going, and "pension", the last
+column, is what was paid in pensions.
 
 **What it leaves out:** nobody owes anything, there is no tax, and stolen money helps nobody. People inside still count in
 their home's food bill. Everyone over 65 who has a job goes on working. Guards are paid by the week they began with,

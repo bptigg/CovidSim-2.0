@@ -81,9 +81,11 @@ Money::Money(const money_settings& settings, const population_plan& population, 
 	for (auto& missed : m_missed) missed.resize(m_people.size());
 	std::vector<double> usual_pay(m_homes.size());
 	std::vector<bool> has_a_house(m_homes.size());
+	std::vector<uint32_t> grown_ups(m_homes.size());
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
 		const person_plan& person = m_people[i];
+		grown_ups[m_lives_in[i]] += person.age >= ADULT;
 		home_money& home = m_homes[m_lives_in[i]];
 		bool adult = person.age >= ADULT;
 		home.needs += adult ? budget.needs_adult : budget.needs_child;
@@ -92,6 +94,12 @@ Money::Money(const money_settings& settings, const population_plan& population, 
 		if (!person.staff || person.daily_place == NOWHERE) continue;
 		m_wages[i] = wage_at(budget, places->at((size_t)person.daily_place));
 		usual_pay[m_lives_in[i]] += m_wages[i] * (7 - std::popcount(person.rest_days)) / 7;
+	}
+	//a pension is paid every day, so it is part of what a home is used to
+	for (size_t i = 0; i < m_people.size(); i++)
+	{
+		size_t at = m_lives_in[i];
+		if (draws_pension(m_people[i])) usual_pay[at] += budget.pension * share_of_needs(at, has_a_house[at], grown_ups[at]);
 	}
 	for (size_t i = 0; i < m_homes.size(); i++)
 	{
@@ -108,6 +116,18 @@ Money::Money(const money_settings& settings, const population_plan& population, 
 		//with nobody in work there is no pay to wait for
 		if (m_households[i].earners == 0) home.days_unpaid = budget.benefit_after;
 	}
+}
+
+// Of 65 and over, and without work.
+bool Money::draws_pension(const person_plan& person) const
+{
+	return person.age >= RETIRED && !(person.staff && person.daily_place != NOWHERE);
+}
+
+// A grown-up's own share of what their home needs: what they need themselves, and the rent split between the grown-ups.
+double Money::share_of_needs(size_t home, bool has_a_house, uint32_t grown_ups) const
+{
+	return m_budget.needs_adult + (has_a_house ? m_budget.rent / std::max(1u, grown_ups) : 0);
 }
 
 double Money::disgruntled(size_t person) const
@@ -155,7 +175,8 @@ void Money::give_job(size_t person, const Places& places, const job& one)
 }
 
 void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,
-	const std::vector<bool>& stayed_off, const std::vector<bool>& kept_from_work, const std::vector<bool>& off_sick)
+	const std::vector<bool>& stayed_off, const std::vector<bool>& kept_from_work, const std::vector<bool>& off_sick,
+	const std::vector<bool>& away)
 {
 	auto is = [](const std::vector<bool>& who, size_t i) { return i < who.size() && who[i]; };
 	auto dead = [&](size_t i) { return agents[i]->get_infection_state() == Agent::infection_state::DEAD; };
@@ -164,8 +185,9 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 
 	//Pay
 	std::vector<double> in(m_homes.size());
-	std::vector<uint32_t> living(m_homes.size());
+	std::vector<uint32_t> living(m_homes.size()), grown_ups(m_homes.size());
 	std::vector<bool> has_a_house(m_homes.size());
+	std::vector<size_t> pensioners;
 	for (home_money& home : m_homes) home.needs = home.wants = home.benefit = home.paid_needs = home.paid_wants = 0;
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
@@ -174,6 +196,8 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		size_t at = m_lives_in[i];
 		bool adult = person.age >= ADULT;
 		living[at]++;
+		grown_ups[at] += adult;
+		if (m_budget.pension > 0 && draws_pension(person) && !is(away, i)) pensioners.push_back(i);
 		has_a_house[at] = person.house != NOWHERE;
 		m_homes[at].needs += adult ? m_budget.needs_adult : m_budget.needs_child;
 		m_homes[at].wants += adult ? m_budget.wants_adult : 0;
@@ -203,6 +227,14 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		}
 		in[at] += paid;
 	}
+	std::vector<double> pensions(m_homes.size());
+	for (size_t i : pensioners)
+	{
+		size_t at = m_lives_in[i];
+		double paid = m_budget.pension * share_of_needs(at, has_a_house[at], grown_ups[at]);
+		pensions[at] += paid;
+		today.pension += paid;
+	}
 
 	//Then each home's bills, what it would like besides, and how it feels about it
 	uint32_t homes = 0, people = 0;
@@ -211,12 +243,13 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		home_money& home = m_homes[i];
 		if (living[i] > 0 && has_a_house[i]) home.needs += m_budget.rent;
 		home.days_unpaid = in[i] > 0 ? 0 : home.days_unpaid + 1;
+		//the benefit is for a home with no pay, and makes up only what its pensions fall short of
 		if (home.days_unpaid > m_budget.benefit_after)
 		{
-			home.benefit = m_budget.benefit * home.needs;
-			in[i] = home.benefit;
+			home.benefit = std::max(0.0, m_budget.benefit * home.needs - pensions[i]);
 			today.benefit += home.benefit;
 		}
+		in[i] += pensions[i] + home.benefit;
 		double have = home.savings + in[i];
 		home.paid_needs = std::min(have, home.needs);
 		double left = have - home.paid_needs;
@@ -253,9 +286,10 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 }
 
 void Money::end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,
-	const std::vector<bool>& stayed_off, const std::vector<bool>& kept_from_work, const std::vector<bool>& off_sick)
+	const std::vector<bool>& stayed_off, const std::vector<bool>& kept_from_work, const std::vector<bool>& off_sick,
+	const std::vector<bool>& away)
 {
-	if (budgets()) budget_the_day(places, ended, agents, stayed_off, kept_from_work, off_sick);
+	if (budgets()) budget_the_day(places, ended, agents, stayed_off, kept_from_work, off_sick, away);
 	m_days_ended++;
 	//what crime costs adds to hardship alone, so that it does not reach approval both as money and as trust
 	std::vector<double> to_crime(m_households.size());

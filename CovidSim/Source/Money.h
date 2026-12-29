@@ -43,6 +43,7 @@ struct money_day
 	uint32_t with_none = 0, homes_disgruntled = 0, homes_desperate = 0;     // homes with more than 0.1 of each
 	double disgruntled = 0, desperate = 0;
 	double pay = 0, furlough = 0, sick_pay = 0, benefit = 0, not_paid = 0;  // not paid: of fines and losses
+	double pension = 0;
 	uint32_t without_work = 0, jobs_lost = 0, jobs_found = 0, outings_cut = 0;
 };
 
@@ -59,7 +60,8 @@ public:
 	// Call once a day at midnight, before the government speaks, with the day of the week that has just ended.
 	// Those kept from work are whom crime has hurt, or burnt out: they lose the day where it is not paid for.
 	void end_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,
-		const std::vector<bool>& stayed_off = {}, const std::vector<bool>& kept_from_work = {}, const std::vector<bool>& off_sick = {});
+		const std::vector<bool>& stayed_off = {}, const std::vector<bool>& kept_from_work = {}, const std::vector<bool>& off_sick = {},
+		const std::vector<bool>& away = {}); // away: in prison or waiting to go, and so paid no pension
 
 	// Takes money from this person's household: this many days' pay of one of its earners, or whole ones where nobody earns.
 	// With budgets it comes out of their savings too, as far as those go.
@@ -109,7 +111,10 @@ private:
 
 	void tally(size_t person, double days);
 	void budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ended, const std::vector<std::shared_ptr<Agent>>& agents,
-		const std::vector<bool>& stayed_off, const std::vector<bool>& kept_from_work, const std::vector<bool>& off_sick);
+		const std::vector<bool>& stayed_off, const std::vector<bool>& kept_from_work, const std::vector<bool>& off_sick,
+		const std::vector<bool>& away);
+	bool draws_pension(const person_plan& person) const;
+	double share_of_needs(size_t home, bool has_a_house, uint32_t grown_ups) const;
 
 	money_settings m_settings;
 	budget_settings m_budget;

@@ -772,7 +772,7 @@ namespace
 		return std::vector<decltype(&budget.rent)>{ &budget.wage_office, &budget.wage_health, &budget.wage_school, &budget.wage_police,
 			&budget.wage_transport, &budget.wage_other, &budget.wage_shop, &budget.wage_venue, &budget.rent, &budget.needs_adult,
 			&budget.needs_child, &budget.wants_adult, &budget.savings, &budget.savings_spread, &budget.cushion, &budget.sinks_in,
-			&budget.benefit, &budget.sick_pay, &budget.job_found, &budget.cut_back };
+			&budget.benefit, &budget.sick_pay, &budget.job_found, &budget.cut_back, &budget.pension };
 	}
 	void write_budget(writer& out, const scenario& town)
 	{
@@ -780,6 +780,7 @@ namespace
 		out.number((uint8_t)town.budget.on);
 		out.number(town.budget.benefit_after);
 		auto numbers = each_number_of(town.budget);
+		if (town.budget.pension == 0) numbers.pop_back(); // added later, and left out so that a town without one has the file it had
 		out.number((uint8_t)numbers.size());
 		for (const double* number : numbers) out.real(*number);
 	}
@@ -1092,6 +1093,7 @@ namespace
 			SETTING("money.sick_pay", budget.sick_pay),
 			SETTING("money.job_found", budget.job_found),
 			SETTING("money.cut_back", budget.cut_back),
+			SETTING("money.pension", budget.pension),
 			SETTING("homes.families", life.families),
 			SETTING("work.share", life.work_share),
 			SETTING("work.share_over_65", life.work_share_over_65),

@@ -227,9 +227,14 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	{
 		for (size_t i = 0; i < population.people.size(); i++) off_sick.push_back(behaviour.off_sick(i, day - 1));
 	}
+	std::vector<bool> away; //in prison, or waiting to go
+	if (day > 0 && money->budgets() && prison != nullptr)
+	{
+		for (size_t i = 0; i < population.people.size(); i++) away.push_back(prison->holds(i));
+	}
 	if (approval == nullptr)
 	{
-		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt, off_sick);
+		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt, off_sick, away);
 		if (day > 0) find_work(day);
 		if (day > 0) go_without();
 		if (day > 0 && harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
@@ -275,7 +280,7 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		stayed_off[one.person] = true;
 		town.stayed_off++;
 	}
-	money->end_the_day(places, ended, agents, stayed_off, hurt, off_sick);
+	money->end_the_day(places, ended, agents, stayed_off, hurt, off_sick, away);
 	find_work(day);
 	go_without();
 	if (harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());

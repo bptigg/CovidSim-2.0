@@ -149,7 +149,7 @@ namespace
 		{ "money.wage_venue", "0.38" }, { "money.rent", "0.39" }, { "money.needs_adult", "0.41" }, { "money.needs_child", "0.42" },
 		{ "money.wants_adult", "0.43" }, { "money.savings", "44" }, { "money.savings_spread", "0.45" }, { "money.cushion", "46" },
 		{ "money.sinks_in", "47" }, { "money.benefit", "0.48" }, { "money.benefit_after", "49" }, { "money.sick_pay", "0.51" },
-		{ "money.job_found", "0.52" }, { "money.cut_back", "0.53" },
+		{ "money.job_found", "0.52" }, { "money.cut_back", "0.53" }, { "money.pension", "0.54" },
 	};
 
 	std::string bytes_of(const scenario& town)
@@ -199,7 +199,7 @@ TEST("money: household money settings that make no sense are refused")
 		"set money.sinks_in 1001", "set money.benefit_after 1001", "set money.benefit_after 1.5", "set money.benefit_after -1",
 		"set money.savings 10001", "set money.rent nan" };
 	for (const char* name : { "wage_office", "wage_health", "wage_school", "wage_police", "wage_transport", "wage_other", "wage_shop",
-		"wage_venue", "rent", "needs_adult", "needs_child", "wants_adult" })
+		"wage_venue", "rent", "needs_adult", "needs_child", "wants_adult", "pension" })
 	{
 		for (const char* value : { "-0.1", "101" }) nonsense.push_back(std::string("set money.") + name + " " + value);
 	}
@@ -622,10 +622,10 @@ TEST("money: money.csv has a line for each day")
 	write_money(file, money);
 	const std::string text = file.str();
 	CHECK_EQUAL(text.substr(0, text.find('\n')), "day,average savings,homes with none,homes disgruntled,homes desperate,disgruntled,desperate,"
-		"pay,furlough,sick pay,benefit,not paid of fines and losses,without work,jobs lost,jobs found,outings cut");
+		"pay,furlough,sick pay,benefit,not paid of fines and losses,without work,jobs lost,jobs found,outings cut,pension");
 	std::string line = text.substr(text.find('\n') + 1);
 	CHECK_EQUAL(line.substr(0, 2), "1,");
-	CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 15);
+	CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 16);
 }
 
 namespace
@@ -950,4 +950,95 @@ TEST("workforce: those who do not want work are not counted as without it")
 	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
 	money.end_the_day(town.places, DAY::MONDAY, town.agents);
 	CHECK_EQUAL(money.today().without_work, 4u);
+}
+
+namespace
+{
+	// Person 0 is 70, without work and alone in the first house; 2 is 70 without work and 3 works in a pub, in the second;
+	// 4 is 70 and has no home. Person 1 has been moved out, so that person 0 is alone.
+	street pensioners()
+	{
+		street town;
+		town.population.people[1].house = NOWHERE;
+		for (size_t i : { 0, 2, 4 }) town.population.people[i].age = 70;
+		town.works_at(3, 1);
+		return town;
+	}
+
+	budget_settings with_pensions(double share)
+	{
+		budget_settings budget = plain_budget(); //needs of 0.25 each, and rent of 0.4
+		budget.pension = share;
+		return budget;
+	}
+}
+
+TEST("pension: each of 65 and over without work is paid a share of their own needs, the rent split between the grown-ups")
+{
+	street town = pensioners();
+	Money money(money_settings(), town.population, with_pensions(1.1), &town.places, 1);
+	//and nobody minds going without what the pension never covered: 0.715 comes in, 0.65 goes on needs, of 0.25 wanted
+	CHECK(near(money.home(0).used_to, 1 - 0.065 / 0.25));
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(money.home(0).came_in, 1.1 * 0.65));
+	CHECK_EQUAL(money.home(0).benefit, 0.0); //the pension is more than the benefit would bring the home up to
+	CHECK(near(money.home(2).came_in, 1.1 * 0.45 + 0.65)); //beside a wage
+	CHECK(near(money.home(4).came_in, 1.1 * 0.25)); //no home, so no rent
+	CHECK(near(money.today().pension, 1.1 * (0.65 + 0.45 + 0.25)));
+	CHECK(near(money.today().pay, 0.65));
+}
+
+TEST("pension: not for the dead, those in prison, those at work or those of 64")
+{
+	street town = pensioners();
+	town.works_at(4, 2);
+	Money money(money_settings(), town.population, with_pensions(1.1), &town.places, 1);
+	flags away(5);
+	away[2] = true;
+	money.end_the_day(town.places, DAY::MONDAY, town.agents, {}, {}, {}, away);
+	CHECK(near(money.today().pension, 1.1 * 0.65)); //person 0 alone
+	town.agents[0]->set_infection_state(Agent::infection_state::DEAD);
+	money.end_the_day(town.places, DAY::TUESDAY, town.agents);
+	CHECK(near(money.today().pension, 1.1 * 0.45)); //and person 2 is out again
+
+	street young = pensioners();
+	young.population.people[0].age = 64;
+	young.population.people[2].age = 65;
+	young.population.people[4].age = 40;
+	Money other(money_settings(), young.population, with_pensions(1.1), &young.places, 1);
+	other.end_the_day(young.places, DAY::MONDAY, young.agents);
+	CHECK(near(other.today().pension, 1.1 * 0.45));
+}
+
+TEST("pension: the benefit only makes up what a pension falls short of, and money in equals money out")
+{
+	street town = pensioners();
+	Money money(money_settings(), town.population, with_pensions(0.3), &town.places, 1);
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(money.home(0).benefit, 0.5 * 0.65 - 0.3 * 0.65));
+	CHECK(near(money.home(0).came_in, 0.5 * 0.65));
+	CHECK_EQUAL(money.home(2).benefit, 0.0); //there is pay
+	for (int day = 1; day < 100; day++)
+	{
+		if (day == 40) town.agents[2]->set_infection_state(Agent::infection_state::DEAD);
+		money.end_the_day(town.places, (DAY)(day % 7), town.agents);
+		for (size_t i = 0; i < 5; i++)
+		{
+			const home_money& home = money.home(i);
+			CHECK(std::abs(home.savings - (home.at_start + home.came_in - home.spent - home.taken)) < 1e-6);
+		}
+	}
+}
+
+TEST("pension: a town without one has the file it had")
+{
+	scenario town;
+	town.budget.on = true;
+	size_t without = bytes_of(town).size();
+	town.budget.pension = 1.1;
+	CHECK_EQUAL(bytes_of(town).size(), without + 8u);
+	CHECK_EQUAL(save_scenario(town, harness::temp_file("covidsim_pension.cvsn")), "");
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, harness::temp_file("covidsim_pension.cvsn")), "");
+	CHECK_EQUAL(loaded.budget.pension, 1.1);
 }

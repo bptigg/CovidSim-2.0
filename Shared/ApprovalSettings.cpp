@@ -43,9 +43,9 @@ std::string check_budget(const budget_settings& budget)
 {
 	auto between = [](double value, double low, double high) { return value >= low && value <= high; }; // false for NaN
 	for (double amount : { budget.wage_office, budget.wage_health, budget.wage_school, budget.wage_police, budget.wage_transport, budget.wage_other,
-		budget.wage_shop, budget.wage_venue, budget.rent, budget.needs_adult, budget.needs_child, budget.wants_adult })
+		budget.wage_shop, budget.wage_venue, budget.rent, budget.needs_adult, budget.needs_child, budget.wants_adult, budget.pension })
 	{
-		if (!between(amount, 0, 100)) return "Each wage, the rent, and each home's needs and wants need to be between 0 and 100 a day.";
+		if (!between(amount, 0, 100)) return "Each wage, the rent, each home's needs and wants, and the pension as a share of needs, need to be between 0 and 100.";
 	}
 	for (double share : { budget.savings_spread, budget.benefit, budget.sick_pay, budget.job_found, budget.cut_back })
 	{
