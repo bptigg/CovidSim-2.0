@@ -8,6 +8,7 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Keyed.h"
 #include "Money.h"
 
 namespace
@@ -235,4 +236,263 @@ TEST("money: a town that says nothing of household money has the file it had, an
 	CHECK_EQUAL(load_scenario(loaded, path), "");
 	CHECK(loaded.budget == budget_settings());
 	std::filesystem::remove(path);
+}
+
+namespace
+{
+	// Everyone alike, so that sums can be worked by hand
+	budget_settings plain_budget()
+	{
+		budget_settings budget;
+		budget.on = true;
+		budget.savings_spread = 0;
+		budget.savings = 10;
+		return budget;
+	}
+
+	using flags = std::vector<bool>;
+	flags just(size_t person) { flags who(5); who[person] = true; return who; }
+}
+
+TEST("money: needs come before wants, and every home's money adds up, whatever happens")
+{
+	street town;
+	town.works_at(0, 1); //a pub
+	town.works_at(1, 3);
+	town.works_at(2, 2); //a shop
+	town.works_at(4, 1);
+	town.population.people[3].age = 8;
+	for (uint32_t seed = 1; seed <= 20; seed++)
+	{
+		street now = town;
+		for (auto& agent : now.agents) agent = std::make_shared<Agent>();
+		budget_settings budget;
+		budget.on = true;
+		budget.savings = 3;
+		budget.sick_pay = 0.3;
+		money_settings settings;
+		settings.furlough = 0.5;
+		Money money(settings, now.population, budget, &now.places, seed);
+		auto chance = [&](uint32_t day, uint32_t why, double of) { return keyed::luck(seed, why, day, 1) < of; };
+		for (uint32_t day = 0; day < 200; day++)
+		{
+			if (chance(day, 1, 0.1)) now.places.order_shut(1, !now.places.at(1).ordered_shut);
+			if (chance(day, 2, 0.1)) now.places.order_shut(2, !now.places.at(2).ordered_shut);
+			flags off(5), kept(5), sick(5);
+			for (uint32_t i = 0; i < 5; i++)
+			{
+				off[i] = chance(day, 10 + i, 0.1);
+				kept[i] = chance(day, 20 + i, 0.05);
+				sick[i] = chance(day, 30 + i, 0.2);
+				if (chance(day, 40 + i, 0.1)) money.miss_a_day(i, day);
+				if (chance(day, 50 + i, 0.05)) money.take(i, 5);
+			}
+			if (day == 150) now.agents[0]->set_infection_state(Agent::infection_state::DEAD);
+			if (day == 100) money.lose_job(4);
+			money.end_the_day(now.places, (DAY)(day % 7), now.agents, off, kept, sick);
+			for (size_t i = 0; i < 5; i++)
+			{
+				const home_money& home = money.home(i);
+				CHECK(home.paid_wants == 0 || home.paid_needs >= home.needs - 1e-9);
+				CHECK(std::abs(home.savings - (home.at_start + home.came_in - home.spent - home.taken)) < 1e-6);
+				CHECK(home.savings >= 0);
+				for (double feeling : { money.disgruntled(i), money.desperate(i), home.short_wants, home.short_needs })
+				{
+					CHECK(feeling >= 0 && feeling <= 1);
+				}
+			}
+		}
+	}
+}
+
+TEST("money: with half the cushion in hand, half of what is wanted is spent")
+{
+	street town; //person 4 has no home, so no rent: needs and wants are 0.25 a day each
+	budget_settings budget = plain_budget();
+	budget.savings = 8;
+	budget.benefit = 0;
+	budget.sinks_in = 1;
+	Money money(money_settings(), town.population, budget, &town.places, 1);
+	CHECK(near(money.home(4).savings, 2));
+	CHECK(near(money.home(0).needs, 0.9)); //two adults and the rent
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(money.home(4).paid_needs, 0.25));
+	CHECK(near(money.home(4).paid_wants, 0.125)); //7 days of needs left out of 14
+	CHECK(near(money.home(4).savings, 1.625));
+	CHECK(near(money.home(4).short_wants, 0.5));
+	CHECK_EQUAL(money.desperate(4), 0.0);
+
+	budget.savings = 0;
+	budget.sinks_in = 7;
+	Money none(money_settings(), town.population, budget, &town.places, 1);
+	none.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(none.desperate(4), 1.0 / 7));
+}
+
+TEST("money: a poor home with nothing changed is not disgruntled, and one that loses its pay becomes so before it is desperate")
+{
+	street town;
+	town.works_at(0, 1); //one wage in a pub for two adults and the rent: enough for needs, not for all they want
+	for (double savings : { 2.0, 20.0, 200.0 })
+	{
+		budget_settings budget = plain_budget();
+		budget.savings = savings;
+		budget.wage_venue = 1.4;
+		Money money(money_settings(), town.population, budget, &town.places, 1);
+		for (uint32_t day = 0; day < 400; day++)
+		{
+			money.end_the_day(town.places, (DAY)(day % 7), town.agents);
+			CHECK(money.disgruntled(0) < 0.1);
+			CHECK(money.desperate(0) < 0.1);
+		}
+		street shut = town;
+		shut.shut_everything();
+		int disgruntled_on = -1, desperate_on = -1;
+		for (uint32_t day = 0; day < 100; day++)
+		{
+			money.end_the_day(shut.places, (DAY)(day % 7), shut.agents);
+			if (disgruntled_on < 0 && money.disgruntled(0) > 0.1) disgruntled_on = (int)day;
+			if (desperate_on < 0 && money.desperate(0) > 0.1) desperate_on = (int)day;
+		}
+		if (disgruntled_on < 0 || desperate_on <= disgruntled_on) CHECK_EQUAL(std::to_string(savings) + " " + std::to_string(money.home(0).used_to) + " " + std::to_string(disgruntled_on) + " " + std::to_string(desperate_on), "");
+CHECK(disgruntled_on >= 0);
+		CHECK(desperate_on > disgruntled_on);
+	}
+}
+
+TEST("money: each reason for no pay, and two on one day cost one day")
+{
+	street town;
+	town.works_at(0, 1); //a pub
+	town.works_at(2, 3); //an office
+	budget_settings budget = plain_budget();
+	budget.sick_pay = 0.5;
+	money_settings settings;
+	settings.furlough = 0.8;
+	Money money(settings, town.population, budget, &town.places, 1);
+	CHECK(near(money.average_wage(), (0.65 + 1.1) / 2));
+	uint32_t day = 0;
+	auto monday = [&](const flags& off = {}, const flags& kept = {}, const flags& sick = {})
+	{
+		money.end_the_day(town.places, DAY::MONDAY, town.agents, off, kept, sick);
+		day++;
+		return money.today();
+	};
+	CHECK(near(monday().pay, 1.75));
+	CHECK(near(monday(just(0)).pay, 1.1));    //stayed off in fear
+	CHECK(near(monday(just(2)).pay, 1.75));   //from an office, which goes on paying
+	CHECK(near(monday({}, just(0)).pay, 1.1)); //kept off by crime
+	CHECK(near(monday({}, just(2)).pay, 1.75));
+	money_day ill = monday({}, {}, just(2));
+	CHECK(near(ill.pay, 0.65));
+	CHECK(near(ill.sick_pay, 0.55));
+	money.miss_a_day(2, day); //held or in prison, which costs any job the day
+	money.miss_a_day(2, day);
+	money_day held = monday({}, {}, just(2));
+	CHECK(near(held.pay, 0.65));
+	CHECK_EQUAL(held.sick_pay, 0.0);
+	CHECK(near(monday().pay, 1.75)); //and only that day
+
+	//a mark made at the first minute of the next day does not count against the one that is ending
+	money.miss_a_day(2, day + 1);
+	CHECK(near(monday().pay, 1.75));
+	CHECK(near(monday().pay, 0.65));
+
+	town.shut_everything();
+	money.miss_a_day(0, day);
+	money_day shut = monday(just(0), just(0), just(0));
+	CHECK(near(shut.furlough, 0.52)); //the order is the first reason
+	CHECK(near(shut.pay, 1.1));
+	CHECK_EQUAL(shut.sick_pay, 0.0);
+	money.end_the_day(town.places, DAY::SUNDAY, town.agents); //nobody has a shift
+	CHECK_EQUAL(money.today().pay + money.today().furlough + money.today().sick_pay, 0.0);
+}
+
+TEST("money: the dead neither earn nor eat, and children want nothing bought for them")
+{
+	street town;
+	town.works_at(0, 3);
+	town.population.people[1].age = 8;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
+	CHECK(near(money.home(0).needs, 0.25 + 0.12 + 0.4));
+	CHECK(near(money.home(0).wants, 0.25));
+	town.agents[0]->set_infection_state(Agent::infection_state::DEAD);
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(money.home(0).needs, 0.12 + 0.4));
+	CHECK_EQUAL(money.home(0).wants, 0.0);
+	CHECK_EQUAL(money.today().pay, 0.0);
+	town.agents[1]->set_infection_state(Agent::infection_state::DEAD);
+	double savings = money.home(0).savings;
+	for (int i = 0; i < 30; i++) money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK_EQUAL(money.home(0).needs, 0.0); //a home of only the dead is short of nothing
+	CHECK_EQUAL(money.home(0).savings, savings);
+	CHECK(money.desperate(0) < 0.001 && money.disgruntled(0) == 0);
+}
+
+TEST("money: the benefit starts after a week without pay, not over a weekend, and stops with the first pay")
+{
+	street town;
+	town.works_at(4, 1); //a pub, and no home
+	town.population.people[4].rest_days = (1 << (int)DAY::SATURDAY) | (1 << (int)DAY::SUNDAY);
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
+	uint32_t day = 0;
+	auto next = [&]() { money.end_the_day(town.places, (DAY)(day++ % 7), town.agents); return money.home(4).benefit; };
+	//the two others have no job at all, so it is paid to them from the first day
+	CHECK_EQUAL(next(), 0.0);
+	CHECK(near(money.home(0).benefit, 0.5 * 0.9));
+	CHECK(near(money.today().benefit, 0.5 * 0.9 * 2));
+	while (day < 16) CHECK_EQUAL(next(), 0.0); //two weekends among them, and then two days paid
+
+	town.shut_everything();
+	for (int i = 0; i < 7; i++) CHECK_EQUAL(next(), 0.0);
+	CHECK(near(next(), 0.125)); //the eighth day
+	CHECK(near(next(), 0.125));
+	town.places.order_shut(1, false);
+	while (day % 7 > 4) next(); //to a working day
+	CHECK_EQUAL(next(), 0.0);
+	town.places.order_shut(1, true);
+	CHECK_EQUAL(next(), 0.0); //the count begins again
+}
+
+TEST("money: fines and losses come out of savings, and what cannot be paid is counted")
+{
+	street town;
+	town.works_at(0, 1);
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1);
+	Money without(money_settings(), town.population);
+	CHECK(near(money.home(0).savings, 9));
+	money.take(1, 2);
+	without.take(1, 2);
+	CHECK(near(money.home(0).savings, 7));
+	CHECK_EQUAL(money.hardship(0), without.hardship(0)); //which is kept up as it was, budgets or none
+	money.miss_a_day(0, 0);
+	without.miss_a_day(0, 0);
+	CHECK(near(money.home(0).savings, 7)); //a missed day is pay that never comes, and takes nothing
+	CHECK_EQUAL(money.hardship(0), without.hardship(0));
+	money.take(0, 10);
+	CHECK_EQUAL(money.home(0).savings, 0.0);
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(money.today().not_paid, 3));
+	money.end_the_day(town.places, DAY::TUESDAY, town.agents);
+	CHECK_EQUAL(money.today().not_paid, 0.0);
+}
+
+TEST("money: savings at the start average what the scenario says, however uneven")
+{
+	for (double spread : { 0.0, 0.5, 1.0 })
+	{
+		budget_settings budget = plain_budget();
+		budget.savings = 20;
+		budget.savings_spread = spread;
+		double total = 0, short_of_two_days = 0;
+		const uint32_t HOMES = 100'000;
+		for (uint32_t home = 0; home < HOMES; home++)
+		{
+			double savings = savings_at_start(budget, 7, home, 1);
+			total += savings;
+			short_of_two_days += savings <= 2;
+		}
+		CHECK(std::abs(total / HOMES - 20) < 0.4);
+		if (spread == 1) CHECK(std::abs(short_of_two_days / HOMES - 0.095) < 0.01); //about one home in ten
+	}
 }
