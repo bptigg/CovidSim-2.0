@@ -1383,6 +1383,7 @@ TEST("money: a job lost to prison is found by someone, who turns up, is paid, an
 		Simulation simulation(a_town_where_work_is_found(at));
 		if (simulation.prison == nullptr) return CHECK(false);
 		simulation.infection->start_them_off({}); // so that nobody is off sick
+		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE); //ill from the outset otherwise, who may be hired
 		const size_t person = a_worker(simulation, at);
 		if (person == 0) continue; //there may be no officer with a home
 		const person_plan before = simulation.population.people[person];
