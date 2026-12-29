@@ -621,6 +621,43 @@ say what would follow if approval mattered this much. It cannot say how much it 
 What the settings do on their own: with orders that never change, trust settles a tenth above usual, and so approval
 about 0.02 above.
 
+## Household money
+
+Off unless a scenario asks (`set money.budgets on`), and then a run without it is as it always was. Every amount is a
+guess and a setting, `money.something`, in `Shared/ApprovalSettings.h`. The unit is one day's pay for an average job. All
+luck is looked up, so nothing is taken from the run's random draws.
+
+**Each midnight**, for the day that ended, each home has its pay come in, pays its needs (rent, food and bills), and then
+spends on what it wants, keeping the rest. Below `money.cushion` days of needs in hand, wants are cut. A home with no pay
+for `money.benefit_after` days is given `money.benefit` of its needs. Pay depends on the kind of place. A day is unpaid,
+for the first reason that applies, if the place was shut by order (`money.furlough` of it is paid), fear or crime kept
+them from a pub or shop, they were held or in prison, or they were off ill (`money.sick_pay` of it is paid). Nobody held
+or in prison can work from home, so theirs is lost even where the workplace is damaged or its staff are sent home.
+Savings at the start average `money.savings` days of needs, spread by `money.savings_spread`.
+
+**Two feelings**, each from 0 to 1, which take about `money.sinks_in` days to follow the facts. *Desperation* is the share
+of needs going unpaid. *Disgruntlement* is the share of wants gone without beyond what the home went without to begin
+with, and is never less than desperation: nobody goes without needs and does not mind.
+
+**What they do:**
+- Approval's money part falls with disgruntlement, in place of the day's lost pay. Thanks for furlough stay.
+- The push to theft is desperation, with `crime.by_hardship` setting its strength as before. `crime.hardship_at`,
+  `money.hardship_fades` and `prison.pay_after` are not used.
+- The disgruntled go out less: each outing to a shopping centre, cafe, restaurant, pub, nightclub, arena, cinema or
+  theatre, including a club or meeting friends there, is dropped with a chance of `money.cut_back` times their
+  disgruntlement. Supermarkets, shops, parks, places of worship and friends' homes are not affected.
+- People find work. A job that a sentence costs someone comes free. Each midnight those without work who are 18 to 64, or
+  who lost a job in the run, each have a `money.job_found` chance of the job that has been free longest, with its hours
+  and days off. Students, the dead, those held, sentenced or in hospital and former guards do not look, and a guard's seat
+  stays empty. There are never more jobs than the town began with.
+
+`money.csv` has a line a day. "Outings cut" counts the times someone thought better of going.
+
+**What it leaves out:** nobody owes anything, there is no tax, and stolen money helps nobody. People inside still count in
+their home's food bill. Everyone over 65 who has a job goes on working. Guards are paid by the week they began with,
+whatever their rota does. Someone newly hired at a hospital does not change the number of hospital staff that protective
+equipment is counted by, or the order of vaccination.
+
 ## Crime
 
 With `crime.offences` on, offences happen and are counted. With only that on, **nothing in the town changes:** nobody is
@@ -675,7 +712,8 @@ changes the town. Who is hurt and for how long comes from looked-up luck, so how
   households trust the government a little less; and a friend known to have done it is less of a friend. A friendship mends
   day by day unless nothing is left of it. Pay is lost on days that crime kept someone from a pub or shop; offices work
   from home, and government jobs, such as in schools and hospitals, go on paying. What crime costs counts as hardship but
-  not as lost pay in approval, so it is not felt there twice.
+  not as lost pay in approval, so it is not felt there twice. With household budgets it comes out of savings, so it can
+  reach approval as money if it leaves a home short.
 - `crime.wariness`: victims of theft and assault make about half their optional trips for up to two weeks.
 
 `crime harm.csv` has these by day. Hardly any of the sizes has a source. The base rates have not been solved again with
@@ -799,7 +837,8 @@ better. With none, they stay where they are held. The sentence runs on, and one 
 as any other patient. Outsiders take real beds, though the government does not count them as in hospital.
 
 **Job and money.** With the chance `prison.job_lost` (0.67), drawn once and whatever the length, someone with a job loses
-it for the rest of the run: the model does no hiring. A day's pay is lost at each shift they would have worked while
+it. Without household budgets it is gone for the rest of the run, as the model then does no hiring; with them, see
+"Household money". A day's pay is lost at each shift they would have worked while
 inside, and, for a lost job, after release too unless `prison.pay_after` is 0. Lost pay fades 2% a day, but a home with
 one earner is still at the strongest push to theft after about 16 days and stays there, so be careful with theft
 figures. A kept job is gone back to. A home with a child and no grown-up left is counted, and nobody is sent to look
