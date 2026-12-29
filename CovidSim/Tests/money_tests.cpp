@@ -300,11 +300,13 @@ TEST("money: needs come before wants, and every home's money adds up, whatever h
 				CHECK(home.paid_wants == 0 || home.paid_needs >= home.needs - 1e-9);
 				CHECK(std::abs(home.savings - (home.at_start + home.came_in - home.spent - home.taken)) < 1e-6);
 				CHECK(home.savings >= 0);
+				CHECK(money.disgruntled(i) >= money.desperate(i)); //nobody goes without needs and does not mind
 				for (double feeling : { money.disgruntled(i), money.desperate(i), home.short_wants, home.short_needs })
 				{
 					CHECK(feeling >= 0 && feeling <= 1);
 				}
 			}
+			CHECK(money.today().disgruntled >= money.today().desperate - 1e-12);
 		}
 	}
 }
@@ -333,7 +335,7 @@ TEST("money: with half the cushion in hand, half of what is wanted is spent")
 	CHECK(near(none.desperate(4), 1.0 / 7));
 }
 
-TEST("money: a poor home with nothing changed is not disgruntled, and one that loses its pay becomes so before it is desperate")
+TEST("money: a poor home with nothing changed is not disgruntled, and one that loses its pay becomes so no later than it is desperate")
 {
 	street town;
 	town.works_at(0, 1); //one wage in a pub for two adults and the rent: enough for needs, not for all they want
@@ -352,15 +354,14 @@ TEST("money: a poor home with nothing changed is not disgruntled, and one that l
 		street shut = town;
 		shut.shut_everything();
 		int disgruntled_on = -1, desperate_on = -1;
-		for (uint32_t day = 0; day < 100; day++)
+		for (uint32_t day = 0; day < 600; day++) //long enough for 200 days of savings to run down
 		{
 			money.end_the_day(shut.places, (DAY)(day % 7), shut.agents);
 			if (disgruntled_on < 0 && money.disgruntled(0) > 0.1) disgruntled_on = (int)day;
 			if (desperate_on < 0 && money.desperate(0) > 0.1) desperate_on = (int)day;
 		}
-		if (disgruntled_on < 0 || desperate_on <= disgruntled_on) CHECK_EQUAL(std::to_string(savings) + " " + std::to_string(money.home(0).used_to) + " " + std::to_string(disgruntled_on) + " " + std::to_string(desperate_on), "");
-CHECK(disgruntled_on >= 0);
-		CHECK(desperate_on > disgruntled_on);
+		CHECK(disgruntled_on >= 0);
+		CHECK(desperate_on >= disgruntled_on); //the same day will do, since going without needs is enough to mind
 	}
 }
 

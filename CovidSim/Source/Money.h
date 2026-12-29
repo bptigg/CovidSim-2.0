@@ -75,7 +75,7 @@ public:
 	// The rest only with budgets.
 	bool budgets() const { return !m_homes.empty(); }
 	const home_money& home(size_t person) const { return m_homes[m_lives_in[person]]; }
-	double disgruntled(size_t person) const; // at going without what they want, beyond what they were used to
+	double disgruntled(size_t person) const; // at going without: wants beyond what they were used to, or needs if that is more
 	double desperate(size_t person) const { return home(person).short_needs; }
 	const money_day& today() const { return m_today; }
 	uint32_t days_ended() const { return m_days_ended; }

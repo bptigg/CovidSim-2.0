@@ -54,6 +54,12 @@ double savings_at_start(const budget_settings& budget, uint32_t seed, uint32_t h
 	return budget.savings * needs * ((1 - budget.savings_spread) + budget.savings_spread * -std::log(1 - luck));
 }
 
+//What they go without beyond what they were used to, and never less than what they need and cannot have
+static double disgruntled_of(const home_money& home)
+{
+	return std::max(home.short_needs, home.short_wants - home.used_to);
+}
+
 Money::Money(const money_settings& settings, const population_plan& population, const budget_settings& budget, const Places* places,
 	uint32_t seed)
 	: m_settings(settings), m_budget(budget), m_people(population.people), m_households(population.houses.size())
@@ -104,8 +110,7 @@ Money::Money(const money_settings& settings, const population_plan& population, 
 
 double Money::disgruntled(size_t person) const
 {
-	const home_money& home = this->home(person);
-	return std::max(0.0, home.short_wants - home.used_to);
+	return disgruntled_of(this->home(person));
 }
 
 double Money::average_wage() const
@@ -209,7 +214,7 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		if (living[i] == 0) continue;
 		homes++;
 		people += living[i];
-		double disgruntled = std::max(0.0, home.short_wants - home.used_to);
+		double disgruntled = disgruntled_of(home);
 		today.average_savings += home.savings;
 		today.with_none += home.savings <= 1e-9;
 		today.homes_disgruntled += disgruntled > 0.1;
