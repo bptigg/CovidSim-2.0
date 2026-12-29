@@ -722,7 +722,8 @@ falls badly ill is let out at once.
 **What becomes of them** is one draw when the holding ends, and settles every open case with that suspect. A share
 `crime.punished` are fined `crime.fine` days' pay or given a prison result, the rest let go. Prison, `crime.prison` of all
 holdings, is only for burglary, arson, an assault that injured (which needs `crime.effects`) or someone fined or given
-prison before. There is no prison yet, so a prison result is written down and the person let go.
+prison before. With a prison they are then sent to it (see "Prison"); with `prison.on` off, a prison result is written
+down and the person let go.
 
 **Rule fines** (`crime.rule_fines`, with a government and `crime.breaches`). A breach that begins away from home may be
 noticed by an officer with nothing to do, and is never queued. A warning changes nothing; a fine costs `crime.rule_fine`
@@ -746,7 +747,8 @@ compares levels.
 
 `police.csv` has each day and `police cases.csv` each case. Neither is from the true list.
 "Days waiting" is 1 on a day when some case that could be worked had no officer; "hours held with no officer" adds up each person's. The base rates have not been solved again with
-police, and are to be later. No scenario file turns police on until there is a prison. "Police capacity never bound"
+police, and are to be later. The one scenario file that turns police on, `Scenarios/market-town-prison.txt`, is
+untuned for that reason. "Police capacity never bound"
 at the end of a run means that no case ever waited for an officer who was on duty and busy. Hardly any of these numbers
 has a source.
 
@@ -758,9 +760,73 @@ has a source.
 - Every rate and size is a placeholder, a guess or unchecked, and none has been tuned.
 - One check, that theft pushed by lost pay levels off over a long run instead of running away, narrowly failed.
 - What fines do to the amount of theft is not clear.
-- There is no prison and there are no riots. There is no money beyond pay lost and what crime and fines cost.
+- There are no riots. There is no money beyond pay lost and what crime and fines cost.
 - The Windows build is not verified: the tests have not been seen to pass there. `CovidSim.vcxproj` is out of date and
   leaves out most of the newer source files, so build with CMake.
+
+## Prison
+
+A town with offences and police has a prison unless `prison.on` is off. It is off the map, at the first police station,
+and people go in and out through a station.
+
+**Too strong a link to the town.** Real prisons hold about 0.8 people for a town of 600 (139 per 100,000, England and
+Wales, October 2026, World Prison Brief). This one holds 20 for every full 600, about 24 times as many, with guards to
+match. So the prison is far more able to carry infection into and out of a town than a real one is. Show every result
+beside the same run with `prison.on` off, and treat the two real figures as a comparison, not a target.
+
+**Who is there.** 20 places for every full 600 people (`prison.places`). Permanent outsiders fill 16
+(`prison.outsiders`): they are not townspeople, are in none of the town's counts and never leave but for hospital. A
+dead one is not replaced, and the place stays empty. Five townspeople from the offices guard it (`prison.staff`), taking
+8-hour turns. They set off when their shift starts, so a change of guard leaves a gap unless
+`travel.leave_early_for_work` is on. The gaps are counted, and nothing inside depends on a guard. With nobody sentenced
+and no guards, a run is exactly the run with no prison.
+
+**Sentences.** The days really served are `prison.sentence`, by offence, with `prison.sentence_arson` and
+`prison.sentence_injury`. Days inside are those divided by `prison.speed` (10), and at least `prison.shortest` (2). The
+longest of the offences settled together counts, from the minute of sentence. Burglary, shoplifting, arson and injury are
+from sources read only in summary; the rest are guesses, 7 days inside for criminal damage and for a repeat assault with
+nobody hurt among them.
+
+**Inside**, someone eats, sleeps and breathes. They do not work, visit, meet, make friends or offend. Then they are let
+out at the station they went in by, and make their own way, ill or not.
+
+**A full prison.** With no place free, someone sentenced waits in the station cell, and the wait counts. If the police
+need that cell and have no other, the townsperson in prison with the least time left goes home early. Outsiders are never
+moved out to make room.
+
+**Hospital.** Anyone inside who needs a bed goes to the nearest hospital with one free and staff in, and comes back when
+better. With none, they stay where they are held. The sentence runs on, and one that ends in hospital leaves them there
+as any other patient. Outsiders take real beds, though the government does not count them as in hospital.
+
+**Job and money.** With the chance `prison.job_lost` (0.67), drawn once and whatever the length, someone with a job loses
+it for the rest of the run: the model does no hiring. A day's pay is lost at each shift they would have worked while
+inside, and, for a lost job, after release too unless `prison.pay_after` is 0. Lost pay fades 2% a day, but a home with
+one earner is still at the strongest push to theft after about 16 days and stays there, so be careful with theft
+figures. A kept job is gone back to. A home with a child and no grown-up left is counted, and nobody is sent to look
+after them.
+
+**Cells.** Outsiders fill the first bunks, and someone sentenced takes the lowest free one after them, keeps it while in
+hospital and gives it up on release. What spreads inside is scaled by `prison.spread`, 1 unless said, in place of the
+disease's usual 28.
+
+Each prisoner has a fixed cell, `prison.cell` of them to each (2 unless said). The bunks are dealt round the cells in
+turn, so no draw is needed and the spare bunks are beside different people. Each minute a susceptible prisoner's chance
+of catching it, times how readily they take it in, is
+
+`IN_CELL x mate x cellmates + other x ((1 - IN_CELL) x all prisoners + guards)`
+
+where the last three are what the infectious among them give off, `mate` is the air of a room of one cell and `other`
+is the air that the guards breathe. With two to a cell, a cellmate counts about ten times as much as anyone else, minute
+for minute. A cell is never counted as bigger than the prison. Guards breathe as staff do anywhere.
+
+Guesses, none with a source (none was looked for): `IN_CELL` is 2/3, 16 hours of 24; cells are fixed and nobody is moved;
+no air passes between cells; two to a cell; and the air of a hospital ward.
+
+**Less now spreads inside** than when everyone was treated as a cellmate all day, about half as much in a trial.
+`prison.spread` can raise it. It has not been tuned to the old level.
+
+`prison.csv` has each day and `prison sentences.csv` each sentence. "Turned away" counts prisoners who needed a bed and
+found none; "turned away while an outsider had a bed" counts anyone in the town.
 
 ## What is deliberately left out
 
@@ -811,8 +877,8 @@ bed, and hospital and death totals by age stay as they are now. It is built afte
 
 **A much larger town (TBC),** with the disease figures fitted again once everything above is in.
 
-**The rest of crime (TBC).** Crime is counted, does harm and is policed (see "Crime" and "Police"). Still to come:
-prison, and unrest and riots (see "Pushback and riots"). The government will be told of recorded crime only.
+**The rest of crime (TBC).** Crime is counted, does harm, is policed and can end in prison (see "Crime", "Police" and
+"Prison"). Still to come: unrest and riots (see "Pushback and riots"). The government will be told of recorded crime only.
 
 **Rules written in a language of their own (TBC).** For rule-based government, whoever builds a scenario writes the
 social distancing and lockdown rules themselves and tries them out. The rules would read a great many flags from the

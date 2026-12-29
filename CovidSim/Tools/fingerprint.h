@@ -35,6 +35,7 @@ public:
 		}
 		for (const Places::building& place : simulation.places.all())
 		{
+			if (place.is_a_prison()) continue; //who is in it from outside the town is not part of the town
 			for (uint64_t part : { (uint64_t)place.x, (uint64_t)place.y, (uint64_t)place.inside.size(), (uint64_t)place.staff_inside, (uint64_t)place.ordered_shut }) add(part);
 		}
 	}

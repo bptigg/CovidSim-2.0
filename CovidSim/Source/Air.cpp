@@ -22,6 +22,7 @@ air_space air_in(building_type type)
 	case B::HOUSE: return HOUSE;
 	case B::GENERIC_WORK: case B::POLICE: return { 12, 2.0, 0.2, 1.33, 2.0, 0.33, 1.0, 0 }; // a station is one office
 	case B::HOSPITAL: return { 15, 3.0, 0.4, 1.0, 1.33, 0.33, 1.0, 6 }; // wards of a few beds, not one great room
+	case B::PRISON: return { 15, 3.0, 0.4, 1.0, 1.33, 0.33, 1.0, 2 }; // as a ward, in cells of two
 	case B::NURSERY: return { 5, 2.0, 0.6, 2.0, 2.67, 0.33, 2.0, 0 };        // small children are not quiet
 	case B::PRIMARY_SCHOOL: return { 6, 2.0, 0.4, 2.0, 2.67, 0.33, 1.5, 0 };
 	case B::SECONDARY_SCHOOL: return { 6, 2.0, 0.4, 2.0, 2.67, 0.33, 1.3, 0 };
@@ -67,3 +68,10 @@ double crowding_of(const air_space& air, size_t people, uint32_t built_for)
 	double how_full = std::sqrt((double)people / (double)built_for);
 	return std::min(air.crowd_most, std::max(air.crowd_group, air.crowd_full * how_full));
 }
+
+cell_sharing share_cell(const air_space& air, uint32_t built_for, double shared_air, size_t people_inside)
+{
+	uint32_t cell = std::max(1u, std::min(air.one_room_holds, built_for));
+	return { shared_air_of(air, cell) + air.close / cell, shared_air + air.close / (double)std::max<size_t>(1, people_inside) };
+}
+

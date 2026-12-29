@@ -221,3 +221,32 @@ output::output(DATA s, DATA l, DATA i, DATA r, DATA hospital, DATA dead, std::sh
 	open(m_hospital, hospital, "hospital");
 	open(m_dead, dead, "dead");
 }
+
+void output::write_prison(const Prison& prison)
+{
+	std::ofstream daily(m_filepath + "/prison.csv");
+	daily << "day,outsiders inside,townspeople inside,waiting,guards on duty hours,hours with no guard,caught by outsiders,"
+		"caught by guards,caught by prisoners,beds used by outsiders,turned away,turned away while an outsider had a bed,"
+		"outsiders dead,townspeople dead,sentenced,released,released infectious,released early,jobs lost,"
+		"no adult left at home,pay lost\n";
+	for (size_t day = 0; day < prison.days().size(); day++)
+	{
+		const prison_day& one = prison.days()[day];
+		daily << day << ',' << one.outsiders_inside << ',' << one.townspeople_inside << ',' << one.waiting << ','
+			<< one.guard_minutes / 60.0 << ',' << one.minutes_unguarded / 60.0 << ',' << one.caught_by_outsiders << ','
+			<< one.caught_by_guards << ',' << one.caught_by_prisoners << ',' << one.outsider_beds << ',' << one.turned_away << ','
+			<< one.turned_away_outsider_in_bed << ',' << one.outsiders_dead << ',' << one.townspeople_dead << ',' << one.sentenced
+			<< ',' << one.released << ',' << one.released_infectious << ',' << one.released_early << ',' << one.jobs_lost << ','
+			<< one.no_adult_at_home << ',' << one.pay_lost << '\n';
+	}
+
+	std::ofstream sentences(m_filepath + "/prison sentences.csv"); //times are in minutes, and -1 is not yet
+	sentences << "person,from,until,freed,how it ended,job lost\n";
+	const char* const ENDS[] = { "still serving", "served", "freed early", "died" };
+	for (const prisoner& one : prison.sentences())
+	{
+		sentences << one.person << ',' << one.since << ',' << one.until << ',' << one.freed << ',' << ENDS[(size_t)one.how] << ','
+			<< one.lost_job << '\n';
+	}
+	if (!daily || !sentences) Log::error("COULD NOT WRITE THE RECORD OF THE PRISON", __FILE__, __LINE__);
+}

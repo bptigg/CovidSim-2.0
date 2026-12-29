@@ -94,6 +94,10 @@ int main(int argc, char* argv[])
 	}
 
 	Simulation simulation(options);
+	if (simulation.prison != nullptr)
+	{
+		for (const std::string& warning : simulation.prison->warnings()) std::cout << warning << std::endl;
+	}
 	output data_out(output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON, output::DATA::ON,
 		simulation.infection);
 
@@ -118,6 +122,7 @@ int main(int argc, char* argv[])
 	if (simulation.crime != nullptr) data_out.write_crime(*simulation.crime, simulation.crime->anyone_to_tell(simulation.governance.get()));
 	if (simulation.harm != nullptr) data_out.write_harm(*simulation.harm);
 	if (simulation.police != nullptr) data_out.write_police(*simulation.police);
+	if (simulation.prison != nullptr) data_out.write_prison(*simulation.prison);
 	Log::info("DONE");
 
 	if (simulation.crime != nullptr)
@@ -178,6 +183,21 @@ int main(int argc, char* argv[])
 			<< simulation.police->plan().level << " x " << simulation.police->officer_hours_a_week() << " / " << simulation.population.people.size()
 			<< ") / (0.5 x 80 / 600) = " << simulation.police->deterrence_strength() << "; the pushed part of crime is multiplied by "
 			<< simulation.police->deterrence() << std::endl;
+	}
+
+	if (simulation.prison != nullptr)
+	{
+		const Prison& prison = *simulation.prison;
+		std::cout << "Prison: " << prison.size().places << " places, " << simulation.population.guards.size() << " guards, "
+			<< prison.sentences().size() << " sentences; caught inside: " << prison.caught_by_outsiders() << " by outsiders, "
+			<< prison.caught_by_guards() << " by guards, " << prison.caught_by_prisoners() << " by townspeople serving time" << std::endl;
+		//139 prisoners for each 100,000 people: England and Wales, October 2026, from the World Prison Brief
+		const size_t people = simulation.population.people.size();
+		char real[16];
+		std::snprintf(real, sizeof(real), "%.1f", 139.0 * (double)people / 100000);
+		std::cout << "Real prisons hold about " << real << " for a town of " << people << "; this one holds " << prison.size().places
+			<< ". The real figures, 139 per 100,000 people and so 0.83 per 600, are for comparison and are not targets."
+			<< std::endl;
 	}
 
 	if (!options.town.changes.empty())

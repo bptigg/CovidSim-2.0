@@ -18,6 +18,7 @@
 #include "Harm.h"
 #include "Places.h"
 #include "Police.h"
+#include "Prison.h"
 #include "Punctuality.h"
 #include "Transport.h"
 #include "RoadOrders.h"
@@ -58,6 +59,7 @@ public:
 	std::unique_ptr<Crime> crime;           //offences; only if the scenario asks
 	std::unique_ptr<Harm> harm;             //what they do to the town; only if the scenario asks for that too
 	std::unique_ptr<Police> police;         //what is done about them; only if the scenario asks for that
+	std::unique_ptr<Prison> prison;         //and where some are sent; only with police, unless switched off
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;

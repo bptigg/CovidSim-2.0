@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "Keyed.h"
+#include "Prison.h"
 
 namespace
 {
@@ -64,6 +65,8 @@ Police::Police(const scenario& town, const Places& places, const population_plan
 	{
 		const person_plan& person = population.people[i];
 		if (!person.staff || person.daily_place == NOWHERE || !places.at((size_t)person.daily_place).is_a_police_station()) continue;
+		//the prison's guards go in and out by the station, and are no officers of it
+		if (std::binary_search(population.guards.begin(), population.guards.end(), (uint32_t)i)) continue;
 		m_officers.push_back({ (uint32_t)i, (size_t)person.daily_place });
 		uint32_t shift = (person.shift_ends + MINUTES_IN_DAY - person.shift_starts) % MINUTES_IN_DAY;
 		for (int day = 0; day < 7; day++)
@@ -135,8 +138,21 @@ std::optional<size_t> Police::station_for(size_t person, const police_view& view
 	{
 		const Places::building& place = view.places.at(station);
 		size_t used = (size_t)std::count_if(m_held.begin(), m_held.end(), [&](const detainee& one) { return one.police_station == station; });
+		if (view.prison != nullptr) used += view.prison->waiting_at(station);
 		double away = std::hypot((double)place.x - x, (double)place.y - y);
 		if (used < place.capacity && (!nearest || away < best))
+		{
+			nearest = station;
+			best = away;
+		}
+	}
+	if (nearest || view.prison == nullptr) return nearest;
+	//with every cell taken, one in which someone waits for the prison can be had
+	for (size_t station : m_stations)
+	{
+		const Places::building& place = view.places.at(station);
+		double away = std::hypot((double)place.x - x, (double)place.y - y);
+		if (view.prison->can_make_room(station) && (!nearest || away < best))
 		{
 			nearest = station;
 			best = away;
@@ -153,6 +169,12 @@ void Police::arrest(size_t person, uint32_t count, const police_view& view)
 	view.behaviour.give_up(person);
 	view.places.leave(agent);
 	view.world.edit_agent_location({ place.x, place.y }, agent); //never set_location, which leaves them on the old square's list
+	if (view.prison != nullptr)
+	{
+		size_t used = view.prison->waiting_at(station)
+			+ (size_t)std::count_if(m_held.begin(), m_held.end(), [&](const detainee& one) { return one.police_station == station; });
+		if (used >= place.capacity) view.prison->make_room(station, count, view);
+	}
 	view.places.enter(station, agent, false);
 	view.behaviour.hold(person, station);
 	double luck = keyed::luck(m_seed, (uint32_t)person, count, (uint32_t)keyed::purpose::HOURS_HELD);
@@ -182,7 +204,7 @@ void Police::release(size_t which, uint32_t count, const police_view& view)
 		end = how_it_ends(luck, m_settings.punished, m_settings.prison, grave, m_fined_before[one.person]);
 		if (end == case_end::FINE && view.money != nullptr) view.money->take(one.person, m_settings.fine);
 		if (end != case_end::NO_ACTION) m_fined_before[one.person] = true;
-		//there is no prison yet, so a prison result is written down as that and they are let go
+		//where there is no prison, a prison result is written down as that and they are let go
 	}
 	for (size_t i : theirs)
 	{
@@ -190,9 +212,19 @@ void Police::release(size_t which, uint32_t count, const police_view& view)
 		m_cases[i].let_go = (int)count;
 		close(i, end, count);
 	}
-	Agent& agent = *view.agents[one.person];
-	if (agent.get_inside() == (int)one.police_station) view.places.leave(agent);
-	view.behaviour.let_go(one.person);
+	if (end == case_end::PRISON && view.prison != nullptr)
+	{
+		std::vector<police_record> settled;
+		for (size_t i : theirs) settled.push_back(m_cases[i].record);
+		view.prison->sentence(one.person, one.police_station, count, days_inside(m_settings, settled),
+			leaves_no_adult(one.person, view), view); //who stay held until the prison lets them out
+	}
+	else
+	{
+		Agent& agent = *view.agents[one.person];
+		if (agent.get_inside() == (int)one.police_station) view.places.leave(agent);
+		view.behaviour.let_go(one.person);
+	}
 	on(count).held = (uint32_t)m_held.size();
 }
 
@@ -251,16 +283,19 @@ void Police::end_what_is_over(uint32_t count, const Crime&, const police_view& v
 	}
 }
 
-//Whoever is held as their shift begins loses that day's pay, whatever the job: everyone held does. Not those that Harm
-//counts, being hurt or burnt out, nor those the government has sent home.
+bool misses_a_shift(const person_plan& plan, size_t person, const crime_moment& moment, const police_view& view)
+{
+	return plan.staff && plan.daily_place != NOWHERE && moment.of_day == (int)plan.shift_starts && !plan.rests_on(moment.today)
+		&& !view.agents[person]->hurt() && !view.behaviour.shut_out(person, view.places.at((size_t)plan.daily_place));
+}
+
+//Whoever is held as their shift begins loses that day's pay
 void Police::miss_shifts(const crime_moment& moment, const police_view& view)
 {
 	if (view.money == nullptr) return;
 	for (const detainee& one : m_held)
 	{
-		const person_plan& plan = m_people[one.person];
-		if (!plan.staff || plan.daily_place == NOWHERE || moment.of_day != (int)plan.shift_starts || plan.rests_on(moment.today)
-			|| view.agents[one.person]->hurt() || view.behaviour.shut_out(one.person, view.places.at((size_t)plan.daily_place))) continue;
+		if (!misses_a_shift(m_people[one.person], one.person, moment, view)) continue;
 		view.money->take(one.person, 1);
 		on(moment.count).pay_lost += 1;
 	}

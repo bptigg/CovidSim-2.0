@@ -141,6 +141,11 @@ public:
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
+	// Gives someone other hours, at the same place, and other days off: one bit per day, Monday first.
+	void set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days);
+	// They work nowhere from now on: nobody hires anyone.
+	void lose_job(size_t person) { m_people[person].plan.staff = false; m_people[person].plan.daily_place = NOWHERE; }
+
 	//Forgets what friends arranged once it is over, so that a long run does not fill up with old evenings. Called once
 	//a minute, and has a look round once an hour.
 	void clear_away_meet_ups(uint32_t minute_count);
@@ -164,6 +169,12 @@ public:
 	const std::vector<went_without>& no_bed() const { return m_no_bed; }
 	// And those hurt by crime who found none, listed apart: it is not the epidemic that left them without.
 	const std::vector<went_without>& no_injury_bed() const { return m_no_injury_bed; }
+
+	// Notes that they needed a bed at this minute count and there was none, for an illness or, if hurt, for an injury;
+	// and that they are over it, so that another time would be counted again.
+	void note_no_bed(size_t person, uint32_t minute_count, bool hurt = false);
+	void over_illness(size_t person) { m_people[person].no_bed_counted = false; }
+	void over_injury(size_t person) { m_people[person].no_injury_bed_counted = false; }
 
 	// Whether this person has needed a bed and found none free at this minute count or since.
 	bool had_no_bed(size_t person, uint32_t since) const { return m_people[person].no_bed_at >= (int)since; }

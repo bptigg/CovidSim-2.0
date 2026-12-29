@@ -85,12 +85,12 @@ TEST("crime: a town that says nothing about it has the file it always had")
 	town.crime.offences = true;
 	std::string with = bytes(town);
 	CHECK(with.find("CRIM") != std::string::npos);
-	//tag and length, six switches and how many, three lists of eight and how long, seventy-seven numbers and how many
-	CHECK_EQUAL(with.size() - without.size(), 8u + 7u + 1u + 3u * 8u * 8u + 1u + 77u * 8u);
+	//tag and length, seven switches and how many, three lists of eight and how long, a hundred and one numbers and how many
+	CHECK_EQUAL(with.size() - without.size(), 8u + 8u + 1u + 3u * 8u * 8u + 1u + 101u * 8u);
 	std::filesystem::remove(path);
 }
 
-TEST("crime: a file from before crime did harm, or before police or casework time, opens with neither asked for")
+TEST("crime: a file from before crime did harm, or before police, casework time or prison, opens with neither asked for")
 {
 	std::string path = temp_file("covidsim_crime_before.cvsn");
 	scenario town;
@@ -105,20 +105,21 @@ TEST("crime: a file from before crime did harm, or before police or casework tim
 	size_t tag = saved.find("CRIM");
 	CHECK(tag != std::string::npos);
 	if (tag == std::string::npos) return;
-	//as police were first saved, without casework time; as C2 wrote it, four switches and forty-five numbers; and as C1 did
-	for (auto [had_switches, had_numbers] : { std::pair<size_t, size_t>{ 6, 76 }, { 4, 45 }, { 1, 19 } })
+	//as police were saved before there was a prison, and first without casework time; as C2 wrote it, four switches and
+	//forty-five numbers; and as C1 did
+	for (auto [had_switches, had_numbers] : { std::pair<size_t, size_t>{ 6, 77 }, { 6, 76 }, { 4, 45 }, { 1, 19 } })
 	{
 		std::string bytes = saved;
-		size_t switches = tag + 8, many = switches + 7 + 1 + 3 * 8 * 8;
-		CHECK_EQUAL((int)bytes[switches], 6);
-		CHECK_EQUAL((int)bytes[many], 77);
+		size_t switches = tag + 8, many = switches + 8 + 1 + 3 * 8 * 8;
+		CHECK_EQUAL((int)bytes[switches], 7);
+		CHECK_EQUAL((int)bytes[many], 101);
 		bytes[many] = (char)had_numbers;
-		bytes.erase(many + 1 + had_numbers * 8, (77 - had_numbers) * 8);
+		bytes.erase(many + 1 + had_numbers * 8, (101 - had_numbers) * 8);
 		bytes[switches] = (char)had_switches;
-		bytes.erase(switches + 1 + had_switches, 6 - had_switches);
+		bytes.erase(switches + 1 + had_switches, 7 - had_switches);
 		uint32_t length = 0;
 		for (int i = 3; i >= 0; i--) length = length << 8 | (unsigned char)bytes[tag + 4 + i];
-		length -= (uint32_t)(6 - had_switches + (77 - had_numbers) * 8);
+		length -= (uint32_t)(7 - had_switches + (101 - had_numbers) * 8);
 		auto put = [&](size_t at, uint32_t value) { for (int i = 0; i < 4; i++) bytes[at + i] = (char)(value >> (8 * i) & 255); };
 		put(tag + 4, length);
 		//the header says how long the rest is, and has a checksum of all of it but itself

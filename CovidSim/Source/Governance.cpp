@@ -196,6 +196,7 @@ void Governance::vaccinate(int day, const std::vector<std::shared_ptr<Agent>>& a
 void Governance::dress(Agent& agent, const Places& places)
 {
 	bool masks = m_orders.has(measure::MASKS), equipment = m_orders.has(measure::HOSPITAL_PPE);
+	if (agent.outsider()) return; //past the end of the town's people, and nothing here is asked of them
 	subject& who = m_people[agent.number()];
 	double out = 1, in = 1;
 	bool on_the_ward = false;

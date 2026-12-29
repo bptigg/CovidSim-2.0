@@ -29,6 +29,8 @@ public:
 
 	// Takes money from this person's household: this many days' pay of one of its earners, or whole ones where nobody earns.
 	void take(size_t person, double days);
+	// They earn nothing more. Their household still counts them among its earners, so that what is lost weighs the same.
+	void lose_job(size_t person) { m_people[person].staff = false; m_people[person].daily_place = NOWHERE; }
 	// How many went without a day's pay on the day that ended because crime kept them from work.
 	double kept_pay() const { return m_kept_pay; }
 
