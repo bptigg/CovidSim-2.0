@@ -1219,6 +1219,7 @@ TEST("police: with many arrests no cell is over full, nobody is held over a day,
 	size_t police_station = station_in(simulation.places);
 	std::map<uint32_t, int> out_of_doors; // for those let go: minutes on end with nowhere to be
 	std::map<uint32_t, uint32_t> was_held;
+	std::map<uint32_t, std::pair<unsigned int, unsigned int>> last_seen;
 	size_t arrests = 0, over = 0, long_held = 0, stuck = 0, not_there = 0;
 	for (uint32_t minute = 0; minute < 6 * 1440; minute++)
 	{
@@ -1238,8 +1239,12 @@ TEST("police: with many arrests no cell is over full, nobody is held over a day,
 		{
 			const Agent& agent = *simulation.agents[person];
 			int inside = agent.get_inside();
+			//Someone with no home may well be out all day and night, so out of doors they are only stranded if they stay put.
+			bool stayed_put = last_seen.count(person) && last_seen[person] == agent.get_location();
+			last_seen[person] = agent.get_location();
+			bool outdoors = inside == NOWHERE && (simulation.population.people[person].house != NOWHERE || stayed_put);
 			bool nowhere = !now.count(person) && agent.get_infection_state() != Agent::infection_state::DEAD
-				&& (inside == NOWHERE || simulation.places.at((size_t)inside).car || simulation.cars.waiting(person)
+				&& (outdoors || simulation.cars.waiting(person) || (inside != NOWHERE && simulation.places.at((size_t)inside).car)
 					|| (inside == (int)police_station && !agent.working_here()));
 			out_of_doors[person] = nowhere ? out_of_doors[person] + 1 : 0;
 			stuck += out_of_doors[person] == 1440;
