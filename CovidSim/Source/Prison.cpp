@@ -75,6 +75,81 @@ bool guard_on_duty(uint32_t which, uint32_t guards, uint64_t slot)
 	return (which + seats - (slot * at_once) % seats) % seats < at_once;
 }
 
+uint32_t days_inside(const crime_settings& settings, const std::vector<police_record>& offences)
+{
+	double longest = 0; // in days really served
+	for (const police_record& one : offences)
+	{
+		double real = one.arson ? settings.prison_sentence_arson
+			: one.what == offence::ASSAULT && one.injury ? settings.prison_sentence_injury
+			: settings.prison_sentence[(size_t)one.what];
+		longest = std::max(longest, real);
+	}
+	return std::max((uint32_t)settings.prison_shortest, (uint32_t)std::llround(longest / settings.prison_speed));
+}
+
+size_t Prison::waiting_at(size_t police_station) const
+{
+	return (size_t)std::count_if(m_sentences.begin(), m_sentences.end(), [&](const prisoner& one)
+	{
+		return one.how == sentence_end::SERVING && one.now == whereabouts::WAITING && one.gate == police_station;
+	});
+}
+
+//The outsiders' own are the first, and stay theirs even when one of them has died
+int Prison::free_bunk() const
+{
+	for (uint32_t bunk = m_size.outsiders; bunk < m_size.places; bunk++)
+	{
+		if (std::none_of(m_sentences.begin(), m_sentences.end(), [&](const prisoner& one)
+			{
+				return one.how == sentence_end::SERVING && one.bunk == (int)bunk;
+			})) return (int)bunk;
+	}
+	return NOWHERE;
+}
+
+void Prison::admit(prisoner& one, const police_view& view)
+{
+	int bunk = free_bunk();
+	if (bunk == NOWHERE) return;
+	one.bunk = bunk;
+	one.now = whereabouts::INSIDE;
+	Agent& agent = *view.agents[one.person];
+	agent.set_cell((int)((uint32_t)bunk % m_cells));
+	view.places.enter(m_place, agent, false); //their square stays the station's, where they will come out
+	view.behaviour.hold(one.person, m_place);
+}
+
+void Prison::sentence(size_t person, size_t police_station, uint32_t count, uint32_t days, bool stranded, const police_view& view)
+{
+	prisoner one;
+	one.person = (uint32_t)person;
+	one.gate = police_station;
+	one.since = count;
+	one.until = count + days * MINUTES_IN_DAY;
+	one.stranded = stranded;
+	//drawn now, from nothing that depends on how long they got
+	const person_plan& plan = m_population->people[person];
+	one.lost_job = plan.staff && plan.daily_place != NOWHERE
+		&& keyed::luck(m_seed, (uint32_t)person, count, (uint32_t)keyed::purpose::JOB_LOST) < m_job_lost;
+	m_holding[person] = (int)m_sentences.size();
+	m_sentences.push_back(one);
+	admit(m_sentences.back(), view);
+}
+
+void Prison::end(prisoner& one, uint32_t count, sentence_end how, const police_view& view)
+{
+	Agent& agent = *view.agents[one.person];
+	one.infectious_when_freed = how != sentence_end::DIED && agent.get_infection_state() == Agent::infection_state::INFECTED;
+	if (!agent.in_a_bed()) view.places.leave(agent); //in a hospital bed they stay, as any other patient
+	view.behaviour.let_go(one.person);
+	agent.set_cell(-1);
+	one.freed = (int)count;
+	one.how = how;
+	m_holding[one.person] = NOWHERE;
+}
+
 void Prison::give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Police& police)
 {
 	officer_inside& one = m_guards[which];
@@ -87,20 +162,22 @@ void Prison::give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Po
 }
 
 Prison::Prison(const scenario& town, size_t place, Places& places, const population_plan& population, Behaviour& behaviour,
-	Police& police, uint32_t seed) : m_guard_of(population.people.size(), NOWHERE), m_place(place)
+	Police& police, uint32_t seed) : m_holding(population.people.size(), NOWHERE), m_population(&population), m_seed(seed),
+	m_job_lost(town.crime.prison_job_lost), m_guard_of(population.people.size(), NOWHERE), m_place(place)
 {
 	uint32_t people = town.people;
 	m_size = size_of_prison(town.crime, people, &m_warnings);
 	uint32_t youngest = (uint32_t)town.crime.prison_age_from, oldest = (uint32_t)town.crime.prison_age_to;
 	//Outsider k has bunk k, and the bunks are dealt round the cells, so the spare ones are beside outsiders too.
-	uint32_t cell = (uint32_t)town.crime.prison_cell, cells = (m_size.places + cell - 1) / cell;
+	uint32_t cell = (uint32_t)town.crime.prison_cell;
+	m_cells = (m_size.places + cell - 1) / cell;
 	for (uint32_t k = 0; k < m_size.outsiders; k++)
 	{
 		double luck = keyed::luck(seed, k, 0, (uint32_t)keyed::purpose::OUTSIDER_AGE);
 		int age = (int)(youngest + (uint32_t)(luck * (oldest - youngest + 1)));
 		auto outsider = std::make_shared<Agent>(Agent::outsider_tag(), people + k, age);
 		set_by_age(*outsider, (uint32_t)age);
-		outsider->set_cell((int)(k % cells));
+		outsider->set_cell((int)(k % m_cells));
 		places.enter(m_place, *outsider, false);
 		m_outsiders.push_back(std::move(outsider));
 	}
@@ -134,8 +211,16 @@ void Prison::count_the_minute(const std::vector<std::shared_ptr<Agent>>& agents)
 	m_minutes_unguarded += on == 0;
 }
 
-void Prison::start_the_minute(uint32_t minute_count, Places& places, Behaviour& behaviour, Police& police)
+void Prison::start_the_minute(uint32_t minute_count, const police_view& view, Police& police)
 {
+	Places& places = view.places;
+	Behaviour& behaviour = view.behaviour;
+	for (prisoner& one : m_sentences)
+	{
+		if (one.how != sentence_end::SERVING) continue;
+		if (dead(*view.agents[one.person])) end(one, minute_count, sentence_end::DIED, view);
+		else if (minute_count >= one.until) end(one, minute_count, sentence_end::SERVED, view);
+	}
 	for (uint32_t which = 0; which < m_guards.size(); which++)
 	{
 		if (minute_count >= (m_guards[which].slot + 1) * SLOT) give_shift(which, m_guards[which].slot + 1, behaviour, police);
@@ -143,6 +228,10 @@ void Prison::start_the_minute(uint32_t minute_count, Places& places, Behaviour& 
 	for (auto& outsider : m_outsiders)
 	{
 		if (dead(*outsider)) places.leave(*outsider); //from a hospital bed too, which nothing else would see to
+	}
+	for (prisoner& one : m_sentences) //in the order they were sentenced, so whoever has waited longest goes first
+	{
+		if (one.how == sentence_end::SERVING && one.now == whereabouts::WAITING) admit(one, view);
 	}
 }
 

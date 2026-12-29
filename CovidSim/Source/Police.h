@@ -95,6 +95,8 @@ struct police_day
 	uint32_t no_adult_at_home = 0;                 // arrests that left a child's home with no grown-up up and about
 };
 
+class Prison;
+
 // The town, which arrests change.
 struct police_view
 {
@@ -106,6 +108,7 @@ struct police_view
 	Money* money = nullptr;             // where fines and missed pay go
 	Approval* approval = nullptr;       // if asked for
 	Governance* governance = nullptr;   // whose rules are being broken
+	Prison* prison = nullptr;           // where some are sent; with none they are let go
 };
 
 class Police

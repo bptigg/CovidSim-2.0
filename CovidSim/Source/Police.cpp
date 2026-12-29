@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "Keyed.h"
+#include "Prison.h"
 
 namespace
 {
@@ -137,6 +138,7 @@ std::optional<size_t> Police::station_for(size_t person, const police_view& view
 	{
 		const Places::building& place = view.places.at(station);
 		size_t used = (size_t)std::count_if(m_held.begin(), m_held.end(), [&](const detainee& one) { return one.police_station == station; });
+		if (view.prison != nullptr) used += view.prison->waiting_at(station);
 		double away = std::hypot((double)place.x - x, (double)place.y - y);
 		if (used < place.capacity && (!nearest || away < best))
 		{
@@ -184,7 +186,7 @@ void Police::release(size_t which, uint32_t count, const police_view& view)
 		end = how_it_ends(luck, m_settings.punished, m_settings.prison, grave, m_fined_before[one.person]);
 		if (end == case_end::FINE && view.money != nullptr) view.money->take(one.person, m_settings.fine);
 		if (end != case_end::NO_ACTION) m_fined_before[one.person] = true;
-		//there is no prison yet, so a prison result is written down as that and they are let go
+		//where there is no prison, a prison result is written down as that and they are let go
 	}
 	for (size_t i : theirs)
 	{
@@ -192,9 +194,19 @@ void Police::release(size_t which, uint32_t count, const police_view& view)
 		m_cases[i].let_go = (int)count;
 		close(i, end, count);
 	}
-	Agent& agent = *view.agents[one.person];
-	if (agent.get_inside() == (int)one.police_station) view.places.leave(agent);
-	view.behaviour.let_go(one.person);
+	if (end == case_end::PRISON && view.prison != nullptr)
+	{
+		std::vector<police_record> settled;
+		for (size_t i : theirs) settled.push_back(m_cases[i].record);
+		view.prison->sentence(one.person, one.police_station, count, days_inside(m_settings, settled),
+			leaves_no_adult(one.person, view), view); //who stay held until the prison lets them out
+	}
+	else
+	{
+		Agent& agent = *view.agents[one.person];
+		if (agent.get_inside() == (int)one.police_station) view.places.leave(agent);
+		view.behaviour.let_go(one.person);
+	}
 	on(count).held = (uint32_t)m_held.size();
 }
 

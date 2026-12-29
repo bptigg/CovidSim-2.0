@@ -35,6 +35,27 @@ void hire_guards(population_plan& population, const Places& places, uint32_t man
 // them at a time. With fewer than five, the seats left over are empty.
 bool guard_on_duty(uint32_t which, uint32_t guards, uint64_t slot);
 
+// The days a sentence lasts, for offences settled together: the longest of them, run at the scenario's speed.
+uint32_t days_inside(const crime_settings& settings, const std::vector<police_record>& offences);
+
+// Where someone sentenced is: still in a police cell for want of a place, in the prison, or in a hospital bed.
+enum class whereabouts : uint8_t { WAITING, INSIDE, HOSPITAL };
+enum class sentence_end : uint8_t { SERVING, SERVED, EARLY, DIED };
+
+struct prisoner
+{
+	uint32_t person = 0;
+	size_t gate = 0;                 // the police station they went in by, and will come out at
+	uint32_t since = 0, until = 0;   // minute counts
+	whereabouts now = whereabouts::WAITING;
+	bool lost_job = false;
+	bool stranded = false;           // no grown-up was left at home with a child
+	int bunk = NOWHERE;
+	int freed = -1;                  // the minute count they got out, or died
+	sentence_end how = sentence_end::SERVING;
+	bool infectious_when_freed = false;
+};
+
 class Prison
 {
 public:
@@ -52,9 +73,17 @@ public:
 	bool guard(size_t person) const { return m_guard_of[person] != NOWHERE; }
 	size_t gate(size_t guard) const { return m_guards[(size_t)m_guard_of[guard]].gate; } // the police station they go in by
 
-	// Call once a minute, before anyone moves: the dead are taken away, and any guard whose shift has ended is given the
-	// hours of their next.
-	void start_the_minute(uint32_t minute_count, Places& places, Behaviour& behaviour, Police& police);
+	// Everyone ever sentenced, in the order they were.
+	const std::vector<prisoner>& sentences() const { return m_sentences; }
+	bool holds(size_t person) const { return m_holding[person] != NOWHERE; } // sentenced and not yet out
+	size_t waiting_at(size_t police_station) const; // those sentenced who are still in its cells
+	// Sends someone whom the police are holding at that station, from now and for this many days: into the prison if it
+	// has a place for them, and otherwise they wait where they are.
+	void sentence(size_t person, size_t police_station, uint32_t count, uint32_t days, bool stranded, const police_view& view);
+
+	// Call once a minute, before anyone moves: the dead are taken away, whoever has served their time is let out, any
+	// guard whose shift has ended is given the hours of their next, and free places are filled from those waiting.
+	void start_the_minute(uint32_t minute_count, const police_view& view, Police& police);
 	// Call once a minute, after everyone has moved.
 	void count_the_minute(const std::vector<std::shared_ptr<Agent>>& agents);
 	uint32_t guard_minutes() const { return m_guard_minutes; }         // spent inside on duty, all guards together
@@ -71,6 +100,13 @@ public:
 	uint32_t turned_away() const { return m_turned_away; } // times an outsider needed a bed and there was none
 
 private:
+	std::vector<prisoner> m_sentences;
+	std::vector<int> m_holding; // for each person, the sentence they are serving, or NOWHERE
+	const population_plan* m_population;
+	uint32_t m_seed;
+	double m_job_lost;
+	uint32_t m_cells; // that the bunks are dealt round
+
 	struct officer_inside
 	{
 		uint32_t person;
@@ -82,6 +118,10 @@ private:
 	uint32_t m_guard_minutes = 0, m_minutes_unguarded = 0;
 
 	void give_shift(uint32_t which, uint64_t after, Behaviour& behaviour, Police& police); // the first from that slot on
+
+	int free_bunk() const; // the lowest that no townsperson has, or NOWHERE
+	void admit(prisoner& one, const police_view& view); // if there is a place
+	void end(prisoner& one, uint32_t count, sentence_end how, const police_view& view);
 
 	size_t m_place;
 	prison_size m_size;

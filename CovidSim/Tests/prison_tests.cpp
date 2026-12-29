@@ -794,3 +794,263 @@ TEST("prison: the infection inside goes by cells")
 	CHECK(others < 8);
 }
 
+
+namespace
+{
+	police_view view_of(Simulation& simulation)
+	{
+		police_view view{ simulation.places, *simulation.world, simulation.cars, simulation.behaviour, simulation.agents,
+			simulation.money.get(), simulation.approval.get(), simulation.governance.get() };
+		return view;
+	}
+
+	size_t the_station(const Simulation& simulation)
+	{
+		for (size_t i = 0; i < simulation.places.count(); i++) if (simulation.places.at(i).is_a_police_station()) return i;
+		return 0;
+	}
+
+	// As the police would have them when they are sentenced: held, at the station.
+	void to_the_station(Simulation& simulation, size_t person)
+	{
+		const size_t station = the_station(simulation);
+		const Places::building& place = simulation.places.at(station);
+		Agent& agent = *simulation.agents[person];
+		simulation.behaviour.give_up(person);
+		simulation.places.leave(agent);
+		simulation.world->edit_agent_location({ place.x, place.y }, agent);
+		simulation.places.enter(station, agent, false);
+		simulation.behaviour.hold(person, station);
+	}
+
+	void send(Simulation& simulation, size_t person, uint32_t now, uint32_t days)
+	{
+		to_the_station(simulation, person);
+		simulation.prison->sentence(person, the_station(simulation), now, days, false, view_of(simulation));
+	}
+
+	// Grown-ups who are alive, and are not guards.
+	std::vector<size_t> townspeople(const Simulation& simulation, size_t many, bool with_jobs = false)
+	{
+		std::vector<size_t> found;
+		for (size_t i = 0; i < simulation.agents.size() && found.size() < many; i++)
+		{
+			const person_plan& plan = simulation.population.people[i];
+			if (plan.age >= 18 && !simulation.prison->guard(i) && (!with_jobs || (plan.staff && plan.daily_place != NOWHERE)))
+			{
+				found.push_back(i);
+			}
+		}
+		return found;
+	}
+
+	// Everyone alive is on the list of the square they are on, once, and on no other.
+	size_t astray_on_the_squares(const Simulation& simulation, int grid)
+	{
+		std::vector<int> found(simulation.agents.size());
+		size_t astray = 0;
+		for (int x = 0; x < grid; x++)
+		{
+			for (int y = 0; y < grid; y++)
+			{
+				for (const agent_body* body = simulation.world->pass_grid(x, y).first; body != nullptr; body = body->next_on_square)
+				{
+					found[body->agent->number()]++;
+					astray += body->agent->get_location() != std::make_pair((unsigned int)x, (unsigned int)y);
+				}
+			}
+		}
+		for (size_t i = 0; i < simulation.agents.size(); i++)
+		{
+			astray += simulation.agents[i]->get_infection_state() != Agent::infection_state::DEAD && found[i] != 1;
+		}
+		return astray;
+	}
+
+	police_record a_record(offence what, bool arson = false, bool injury = false)
+	{
+		police_record record;
+		record.what = what;
+		record.arson = arson;
+		record.injury = injury;
+		return record;
+	}
+}
+
+TEST("prison: how long a sentence is, for each offence and the speed of sentences")
+{
+	crime_settings settings;
+	const std::vector<std::pair<police_record, std::pair<uint32_t, uint32_t>>> each = { // days inside at speeds 10 and 1
+		{ a_record(offence::RULE_BREAKING), { 2, 2 } }, { a_record(offence::BURGLARY), { 20, 200 } },
+		{ a_record(offence::SHOPLIFTING), { 2, 20 } }, { a_record(offence::THEFT), { 7, 70 } },
+		{ a_record(offence::CAR_THEFT), { 7, 70 } }, { a_record(offence::ASSAULT), { 7, 70 } },
+		{ a_record(offence::DAMAGE), { 7, 70 } }, { a_record(offence::DISORDER), { 7, 70 } },
+		{ a_record(offence::DAMAGE, true), { 21, 210 } }, { a_record(offence::ASSAULT, false, true), { 14, 140 } },
+	};
+	for (const auto& [record, days] : each)
+	{
+		settings.prison_speed = 10;
+		CHECK_EQUAL(days_inside(settings, { record }), days.first);
+		settings.prison_speed = 1;
+		CHECK_EQUAL(days_inside(settings, { record }), days.second);
+	}
+	settings.prison_speed = 10;
+	CHECK_EQUAL(days_inside(settings, { a_record(offence::SHOPLIFTING), a_record(offence::DAMAGE, true), a_record(offence::THEFT) }), 21u);
+	settings.prison_shortest = 7;
+	CHECK_EQUAL(days_inside(settings, { a_record(offence::SHOPLIFTING) }), 7u);
+}
+
+TEST("prison: whoever is sentenced goes in, serves and is let out at the gate")
+{
+	Simulation simulation(prison_town());
+	if (simulation.prison == nullptr) return CHECK(false);
+	step(simulation, NOON);
+	const std::vector<size_t> two = townspeople(simulation, 2);
+	const size_t prison = simulation.prison->place(), station = the_station(simulation);
+	for (size_t person : two) send(simulation, person, NOON, 2);
+	CHECK_EQUAL(simulation.prison->sentences().size(), 2u);
+	for (size_t k = 0; k < two.size(); k++)
+	{
+		CHECK(simulation.prison->holds(two[k]));
+		CHECK_EQUAL(simulation.agents[two[k]]->get_inside(), (int)prison);
+		CHECK_EQUAL(simulation.agents[two[k]]->cell(), (int)((16 + k) % 10));
+	}
+	size_t out = 0;
+	for (uint32_t minute = 0; minute < 2 * A_DAY; minute++)
+	{
+		simulation.step();
+		for (size_t person : two) out += simulation.agents[person]->get_inside() != (int)prison || !simulation.behaviour.held(person);
+	}
+	CHECK_EQUAL(out, 0u);
+	simulation.step();
+	const Places::building& gate = simulation.places.at(station);
+	for (size_t k = 0; k < two.size() && k < simulation.prison->sentences().size(); k++)
+	{
+		const prisoner& one = simulation.prison->sentences()[k];
+		CHECK(!simulation.prison->holds(two[k]));
+		CHECK(!simulation.behaviour.held(two[k]));
+		CHECK(simulation.agents[two[k]]->get_inside() != (int)prison);
+		CHECK_EQUAL(simulation.agents[two[k]]->cell(), -1);
+		CHECK_EQUAL((int)one.how, (int)sentence_end::SERVED);
+		CHECK_EQUAL(one.freed, (int)(NOON + 2 * A_DAY));
+		CHECK_EQUAL(one.gate, station);
+		CHECK(std::abs((int)simulation.agents[two[k]]->get_location().first - (int)gate.x) <= 1);
+	}
+}
+
+TEST("prison: the speed of sentences changes nobody's job draw")
+{
+	std::vector<bool> drawn[2];
+	for (int which : { 0, 1 })
+	{
+		simulation_options options = prison_town();
+		options.town.crime.prison_speed = which == 0 ? 10 : 1;
+		Simulation simulation(options);
+		if (simulation.prison == nullptr) return CHECK(false);
+		uint32_t days = which == 0 ? 2 : 20;
+		for (size_t person : townspeople(simulation, 30, true)) send(simulation, person, 0, days);
+		for (const prisoner& one : simulation.prison->sentences()) drawn[which].push_back(one.lost_job);
+	}
+	CHECK_EQUAL(drawn[0].size(), 30u);
+	CHECK(drawn[0] == drawn[1]);
+	CHECK(std::count(drawn[0].begin(), drawn[0].end(), true) > 0);
+	CHECK(std::count(drawn[0].begin(), drawn[0].end(), false) > 0);
+}
+
+namespace
+{
+	// So much crime, all of it reported, and police who find everyone and send every one of them to prison.
+	simulation_options a_town_that_jails(uint32_t seed)
+	{
+		simulation_options options = prison_town();
+		options.seed = seed;
+		options.town.buildings.back().staff = options.town.buildings.back().capacity = 6;
+		crime_settings& crime = options.town.crime;
+		for (double& rate : crime.rates) rate = 0.02;
+		crime.rates[0] = 0;
+		set_reports(crime, 1);
+		crime.found_stranger = 1;
+		crime.police_level = 1;
+		crime.punished = 1;
+		crime.prison = 1;
+		return options;
+	}
+}
+
+TEST("prison: the police send people there, and without a prison let them go")
+{
+	Simulation simulation(a_town_that_jails(4));
+	if (simulation.prison == nullptr) return CHECK(false);
+	step(simulation, 20 * A_DAY);
+	CHECK(!simulation.prison->sentences().empty());
+	for (const prisoner& one : simulation.prison->sentences()) CHECK(one.until >= one.since + 2 * A_DAY);
+	for (const detainee& one : simulation.police->held()) CHECK(!simulation.prison->holds(one.person));
+
+	simulation_options off = a_town_that_jails(4);
+	off.town.crime.prison_on = false;
+	Simulation without(off);
+	step(without, 20 * A_DAY);
+	CHECK(without.prison == nullptr);
+	size_t to_prison = 0, held = 0;
+	for (const police_case& one : without.police->cases()) to_prison += one.end == case_end::PRISON;
+	for (size_t i = 0; i < without.agents.size(); i++) held += without.behaviour.held(i);
+	CHECK(to_prison > 0);
+	CHECK_EQUAL(held, without.police->held().size());
+}
+
+TEST("prison: freed at the gate, with a car left behind, no home or a shift to get to, nobody is stuck")
+{
+	simulation_options options = long_town(false, true, true);
+	options.town.people = 120; // more than the houses, of one, would hold
+	options.town.crime.prison_staff = 5;
+	for (scenario_building& building : options.town.buildings) if (building.type == building_type::HOUSE) building.capacity = 2;
+	scenario_building far_off; // so that some who are not guards drive to work, and leave their cars there
+	far_off.type = building_type::GENERIC_WORK;
+	far_off.x = 110;
+	far_off.y = 110;
+	far_off.staff = far_off.capacity = 60;
+	options.town.buildings.push_back(far_off);
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(false);
+	uint32_t now = NOON;
+	step(simulation, now);
+	std::vector<size_t> sent;
+	for (const Cars::car& car : simulation.cars.all())
+	{
+		if (car.taken_by == NOWHERE || car.moving || simulation.prison->guard((size_t)car.taken_by)) continue;
+		sent.push_back((size_t)car.taken_by);
+		break;
+	}
+	CHECK_EQUAL(sent.size(), 1u);
+	for (size_t i = 0; i < 120; i++)
+	{
+		if (plan_of(simulation, i).house == NOWHERE && plan_of(simulation, i).age >= 18 && !simulation.prison->guard(i))
+		{
+			sent.push_back(i);
+			break;
+		}
+	}
+	CHECK_EQUAL(sent.size(), 2u);
+	sent.push_back(simulation.population.guards.front());
+	for (size_t person : sent) send(simulation, person, now, 2);
+	step(simulation, 2 * A_DAY + 1);
+	std::vector<bool> got_about(sent.size()), got_home(sent.size());
+	for (uint32_t minute = 0; minute < A_DAY; minute++)
+	{
+		simulation.step();
+		for (size_t k = 0; k < sent.size(); k++)
+		{
+			const int in = simulation.agents[sent[k]]->get_inside(), house = plan_of(simulation, sent[k]).house;
+			bool shut_up = in == (int)the_station(simulation) || (in != NOWHERE && simulation.places.at((size_t)in).car);
+			got_about[k] = got_about[k] || !shut_up;
+			got_home[k] = got_home[k] || house == NOWHERE || in == (int)simulation.population.houses[(size_t)house];
+		}
+	}
+	for (size_t k = 0; k < sent.size(); k++)
+	{
+		CHECK(!simulation.behaviour.held(sent[k]));
+		CHECK(got_about[k]);
+		CHECK(got_home[k]);
+	}
+	CHECK_EQUAL(astray_on_the_squares(simulation, 120), 0u);
+}

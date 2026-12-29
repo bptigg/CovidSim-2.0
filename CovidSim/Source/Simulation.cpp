@@ -274,9 +274,10 @@ void Simulation::step()
 {
 	change_the_town();
 	if (harm != nullptr) harm->end_what_is_over(m_minute_count, places, cars, behaviour, governance.get(), agents);
-	if (prison != nullptr) prison->start_the_minute(m_minute_count, places, behaviour, *police);
+	if (prison != nullptr) prison->start_the_minute(m_minute_count,
+		{ places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() }, *police);
 	//let go before the cars are run and anyone moves
-	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
+	if (police != nullptr) police->end_what_is_over(m_minute_count, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get(), prison.get() });
 	if (prison != nullptr) prison->see_to_beds(places, minute_of_day(), day());
 	if (harm != nullptr) cars.start_the_minute(m_minute_count, places);
 	int minute = minute_of_day();
@@ -288,7 +289,7 @@ void Simulation::step()
 	cars.run_cars(places, *world, behaviour, agents, minute);
 	behaviour.clear_away_meet_ups(m_minute_count);
 	//before anyone moves, and with the cars gone that are going
-	if (police != nullptr) police->work({ m_minute_count, minute, today }, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get() });
+	if (police != nullptr) police->work({ m_minute_count, minute, today }, *crime, { places, *world, cars, behaviour, agents, money.get(), approval.get(), governance.get(), prison.get() });
 
 	for (size_t i = 0; i < agents.size(); i++)
 	{
@@ -297,6 +298,12 @@ void Simulation::step()
 		{
 			transport.note_death(agent);
 			places.leave(agent); //the dead are taken away, and go nowhere else
+			continue;
+		}
+		//whoever is sentenced goes where the prison puts them, and nowhere of their own
+		if (prison != nullptr && prison->holds(i))
+		{
+			behaviour.pass_a_minute(i, agent, m_minute_count, minute, places);
 			continue;
 		}
 		int wanted = behaviour.where_to_be(i, m_minute_count, minute, today, m_weather, places, agent);
