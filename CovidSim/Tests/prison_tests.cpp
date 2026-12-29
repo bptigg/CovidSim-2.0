@@ -1337,7 +1337,7 @@ TEST("money: whoever is in prison when their shift begins is not paid for that d
 		simulation->infection->start_them_off({}); // so that nobody is off sick
 		*person = a_worker(*simulation);
 		if (sent) send(*simulation, *person, 0, 4);
-		step(*simulation, 3 * A_DAY + 1);
+		step(*simulation, 5 * A_DAY + 1); // past the sentence, so that every day with a missed shift has been added up
 		return simulation;
 	};
 	size_t person = 0;
