@@ -7,7 +7,9 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Roads.h"
 #include "Scenario.h"
+#include "Simulation.h"
 
 using harness::temp_file;
 
@@ -44,6 +46,21 @@ namespace
 	}
 
 	bool contains(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+	size_t on_square(const scenario& town, uint32_t x, uint32_t y)
+	{
+		return (size_t)std::count_if(town.buildings.begin(), town.buildings.end(), [=](auto& one) { return one.x == x && one.y == y; });
+	}
+
+	bool rebuilds(const scenario& town)
+	{
+		scenario_editor copy;
+		copy.start(scenario());
+		std::istringstream script(write_script(town));
+		std::ostringstream out;
+		for (std::string line; std::getline(script, line);) CHECK_EQUAL(run_command(copy, line, out), "");
+		return copy.town() == town;
+	}
 }
 
 TEST("editor: a new building gets the usual capacity for its size")
@@ -389,4 +406,125 @@ TEST("cvsn: a script makes a file, and mistakes stop it before saving")
 	CHECK_EQUAL(load_scenario(town, town_file), "");
 	CHECK_EQUAL(town.buildings.size(), 1u);
 	for (auto& path : { script, town_file, out }) std::filesystem::remove(path);
+}
+
+TEST("homes: a square holds as many homes as are put on it, each with its own number of people")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	CHECK_EQUAL(all(editor, { "homes 3 4 3,2,1,4 garden", "homes 3 4 5", "homes 9 9 2" }), "");
+	const auto& buildings = editor.town().buildings;
+	CHECK_EQUAL(buildings.size(), 6u);
+	if (buildings.size() != 6) return;
+	const uint32_t HOLDS[] = { 3, 2, 1, 4, 5, 2 };
+	for (size_t i = 0; i < 6; i++)
+	{
+		CHECK(buildings[i].type == B::HOUSE);
+		CHECK_EQUAL(buildings[i].capacity, HOLDS[i]);
+		CHECK_EQUAL(buildings[i].garden, i < 4);
+	}
+	CHECK_EQUAL(on_square(editor.town(), 3, 4), 5u);
+	CHECK(rebuilds(editor.town()));
+
+	std::string file = temp_file("covidsim_shared_squares.cvsn");
+	CHECK_EQUAL(save_scenario(editor.town(), file), "");
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, file), "");
+	CHECK(loaded == editor.town());
+
+	CHECK_EQUAL(editor.undo(), "");
+	CHECK_EQUAL(editor.town().buildings.size(), 5u);
+	CHECK_EQUAL(editor.undo(), "");
+	CHECK_EQUAL(editor.town().buildings.size(), 4u);
+	CHECK_EQUAL(editor.redo(), "");
+	CHECK_EQUAL(editor.town().buildings.size(), 5u);
+}
+
+TEST("homes: a script rebuilds a town whose shared squares were filled out of turn, and lie in a filled block")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	CHECK_EQUAL(all(editor, { "fill house 0 0 3 1 capacity=4", "homes 1 0 4,4", "homes 2 1 4", "place pub 8 8", "homes 1 0 4 garden" }), "");
+	CHECK_EQUAL(on_square(editor.town(), 1, 0), 4u);
+	CHECK(rebuilds(editor.town()));
+}
+
+TEST("homes: only homes share a square")
+{
+	scenario_editor editor = small_town();
+	std::ostringstream out;
+	CHECK(!run_command(editor, "homes 5 6 2,3", out).empty()); // the pub
+	CHECK(!run_command(editor, "homes 1 1 2", out).empty());   // a station
+	CHECK(!run_command(editor, "homes 3 3 2,x", out).empty());
+	CHECK(!run_command(editor, "homes 3 3", out).empty());
+	CHECK(!run_command(editor, "homes 500 3 2", out).empty());
+	CHECK_EQUAL(editor.town().buildings.size(), 1u);
+
+	CHECK_EQUAL(all(editor, { "homes 3 3 2,3" }), "");
+	CHECK(!run_command(editor, "station 3 3 bus", out).empty());
+	scenario town = editor.town();
+	scenario_building shop;
+	shop.type = B::SHOP;
+	shop.x = shop.y = 3;
+	town.buildings.push_back(shop);
+	CHECK(contains(check_scenario(town), "Only homes can share a square"));
+	//nor can a home with staff, hours or a size of its own, which the command could not write down again
+	for (const char* command : { "place house 7 7 staff=2", "place house 7 7 large", "place house 7 7 hours=09:00-10:00" })
+	{
+		CHECK_EQUAL(all(editor, { command }), "");
+		CHECK(!run_command(editor, "homes 7 7 2", out).empty());
+	}
+}
+
+TEST("homes: placing or filling replaces them all, changing is refused, and looking lists each one")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	CHECK_EQUAL(all(editor, { "homes 2 2 3,2,1", "homes 3 2 6,6", "homes 8 8 1,1" }), "");
+	std::ostringstream out;
+	CHECK(contains(run_command(editor, "change 2 2 capacity=9", out), "clear"));
+	std::string seen = all(editor, { "look 2 2" });
+	for (const char* holds : { "capacity 3", "capacity 2", "capacity 1" }) CHECK(contains(seen, holds));
+
+	CHECK_EQUAL(all(editor, { "place shop 2 2" }), "");
+	CHECK_EQUAL(on_square(editor.town(), 2, 2), 1u);
+	CHECK(editor.town().buildings.size() == 5 && editor.town().buildings[0].type == B::SHOP);
+	CHECK_EQUAL(all(editor, { "fill house 3 2 4 2" }), "");
+	CHECK_EQUAL(on_square(editor.town(), 3, 2), 1u);
+	CHECK_EQUAL(on_square(editor.town(), 4, 2), 1u);
+	CHECK_EQUAL(on_square(editor.town(), 8, 8), 2u);
+	CHECK_EQUAL(all(editor, { "clear 8 8" }), "");
+	CHECK_EQUAL(editor.town().buildings.size(), 3u);
+}
+
+TEST("homes: homes on one square share a door")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	CHECK_EQUAL(all(editor, { "homes 2 6 1,2,3", "road \"High Street\" road 0 5 20 5" }), "");
+	CHECK_EQUAL(list_doors(editor.town()).size(), 1u);
+	CHECK_EQUAL(all(editor, { "door 2 6 3 5" }), "");
+	CHECK_EQUAL(list_doors(editor.town()).size(), 1u);
+}
+
+TEST("homes: a town with several homes to a square runs a day with cars, burglary and roads, and every home has a drive")
+{
+	scenario_editor editor;
+	editor.start(scenario());
+	CHECK_EQUAL(all(editor, { "set people 120", "homes 2 2 4,4,4,4,4,4,4,4", "homes 3 2 4,4,4,4,4,4,4,4", "homes 2 8 4,4,4,4,4,4,4,4", "homes 3 8 4,4,4,4,4,4,4,4",
+		"place work 20 8 staff=60 capacity=60", "place shop 12 4 staff=4", "place pub 14 4 staff=4", "place police 16 4 staff=4",
+		"road Low road 0 3 30 3", "road High road 0 9 30 9", "road Cross street 10 0 10 12",
+		"set cars.owned 1", "set cars.second_car 0", "set parking.drives 1", "set crime.offences on" }), "");
+	simulation_options options;
+	options.seed = 5;
+	options.town = editor.town();
+	Simulation simulation(options);
+	for (int minute = 0; minute < 1440; minute++) simulation.step();
+	size_t drives = 0;
+	for (auto& one : simulation.cars.parking().groups()) drives += one.kind == parking_kind::DRIVE && one.reserved == 1;
+	std::vector<bool> with_car(simulation.places.count());
+	for (auto& car : simulation.cars.all()) with_car[car.house] = true;
+	size_t with_a_car = (size_t)std::count(with_car.begin(), with_car.end(), true);
+	CHECK(with_a_car >= 25);
+	CHECK_EQUAL(drives, with_a_car);
 }

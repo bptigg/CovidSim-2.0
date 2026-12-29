@@ -237,8 +237,30 @@ std::string scenario_editor::place(building_type type, uint32_t x, uint32_t y, c
 		if (find_at(town.stations, x, y) != town.stations.end()) return "There is a station at " + square(x, y) + ". Clear it first.";
 		scenario_building building = new_building(type, x, y, details);
 		auto old = find_at(town.buildings, x, y);
-		if (old != town.buildings.end()) *old = building;
-		else town.buildings.push_back(building);
+		if (old == town.buildings.end()) town.buildings.push_back(building);
+		else
+		{
+			*old = building;
+			//and any other homes that shared the square go
+			town.buildings.erase(std::remove_if(old + 1, town.buildings.end(), [=](auto& one) { return one.x == x && one.y == y; }), town.buildings.end());
+		}
+		return "";
+	});
+}
+
+std::string scenario_editor::add_homes(uint32_t x, uint32_t y, const std::vector<uint32_t>& capacities, bool garden)
+{
+	return apply([&](scenario& town) -> std::string
+	{
+		if (capacities.empty()) return "Say how many each home holds.";
+		if (find_at(town.stations, x, y) != town.stations.end()) return "There is a station at " + square(x, y) + ". Clear it first.";
+		place_details details;
+		details.garden = garden;
+		for (uint32_t capacity : capacities)
+		{
+			details.capacity = capacity;
+			town.buildings.push_back(new_building(building_type::HOUSE, x, y, details));
+		}
 		return "";
 	});
 }
@@ -254,7 +276,13 @@ std::string scenario_editor::fill(building_type type, area where, const place_de
 		std::unordered_map<uint64_t, size_t> buildings;
 		std::unordered_map<uint64_t, size_t> stations;
 		auto key = [](uint32_t x, uint32_t y) { return ((uint64_t)x << 32) | y; };
-		for (size_t i = 0; i < town.buildings.size(); i++) buildings[key(town.buildings[i].x, town.buildings[i].y)] = i;
+		std::vector<size_t> others; // homes that share a square with the one that will be replaced
+		for (size_t i = 0; i < town.buildings.size(); i++)
+		{
+			const scenario_building& one = town.buildings[i];
+			bool first = buildings.emplace(key(one.x, one.y), i).second;
+			if (!first && one.x >= left && one.x <= right && one.y >= bottom && one.y <= top) others.push_back(i);
+		}
 		for (size_t i = 0; i < town.stations.size(); i++) stations[key(town.stations[i].x, town.stations[i].y)] = i;
 
 		for (uint32_t y = bottom; y <= top; y++)
@@ -268,6 +296,7 @@ std::string scenario_editor::fill(building_type type, area where, const place_de
 				else town.buildings.push_back(building);
 			}
 		}
+		for (size_t i = others.size(); i-- > 0;) town.buildings.erase(town.buildings.begin() + (std::ptrdiff_t)others[i]);
 		return "";
 	});
 }
@@ -287,6 +316,8 @@ std::string scenario_editor::change(uint32_t x, uint32_t y, const place_details&
 		}
 		auto building = find_at(town.buildings, x, y);
 		if (building == town.buildings.end()) return "There is nothing at " + square(x, y) + ".";
+		auto there = std::count_if(building, town.buildings.end(), [=](auto& one) { return one.x == x && one.y == y; });
+		if (there > 1) return "There are " + std::to_string(there) + " homes at " + square(x, y) + ". To change them, clear it first.";
 		bool usual_beds = building->beds > 0 && building->beds == building->capacity;
 		if (details.size)
 		{

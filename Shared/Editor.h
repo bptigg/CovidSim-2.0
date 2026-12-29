@@ -42,9 +42,11 @@ public:
 
 	std::string set(const std::string& name, const std::string& value);
 
-	std::string place(building_type type, uint32_t x, uint32_t y, const place_details& details = {}); // replaces a building
+	std::string place(building_type type, uint32_t x, uint32_t y, const place_details& details = {}); // replaces what is built there
 	std::string fill(building_type type, area where, const place_details& details = {});              // goes around stations
-	std::string change(uint32_t x, uint32_t y, const place_details& details);
+	// A home for each number, holding that many, beside any homes already on the square. Only homes can share one.
+	std::string add_homes(uint32_t x, uint32_t y, const std::vector<uint32_t>& capacities, bool garden);
+	std::string change(uint32_t x, uint32_t y, const place_details& details);                       // not where homes share a square
 	std::string clear(area where); // lines no longer stop at a station that is cleared
 
 	std::string place_station(uint32_t x, uint32_t y, const std::vector<transport_type>& types, const place_details& details = {});

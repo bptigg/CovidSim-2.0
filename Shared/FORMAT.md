@@ -56,6 +56,11 @@ Times are in minutes unless they say otherwise. The numbers for each building, s
 open to the sky (parks, playgrounds, sports grounds and nature reserves) use the outdoor multiplier rather than the
 indoor one, and need nobody to work in them, so they stay open when everything else shuts.
 
+Several homes may be on one square: they are listed one by one in `BLDG` like any others, and share the square's door.
+Nothing else can share a square, and a home that does has no staff, hours or size of its own. The layout is the same as
+before, so there is no new version, but a program from before this refuses such a file ("Two things are on the same
+square").
+
 ## Changing the format
 
 - A new kind of information goes in a new section. Older programs will skip it.

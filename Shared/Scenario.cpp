@@ -12,6 +12,7 @@
 #include <iterator>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace
@@ -1298,21 +1299,32 @@ std::string check_scenario(const scenario& town)
 		if (!problem.empty()) return problem;
 	}
 
-	std::unordered_set<uint64_t> used;
-	auto taken = [&used](uint32_t x, uint32_t y) { return !used.insert(((uint64_t)x << 32) | y).second; };
+	// What is on each square: the first building there, or nothing for a station. Only homes can share one, and only
+	// plain ones, so that "homes" can write them down again.
+	std::unordered_map<uint64_t, const scenario_building*> used;
+	auto plain_home = [](const scenario_building& one)
+	{
+		return one.type == building_type::HOUSE && one.size == building_size::MEDIUM && one.staff == 0 && one.opens == 0 && one.closes == 0;
+	};
 	for (auto& building : town.buildings)
 	{
 		if (building.type >= building_type::COUNT || building.size >= building_size::COUNT) return "A building has an unknown type or size.";
 		if (building.type == building_type::PRISON) return "A prison is not put on the map: a town with police has one anyway (see prison.on).";
 		if (!on_grid(building.x, building.y)) return "A building is outside the town.";
-		if (taken(building.x, building.y)) return "Two things are on the same square.";
+		auto [there, alone] = used.emplace(((uint64_t)building.x << 32) | building.y, &building);
+		if (!alone)
+		{
+			if (there->second->type != building_type::HOUSE || building.type != building_type::HOUSE)
+				return "Two things are on the same square. Only homes can share a square.";
+			if (!plain_home(*there->second) || !plain_home(building)) return "Homes that share a square cannot have staff, hours or a size of their own.";
+		}
 		if (building.beds > 0 && building.type != building_type::HOSPITAL) return "Only a hospital has beds.";
 		if (building.opens > MINUTES_IN_DAY || building.closes > MINUTES_IN_DAY) return "A building opens or closes after the end of the day.";
 	}
 	for (auto& station : town.stations)
 	{
 		if (!on_grid(station.x, station.y)) return "A station is outside the town.";
-		if (taken(station.x, station.y)) return "Two things are on the same square.";
+		if (!used.emplace(((uint64_t)station.x << 32) | station.y, nullptr).second) return "Two things are on the same square.";
 		if (station.types.empty() || station.types.size() > (size_t)transport_type::COUNT) return "A station needs between one and four types of transport.";
 		for (auto type : station.types) if (type >= transport_type::COUNT) return "A station has an unknown type of transport.";
 	}

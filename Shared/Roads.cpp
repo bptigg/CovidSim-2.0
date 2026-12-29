@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <map>
+#include <unordered_set>
+#include <set>
 
 namespace
 {
@@ -283,7 +285,8 @@ std::vector<listed_door> list_doors(const scenario& town)
 		road_point onto = paths.square_of(paths.door(x, y));
 		doors.push_back({ what, { x, y }, onto, *names[key_of(onto.x, onto.y)], chosen.count(key_of(x, y)) > 0 });
 	};
-	for (auto& building : town.buildings) add(type_name(building.type), building.x, building.y);
+	std::unordered_set<uint64_t> listed; // homes that share a square share its door
+	for (auto& building : town.buildings) if (listed.insert(key_of(building.x, building.y)).second) add(type_name(building.type), building.x, building.y);
 	for (auto& station : town.stations) add("station", station.x, station.y);
 	return doors;
 }
@@ -320,9 +323,11 @@ std::vector<std::string> cut_off_places(const scenario& town, size_t most_named)
 		auto main = std::max_element(served.begin(), served.end(), [](auto& a, auto& b) { return a.second < b.second; });
 		size_t cut_off = 0;
 		std::string names;
+		std::set<std::pair<uint32_t, uint32_t>> named;
 		for (const place& one : places)
 		{
 			if (roads.part(roads.door(one.x, one.y)) == main->first) continue;
+			if (!named.insert({ one.x, one.y }).second) continue; // once for all the homes on a square
 			if (cut_off++ < most_named) names += (names.empty() ? "" : ", ") + one.what + " " + std::to_string(one.x) + " " + std::to_string(one.y);
 		}
 		if (cut_off == 0) continue;
