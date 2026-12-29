@@ -73,6 +73,7 @@ private:
 	std::unique_ptr<Movement> m_movement;
 
 	void change_the_town();
+	void go_without();
 	void take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today);
 	void wear_masks_unasked();
 public:

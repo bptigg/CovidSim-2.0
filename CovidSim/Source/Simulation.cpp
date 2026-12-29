@@ -160,6 +160,14 @@ void Simulation::change_the_town()
 //Once a day, at midnight, people take in what happened on the day that has just ended. The places are still shut as they
 //were ordered to be then, because the government has not spoken yet. Nothing here is drawn at random. What they think decides
 //who keeps to the orders from now until the next midnight.
+//Once the day's money is counted: how much each person will cut back until the next count.
+void Simulation::go_without()
+{
+	if (!money->budgets()) return;
+	for (size_t i = 0; i < population.people.size(); i++) behaviour.set_cut_back(i, money->cut_back(i));
+	money->outings_were_cut(behaviour.take_outings_cut());
+}
+
 void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 {
 	const uint32_t MINUTES_IN_DAY = 1440;
@@ -177,6 +185,7 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	if (approval == nullptr)
 	{
 		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt, off_sick);
+		if (day > 0) go_without();
 		if (day > 0 && harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 		return;
 	}
@@ -221,6 +230,7 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		town.stayed_off++;
 	}
 	money->end_the_day(places, ended, agents, stayed_off, hurt, off_sick);
+	go_without();
 	if (harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 	//Yesterday's masks and orders still stand, so this counts those who wore one with nobody having told them to
 	for (size_t i = 0; i < agents.size(); i++)

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "Agent.h"
@@ -136,6 +137,10 @@ public:
 	void set_wary_trips(double share) { m_wary_trips = share; }
 	void make_wary(size_t person, uint32_t until) { m_people[person].wary_until = std::max(m_people[person].wary_until, until); }
 	bool wary(size_t person, uint32_t minute_count) const { return minute_count < m_people[person].wary_until; }
+	// Whoever is short of money thinks better of this share of the outings that cost something. See Money.
+	void set_cut_back(size_t person, double chance) { m_people[person].cut_back = chance; }
+	// How often anyone has, since this was last asked.
+	uint32_t take_outings_cut() { return std::exchange(m_outings_cut, 0u); }
 	size_t strained_friendships() const; // and not yet fallen out
 	size_t fallen_friendships() const;
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
@@ -230,6 +235,8 @@ private:
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
 		std::vector<std::pair<uint32_t, double>> strained; // those of them they are less close to than they were, and how close
 		uint32_t wary_until = 0;
+		double cut_back = 0;            // the share of outings that cost money which they think better of
+		mutable int club_cut_on = -1;   // the last day a club was counted as one of those
 		int held_at = NOWHERE;          // the police station holding them
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
 		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
@@ -253,9 +260,14 @@ private:
 	std::map<uint32_t, meeting> m_meet_ups;
 	unsigned int m_seed = 0;
 	double m_wary_trips = 1;
+	mutable uint32_t m_outings_cut = 0;
 	void note_off_sick(resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 	// Whether being wary keeps them from this one: a trip decided this minute, or a club decided once for the day.
 	bool too_wary(size_t person, uint32_t minute_count, uint32_t what, uint32_t when, keyed::purpose why) const;
+	// Whether being short of money keeps them from this one, which only a place that costs money can be. Ask last.
+	bool cuts_back(size_t person, building_type type, uint32_t what, uint32_t when, keyed::purpose why) const;
+	// The same for a club, which is asked about every minute, and counted once a day at most.
+	bool cuts_club(size_t person, building_type type, uint32_t which, uint32_t day) const;
 	uint32_t m_next_meet_up = 0;
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
 	void arrange_meetings(const Places& places);

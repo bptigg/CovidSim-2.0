@@ -85,6 +85,9 @@ public:
 	const home_money& home(size_t person) const { return m_homes[m_lives_in[person]]; }
 	double disgruntled(size_t person) const; // at going without: wants beyond what they were used to, or needs if that is more
 	double desperate(size_t person) const { return home(person).short_needs; }
+	// The share of outings that cost money which they think better of, and how often anyone did on the day that ended.
+	double cut_back(size_t person) const { return m_budget.cut_back * disgruntled(person); }
+	void outings_were_cut(uint32_t times) { m_today.outings_cut = times; }
 	const money_day& today() const { return m_today; }
 	uint32_t days_ended() const { return m_days_ended; }
 	double wage(size_t person) const { return m_wages[person]; } // for a day worked, by the job they began the run with

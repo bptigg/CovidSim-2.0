@@ -543,6 +543,8 @@ TEST("money: budgets only count: a town runs the same with them as without")
 		{
 			simulation_options options = a_working_town({ measure::SHUT_HOSPITALITY });
 			options.town.budget.on = budgets;
+			options.town.budget.cut_back = 0; //with these two budgets do nothing but count
+			options.town.budget.job_found = 0;
 			options.seed = seed;
 			Simulation simulation(options);
 			fingerprint so_far;
@@ -694,5 +696,105 @@ TEST("money: going without costs approval, and pay lost that savings cover does 
 			money_part.push_back(sum / (double)simulation.agents.size());
 		}
 		CHECK(money_part[1] < money_part[0] - 0.01);
+	}
+}
+
+namespace
+{
+	bool costs_money(building_type type)
+	{
+		return type == building_type::SHOPPING_CENTRE || type == building_type::CAFE || type == building_type::RESTAURANT
+			|| type == building_type::PUB || type == building_type::NIGHTCLUB || type == building_type::ARENA
+			|| type == building_type::CINEMA || type == building_type::THEATRE;
+	}
+
+	simulation_options a_town_to_go_out_in()
+	{
+		simulation_options options = a_working_town({});
+		scenario_editor editor;
+		editor.start(options.town);
+		std::ostringstream out;
+		for (const char* command : { "place cafe 3 12 capacity=60 staff=3", "place cinema 15 11 capacity=60 staff=3" })
+		{
+			CHECK_EQUAL(run_command(editor, command, out), "");
+		}
+		options.town = editor.town();
+		return options;
+	}
+
+	// Minutes spent by people who are not working there, in places that cost money and in the rest of those one goes to
+	struct outings { uint64_t paid = 0, shopping = 0, park = 0; };
+	void count_outings(const Simulation& simulation, outings& so_far)
+	{
+		for (const auto& agent : simulation.agents)
+		{
+			if (agent->get_inside() == NOWHERE || agent->working_here()) continue;
+			building_type at = simulation.places.at((size_t)agent->get_inside()).type;
+			so_far.paid += costs_money(at);
+			so_far.shopping += at == building_type::SUPERMARKET;
+			so_far.park += at == building_type::PARK;
+		}
+	}
+}
+
+TEST("money: whoever has cut everything goes nowhere that costs money, and still shops and walks")
+{
+	for (unsigned int seed : { 17u, 18u, 19u })
+	{
+		std::vector<uint64_t> runs;
+		for (int how : { -1, 0, 1 }) //left alone, set to nothing, set to everything
+		{
+			simulation_options options = a_town_to_go_out_in();
+			options.seed = seed;
+			Simulation simulation(options);
+			if (how >= 0) for (size_t i = 0; i < simulation.agents.size(); i++) simulation.behaviour.set_cut_back(i, how);
+			fingerprint so_far;
+			outings seen;
+			for (uint32_t minute = 0; minute <= 7 * 1440; minute++)
+			{
+				simulation.step();
+				count_outings(simulation, seen);
+				if (minute % 60 == 59) so_far.add_everyone(simulation);
+			}
+			so_far.add_next_draw();
+			runs.push_back(so_far.value());
+			CHECK_EQUAL(seen.paid == 0, how == 1);
+			CHECK(seen.shopping > 0);
+			CHECK(seen.park > 0);
+		}
+		CHECK_EQUAL(runs[0], runs[1]);
+		CHECK(runs[0] != runs[2]);
+	}
+}
+
+TEST("money: people who go without go out less, and money.csv is told how often")
+{
+	for (unsigned int seed : { 17u, 18u, 19u })
+	{
+		std::vector<uint64_t> paid;
+		for (double cut_back : { 0.0, 1.0 })
+		{
+			simulation_options options = a_town_to_go_out_in();
+			options.seed = seed;
+			options.town.budget.on = true;
+			options.town.budget.savings = 0;
+			options.town.budget.savings_spread = 0;
+			options.town.budget.rent = 100;
+			options.town.budget.benefit = 0;
+			options.town.budget.job_found = 0;
+			options.town.budget.cut_back = cut_back;
+			Simulation simulation(options);
+			outings seen;
+			uint32_t cut = 0;
+			for (uint32_t minute = 0; minute <= 10 * 1440; minute++)
+			{
+				simulation.step();
+				if (minute >= 5 * 1440) count_outings(simulation, seen);
+				if (minute > 0 && minute % 1440 == 0) cut += simulation.money->today().outings_cut;
+			}
+			paid.push_back(seen.paid);
+			CHECK_EQUAL(cut > 0, cut_back > 0);
+		}
+		CHECK(paid[1] * 2 < paid[0]);
 	}
 }

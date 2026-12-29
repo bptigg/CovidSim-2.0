@@ -358,6 +358,7 @@ int Behaviour::meeting_now(size_t person, uint32_t minute_count, int minute_of_d
 			&& !places.at((size_t)arranged.where).shut() && places.within_hours((size_t)arranged.where, minute_of_day, day);
 		if (!may_open_yet && !places.serving((size_t)arranged.where, minute_of_day, day)) continue;
 		if (too_wary(person, minute_count, which, (uint32_t)today, keyed::purpose::WARY_CLUB)) continue;
+		if (cuts_club(person, places.at((size_t)arranged.where).type, which, (uint32_t)today)) continue;
 		due = (int)minute_count - minute_of_day + arranged.starts;
 		return arranged.where;
 	}
@@ -427,6 +428,7 @@ int Behaviour::club_to_leave_for(size_t person, uint32_t minute_count, int minut
 		if ((club.on_days & (1 << (int)day)) == 0 || minute_of_day >= club.starts || club.starts - minute_of_day > THINKS_AHEAD) continue;
 		if (places.at((size_t)club.where).shut() || !places.within_hours((size_t)club.where, club.starts, day)) continue;
 		if (too_wary(person, minute_count, which, minute_count / MINUTES_IN_DAY, keyed::purpose::WARY_CLUB)) continue;
+		if (cuts_club(person, places.at((size_t)club.where).type, which, minute_count / MINUTES_IN_DAY)) continue;
 		if (next < 0 || club.starts < m_meetings[(size_t)next].starts) next = (int)which;
 	}
 	if (next < 0) return -1;
@@ -447,6 +449,31 @@ void Behaviour::turned_away(size_t person, uint32_t minute_count, bool not_open)
 bool Behaviour::too_wary(size_t person, uint32_t minute_count, uint32_t what, uint32_t when, keyed::purpose why) const
 {
 	return wary(person, minute_count) && keyed::luck(keyed::pair(m_seed, (uint32_t)person), what, when, (uint32_t)why) >= m_wary_trips;
+}
+
+bool Behaviour::cuts_back(size_t person, building_type type, uint32_t what, uint32_t when, keyed::purpose why) const
+{
+	switch (type)
+	{
+	case building_type::SHOPPING_CENTRE: case building_type::CAFE: case building_type::RESTAURANT: case building_type::PUB:
+	case building_type::NIGHTCLUB: case building_type::ARENA: case building_type::CINEMA: case building_type::THEATRE:
+		break;
+	default:
+		return false;
+	}
+	double chance = m_people[person].cut_back;
+	if (chance <= 0 || keyed::luck(keyed::pair(m_seed, (uint32_t)person), what, when, (uint32_t)why) >= chance) return false;
+	if (why != keyed::purpose::CUT_BACK_CLUB) m_outings_cut++;
+	return true;
+}
+
+bool Behaviour::cuts_club(size_t person, building_type type, uint32_t which, uint32_t day) const
+{
+	if (!cuts_back(person, type, which, day, keyed::purpose::CUT_BACK_CLUB)) return false;
+	const resident& who = m_people[person];
+	if (who.club_cut_on != (int)day) m_outings_cut++;
+	who.club_cut_on = (int)day;
+	return true;
 }
 
 double Behaviour::strength(size_t one, size_t other) const
@@ -1020,8 +1047,9 @@ int Behaviour::choose(size_t person, uint32_t minute_count, int minute_of_day, C
 		return who.plan.house;
 	}
 	building_type going = places.at((size_t)where[pick]).type;
-	if (going != building_type::SUPERMARKET && going != building_type::SHOP
-		&& too_wary(person, minute_count, (uint32_t)where[pick], minute_count, keyed::purpose::WARY_TRIP))
+	if ((going != building_type::SUPERMARKET && going != building_type::SHOP
+			&& too_wary(person, minute_count, (uint32_t)where[pick], minute_count, keyed::purpose::WARY_TRIP))
+		|| cuts_back(person, going, (uint32_t)where[pick], minute_count, keyed::purpose::CUT_BACK_TRIP))
 	{
 		who.went_out_on_day = went_out_before;
 		return who.plan.house;

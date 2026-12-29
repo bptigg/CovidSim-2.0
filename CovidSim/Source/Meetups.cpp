@@ -316,7 +316,8 @@ bool Behaviour::off_to_meet(size_t person, uint32_t minute_count, int minute_of_
 		bool stays_away = !willing_to_meet(person, feels_ill)
 			|| (open_to_the_sky(place.type) && weather < BAD_WEATHER && rng::Chance(RAINED_OFF))
 			|| rng::Chance(LETS_FRIENDS_DOWN * (1.0 - who.traits.conscientiousness))
-			|| too_wary(person, minute_count, (uint32_t)plan.where, minute_count, keyed::purpose::WARY_TRIP);
+			|| too_wary(person, minute_count, (uint32_t)plan.where, minute_count, keyed::purpose::WARY_TRIP)
+			|| cuts_back(person, place.type, (uint32_t)plan.where, minute_count, keyed::purpose::CUT_BACK_TRIP);
 		if (!stays_away)
 		{
 			//whoever has time to spare spends it with their friends, or waiting for them, and not in place of the evening
