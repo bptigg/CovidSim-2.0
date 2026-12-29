@@ -22,7 +22,9 @@ namespace keyed
 		CRIME_ARSON = 405,
 		// Harm: who is struck, how, and for how long; and whether a wary person goes out after all
 		CRIME_STRUCK = 406, CRIME_VIOLENCE = 407, CRIME_HURT_DAYS = 408, CRIME_BED = 409, CRIME_BED_DAYS = 410,
-		CRIME_CAR_DAYS = 411, CRIME_SHUT_DAYS = 412, WARY_TRIP = 413, WARY_CLUB = 414 };
+		CRIME_CAR_DAYS = 411, CRIME_SHUT_DAYS = 412, WARY_TRIP = 413, WARY_CLUB = 414,
+		// Household money
+		SAVINGS_AT_START = 500, JOB_FOUND = 501, CUT_BACK_TRIP = 502, CUT_BACK_CLUB = 503 };
 
 	inline uint64_t scatter(uint64_t x) // splitmix64
 	{

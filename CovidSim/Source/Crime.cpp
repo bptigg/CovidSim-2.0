@@ -108,18 +108,18 @@ crime_traits traits_of(uint32_t seed, uint32_t person, double uneven)
 }
 
 
-void chances_today(const crime_settings& crime, const crime_traits& traits, double approval, double hardship,
+void chances_today(const crime_settings& crime, const crime_traits& traits, double approval, double short_of_money,
 	const std::array<bool, crime_settings::DRAWN>& seen_friend, double (&baseline)[crime_settings::DRAWN], double (&pressed)[crime_settings::DRAWN])
 {
 	double unhappy = crime.by_approval * traits.minds_approval * std::max(0.0, 0.5 - approval) / 0.5;
-	double short_of_money = crime.by_hardship * traits.minds_hardship * std::min(1.0, hardship / crime.hardship_at);
+	double want = crime.by_hardship * traits.minds_hardship * short_of_money;
 	for (size_t i = 0; i < crime_settings::DRAWN; i++)
 	{
 		double push = 0;
 		switch ((offence)i)
 		{
 		case offence::BURGLARY: case offence::SHOPLIFTING: case offence::THEFT: case offence::CAR_THEFT:
-			push = short_of_money;
+			push = want;
 			break;
 		case offence::RULE_BREAKING: case offence::DISORDER:
 			push = unhappy + (seen_friend[i] ? crime.by_friends : 0);
@@ -761,7 +761,7 @@ void Crime::start_the_day(const crime_moment& moment, const crime_view& view)
 		for (size_t o = 0; o < DRAWN; o++) seen_friend[o] = who.saw_a_friend[o] >= 0 && (int)day - who.saw_a_friend[o] <= m_settings.friends_for;
 		double baseline[DRAWN], pressed[DRAWN];
 		chances_today(m_settings, who.traits, view.approval != nullptr ? view.approval->of(i) : 0.5,
-			view.money != nullptr ? view.money->hardship(i) : 0, seen_friend, baseline, pressed);
+			view.money != nullptr ? view.money->pull_to_theft(i, m_settings.hardship_at) : 0, seen_friend, baseline, pressed);
 
 		for (double& push : pressed) push *= m_deterrence;
 

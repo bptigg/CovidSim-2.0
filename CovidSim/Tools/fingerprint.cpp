@@ -4,7 +4,7 @@
 //
 // fingerprint town.cvsn seed days [ill=N] [approval_log=file.csv] [crime_log=file.csv] [setting=value ...]
 //
-// Each line: the hour, the number, the measures in force, and the doses given so far. ill is how many people start ill.
+// Each line: the hour, the number, the measures in force, and the doses given so far. ill is how many people start ill; 0 for nobody.
 // approval_log writes down what people think, as approval.csv does, for a town with approval on.
 // crime_log writes down every offence and attempt at the end, as "crime true.csv" does, for a town with crime on.
 
@@ -45,6 +45,12 @@ int main(int argc, char** argv)
 	if (!problem.empty()) { std::cerr << problem << "\n"; return 1; }
 
 	Simulation simulation(options);
+	if (ill == 0)
+	{
+		//the first person starts ill however the scenario reads, so they are cured before anyone moves
+		simulation.infection->start_them_off({});
+		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE);
+	}
 	if (ill > 1) simulation.infection->start_them_off({ simulation.agents.begin(), simulation.agents.begin() + (std::ptrdiff_t)std::min(ill, simulation.agents.size()) });
 
 	std::ofstream opinions;

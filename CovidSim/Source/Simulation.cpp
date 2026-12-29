@@ -103,7 +103,12 @@ Simulation::Simulation(const simulation_options& options)
 		behaviour.set_governance(governance.get());
 	}
 
-	if (options.town.approval.on || options.town.crime.offences) money = std::make_unique<Money>(options.town.money, population);
+	if (options.town.approval.on || options.town.crime.offences || options.town.budget.on)
+	{
+		money = std::make_unique<Money>(options.town.money, population, options.town.budget, &places, options.seed);
+		m_seed = options.seed;
+		m_job_found = options.town.budget.job_found;
+	}
 	if (options.town.approval.on)
 	{
 		approval = std::make_unique<Approval>(options.town, behaviour, options.seed);
@@ -157,6 +162,56 @@ void Simulation::change_the_town()
 //Once a day, at midnight, people take in what happened on the day that has just ended. The places are still shut as they
 //were ordered to be then, because the government has not spoken yet. Nothing here is drawn at random. What they think decides
 //who keeps to the orders from now until the next midnight.
+//Once a day: the jobs that sentences have cost since the last look come free, and those without work may find one.
+void Simulation::find_work(int day)
+{
+	if (!money->budgets() || prison == nullptr) return; //nothing else costs anyone their job
+	const std::vector<prisoner>& sentences = prison->sentences();
+	for (; m_sentences_seen < sentences.size(); m_sentences_seen++)
+	{
+		const prisoner& one = sentences[m_sentences_seen];
+		//a guard's seat stays empty
+		if (!one.lost_job || prison->guard(one.person)) continue;
+		m_jobs.comes_free({ one.job.daily_place, one.job.shift_starts, one.job.shift_ends, one.job.rest_days });
+	}
+	auto looking = [&](size_t i)
+	{
+		const person_plan& person = population.people[i];
+		if (person.staff || person.daily_place != NOWHERE) return false; //in work, or a student
+		if (!of_working_age(person.age) && !money->has_lost_job(i)) return false;
+		return agents[i]->get_infection_state() != Agent::infection_state::DEAD && !agents[i]->in_hospital()
+			&& !behaviour.held(i) && !prison->holds(i) && !prison->guard(i);
+	};
+	for (const auto& [person, one] : m_jobs.fill(m_seed, (uint32_t)day, m_job_found, population.people.size(), looking)) give_job(person, one);
+}
+
+//Every copy of the plan that goes by where people work.
+void Simulation::give_job(size_t person, const job& one)
+{
+	behaviour.give_job(person, one);
+	money->give_job(person, places, one);
+	if (police != nullptr) police->give_job(person, one, places.at((size_t)one.place).is_a_police_station());
+	if (harm != nullptr) harm->give_job(person, one);
+	cars.give_job(person, one.place);
+	prison->give_job(person);
+	for (person_plan* copy : { &population.people[person], &m_located[person] })
+	{
+		copy->staff = true;
+		copy->daily_place = one.place;
+		copy->shift_starts = one.shift_starts;
+		copy->shift_ends = one.shift_ends;
+		copy->rest_days = one.rest_days;
+	}
+}
+
+//Once the day's money is counted: how much each person will cut back until the next count.
+void Simulation::go_without()
+{
+	if (!money->budgets()) return;
+	for (size_t i = 0; i < population.people.size(); i++) behaviour.set_cut_back(i, money->cut_back(i));
+	money->outings_were_cut(behaviour.take_outings_cut());
+}
+
 void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 {
 	const uint32_t MINUTES_IN_DAY = 1440;
@@ -166,9 +221,16 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 	//whom crime kept from work on the day that ended
 	const std::vector<bool> nobody;
 	const std::vector<bool>& hurt = harm != nullptr ? harm->kept_from_work() : nobody;
+	std::vector<bool> off_sick;
+	if (day > 0 && money->budgets())
+	{
+		for (size_t i = 0; i < population.people.size(); i++) off_sick.push_back(behaviour.off_sick(i, day - 1));
+	}
 	if (approval == nullptr)
 	{
-		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt);
+		if (day > 0) money->end_the_day(places, ended, agents, {}, hurt, off_sick);
+		if (day > 0) find_work(day);
+		if (day > 0) go_without();
 		if (day > 0 && harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 		return;
 	}
@@ -212,7 +274,9 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		stayed_off[one.person] = true;
 		town.stayed_off++;
 	}
-	money->end_the_day(places, ended, agents, stayed_off, hurt);
+	money->end_the_day(places, ended, agents, stayed_off, hurt, off_sick);
+	find_work(day);
+	go_without();
 	if (harm != nullptr) harm->paid(m_minute_count - MINUTES_IN_DAY, money->kept_pay());
 	//Yesterday's masks and orders still stand, so this counts those who wore one with nobody having told them to
 	for (size_t i = 0; i < agents.size(); i++)
@@ -226,7 +290,8 @@ void Simulation::take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today)
 		const person_plan& plan = population.people[i];
 		one.kept_away = governance != nullptr && plan.daily_place != NOWHERE && !plan.rests_on(ended)
 			&& governance->sent_home(i, places.at((size_t)plan.daily_place));
-		one.pay_lost = money->lost(i);
+		//with budgets it is going without that costs approval, however it came about
+		one.pay_lost = money->budgets() ? money->disgruntled(i) : money->lost(i);
 		one.pay_covered = money->covered(i);
 		one.no_bed_close = no_bed[i];
 		if (plan.house != NOWHERE)

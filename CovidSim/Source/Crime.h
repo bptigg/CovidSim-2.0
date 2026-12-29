@@ -71,8 +71,8 @@ struct crime_traits
 crime_traits traits_of(uint32_t seed, uint32_t person, double uneven);
 
 // The chances today that this adult means to commit each offence: what they would do anyway, and what they are pushed
-// to besides, by low approval, by lost pay (in days' pay) and by having seen a friend at it.
-void chances_today(const crime_settings& crime, const crime_traits& traits, double approval, double hardship,
+// to besides, by low approval, by the lack of money (from 0 to 1) and by having seen a friend at it.
+void chances_today(const crime_settings& crime, const crime_traits& traits, double approval, double short_of_money,
 	const std::array<bool, crime_settings::DRAWN>& seen_friend, double (&baseline)[crime_settings::DRAWN], double (&pressed)[crime_settings::DRAWN]);
 
 struct crime_moment

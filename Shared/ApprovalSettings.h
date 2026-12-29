@@ -16,6 +16,33 @@ struct money_settings
 	bool operator==(const money_settings&) const = default;
 };
 
+// What a scenario says about each home's money: what comes in, what has to be paid, and what is kept. The unit is one day's
+// pay of an average job. See "Household money" in CovidSim/MODEL.md. Guesses, all of them.
+struct budget_settings
+{
+	bool on = false;
+	// Pay for a day worked, by the kind of place
+	double wage_office = 1.1, wage_health = 1.1, wage_school = 1.1, wage_police = 1.2;
+	double wage_transport = 1, wage_other = 1, wage_shop = 0.7, wage_venue = 0.65;
+	double rent = 0.4;                             // a day for each home, and none for someone with no home
+	double needs_adult = 0.25, needs_child = 0.12; // a day: food and bills
+	double wants_adult = 0.25;                     // a day
+	double savings = 20;        // what homes start with, on average, in days of their own needs
+	double savings_spread = 1;  // how uneven that is: 0 for all alike
+	double cushion = 14;        // below this many days of needs in hand, wants are cut
+	double sinks_in = 7;        // days for feelings to follow the facts
+	double benefit = 0.5;       // the share of needs that a home with no pay is given
+	uint32_t benefit_after = 7; // days without pay first
+	double sick_pay = 1;        // the share of a day's pay that somebody off ill is still paid
+	double job_found = 0.02;    // the chance each day that somebody without work finds it, if a job is free
+	double cut_back = 0.8;      // the share of paid outings dropped by the most disgruntled
+
+	bool operator==(const budget_settings&) const = default;
+};
+
+// An empty string if they make sense, or a sentence saying what is wrong.
+std::string check_budget(const budget_settings& budget);
+
 // What a person's approval is made of, each from 0 to 1. It is the plain average of the five.
 // The number of each is saved in scenario files: add to the end, never renumber.
 enum class approval_part : uint8_t { TRUST = 0, WORRY = 1, PATIENCE = 2, MONEY = 3, FAIRNESS = 4, COUNT };

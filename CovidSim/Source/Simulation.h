@@ -9,6 +9,7 @@
 #include "Approval.h"
 #include "Enviroment.h"
 #include "Infection.h"
+#include "Jobs.h"
 #include "Money.h"
 #include "Movement.h"
 #include "Behaviour.h"
@@ -73,6 +74,13 @@ private:
 	std::unique_ptr<Movement> m_movement;
 
 	void change_the_town();
+	void go_without();
+	void find_work(int day);
+	void give_job(size_t person, const job& one);
+	Jobs m_jobs;
+	size_t m_sentences_seen = 0; // of the prison's
+	uint32_t m_seed = 0;
+	double m_job_found = 0;
 	void take_the_mood(CONSTANTS::DAY_OF_THE_WEEK today);
 	void wear_masks_unasked();
 public:

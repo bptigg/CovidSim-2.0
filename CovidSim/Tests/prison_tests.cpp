@@ -1327,6 +1327,138 @@ TEST("prison: about two in three lose their job, and only those who have one")
 	for (const prisoner& one : simulation.prison->sentences()) CHECK(!one.lost_job);
 }
 
+namespace
+{
+	//Tests of money and not of illness: nobody catches anything, and nobody begins with it, inside or out
+	void no_disease(simulation_options& options)
+	{
+		options.town.disease.infection_chance = 0;
+		options.town.crime.prison_start_infected = 0;
+	}
+	void keep_well(Simulation& simulation)
+	{
+		simulation.infection->start_them_off({});
+		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE); //ill from the outset otherwise
+	}
+}
+
+TEST("money: whoever is in prison when their shift begins is not paid for that day")
+{
+	//a place that is damaged, or whose staff are sent to work from home, does not pay someone who could not have done either
+	for (bool damaged : { false, true })
+	{
+	auto run = [damaged](bool sent, size_t* person)
+	{
+		simulation_options options = a_town_with_no_crime(0);
+		options.town.budget.on = true;
+		no_disease(options);
+		auto simulation = std::make_unique<Simulation>(options);
+		keep_well(*simulation);
+		*person = a_worker(*simulation);
+		if (damaged) simulation->places.damage((size_t)simulation->population.people[*person].daily_place, true);
+		if (sent) send(*simulation, *person, 0, 4);
+		step(*simulation, 5 * A_DAY + 1); // past the sentence, so that every day with a missed shift has been added up
+		return simulation;
+	};
+	size_t person = 0;
+	auto free = run(false, &person), held = run(true, &person);
+	if (held->prison == nullptr) return CHECK(false);
+	CHECK(held->prison->pay_lost() > 0);
+	double missed = free->money->home(person).came_in - held->money->home(person).came_in;
+	CHECK(std::abs(missed - held->prison->pay_lost() * held->money->wage(person)) < 1e-9);
+	}
+}
+
+namespace
+{
+	simulation_options a_town_where_work_is_found(building_type, double job_lost = 1)
+	{
+		simulation_options options = a_town_with_no_crime(job_lost);
+		options.town.budget.on = true;
+		options.town.budget.job_found = 1;
+		no_disease(options);
+		return options;
+	}
+
+	// Who works at this place on these hours
+	int who_has(const Simulation& simulation, const person_plan& job)
+	{
+		for (size_t i = 0; i < simulation.population.people.size(); i++)
+		{
+			const person_plan& plan = simulation.population.people[i];
+			if (plan.staff && plan.daily_place == job.daily_place && plan.shift_starts == job.shift_starts
+				&& plan.rest_days == job.rest_days && !simulation.prison->guard(i)) return (int)i;
+		}
+		return -1;
+	}
+}
+
+TEST("money: a job lost to prison is found by someone, who turns up, is paid, and can lose it again")
+{
+	for (building_type at : { building_type::COUNT, building_type::POLICE })
+	{
+		Simulation simulation(a_town_where_work_is_found(at));
+		if (simulation.prison == nullptr) return CHECK(false);
+		keep_well(simulation);
+		const size_t person = a_worker(simulation, at);
+		if (person == 0) continue; //there may be no officer with a home
+		const person_plan before = simulation.population.people[person];
+		send(simulation, person, 0, 3);
+		step(simulation, A_DAY + 1);
+		CHECK_EQUAL(simulation.money->today().jobs_found, 1u);
+		int first = who_has(simulation, before);
+		if (first < 0) //nobody else was looking, so it waits for them to come out
+		{
+			step(simulation, 3 * A_DAY);
+			first = who_has(simulation, before);
+		}
+		if (first < 0) return CHECK(false);
+		CHECK_EQUAL(simulation.money->wage((size_t)first), simulation.money->wage(person));
+		double unpaid = simulation.prison->pay_lost(), paid = 0;
+		size_t at_work = 0;
+		for (uint32_t minute = 0; minute < 8 * A_DAY; minute++)
+		{
+			simulation.step();
+			const Agent& agent = *simulation.agents[(size_t)first];
+			at_work += agent.get_inside() == before.daily_place && agent.working_here();
+			if (minute % A_DAY == 0) paid += simulation.money->today().pay;
+		}
+		CHECK(at_work > 0);
+		CHECK(paid > 0);
+		if (first == (int)person) CHECK_EQUAL(simulation.prison->pay_lost(), unpaid); //the rota they left no longer counts
+		if (at == building_type::POLICE)
+		{
+			const auto& officers = simulation.police->officers();
+			CHECK(std::any_of(officers.begin(), officers.end(), [&](const officer& one) { return one.person == (uint32_t)first; }));
+		}
+		//and it can be lost again
+		uint32_t now = 12 * A_DAY;
+		step(simulation, now - 9 * A_DAY - 1);
+		send(simulation, (size_t)first, now, 30);
+		CHECK(simulation.prison->sentences().back().lost_job);
+		step(simulation, A_DAY + 1);
+		int second = who_has(simulation, before);
+		CHECK(second != first);
+	}
+}
+
+TEST("money: a guard's seat stays empty, and a guard who loses it is never hired again")
+{
+	simulation_options options = a_town_where_work_is_found(building_type::COUNT);
+	Simulation simulation(options);
+	if (simulation.prison == nullptr) return CHECK(false);
+	keep_well(simulation);
+	size_t guard = 0, other = a_worker(simulation);
+	for (size_t i = 1; i < simulation.population.people.size(); i++) if (simulation.prison->guard(i)) { guard = i; break; }
+	CHECK(guard > 0);
+	send(simulation, guard, 0, 2);
+	CHECK(simulation.prison->sentences().back().lost_job);
+	step(simulation, 3 * A_DAY);
+	send(simulation, other, 3 * A_DAY, 2); //so that there is a job to be had
+	step(simulation, 4 * A_DAY);
+	CHECK(!simulation.population.people[guard].staff);
+}
+
 TEST("prison: a kept job is gone back to, and a lost one is not")
 {
 	for (double job_lost : { 0.0, 1.0 })

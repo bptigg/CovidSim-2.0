@@ -9,9 +9,11 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "Agent.h"
+#include "Jobs.h"
 #include "Keyed.h"
 #include "Places.h"
 #include "Population.h"
@@ -136,11 +138,17 @@ public:
 	void set_wary_trips(double share) { m_wary_trips = share; }
 	void make_wary(size_t person, uint32_t until) { m_people[person].wary_until = std::max(m_people[person].wary_until, until); }
 	bool wary(size_t person, uint32_t minute_count) const { return minute_count < m_people[person].wary_until; }
+	// Whoever is short of money thinks better of this share of the outings that cost something. See Money.
+	void set_cut_back(size_t person, double chance) { m_people[person].cut_back = chance; }
+	// How often anyone has, since this was last asked.
+	uint32_t take_outings_cut() { return std::exchange(m_outings_cut, 0u); }
 	size_t strained_friendships() const; // and not yet fallen out
 	size_t fallen_friendships() const;
 	bool house_shared(int house) const { return house >= 0 && m_house_shares.count(house) > 0; }
 	bool working_now(size_t person, int place, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 
+	// They work here from now on, on these hours, and whatever they had set off for is forgotten.
+	void give_job(size_t person, const job& one);
 	// Gives someone other hours, at the same place, and other days off: one bit per day, Monday first.
 	void set_shift(size_t person, uint32_t starts, uint32_t ends, uint8_t rest_days);
 	// They work nowhere from now on: nobody hires anyone.
@@ -183,6 +191,9 @@ public:
 	struct absence { int day = 0; uint32_t person = 0; };
 	const std::vector<absence>& stayed_off() const { return m_stayed_off; }
 
+	// Whether illness, or needing a bed, kept them in as their shift began on this day of the run.
+	bool off_sick(size_t person, int day) const { return m_people[person].off_sick_on[day & 1] == day; }
+
 	// Moves what people want along, and is called once a minute for everyone.
 	void pass_a_minute(size_t person, Agent& agent, uint32_t minute_count, int minute_of_day, const Places& places);
 
@@ -215,6 +226,7 @@ private:
 		appointment meeting;             // and when the outing they are on is to meet friends, that
 		int kept_away_at = -1000000;     // the last minute count at which illness kept them from work, a club or anything else
 		int no_bed_at = -1;              // the last minute count at which they needed a hospital bed and there was none free
+		int off_sick_on[2] = { -1, -1 }; // days; two, because the first minute of a day comes before the last one is added up
 		bool no_bed_counted = false;     // this illness is in the list of those who went without
 		bool no_injury_bed_counted = false; // and this injury
 		int think_again_at = -1;         // the next minute count at which they wonder whether to leave
@@ -226,6 +238,8 @@ private:
 		std::vector<uint32_t> friends; // people they know, who live elsewhere unless this is a house share
 		std::vector<std::pair<uint32_t, double>> strained; // those of them they are less close to than they were, and how close
 		uint32_t wary_until = 0;
+		double cut_back = 0;            // the share of outings that cost money which they think better of
+		mutable int club_cut_on = -1;   // the last day a club was counted as one of those
 		int held_at = NOWHERE;          // the police station holding them
 		std::vector<uint32_t> goes_to;  // the meetings they belong to
 		std::vector<uint32_t> asked_to;   // meet-ups they have been asked along to and not yet answered
@@ -249,8 +263,14 @@ private:
 	std::map<uint32_t, meeting> m_meet_ups;
 	unsigned int m_seed = 0;
 	double m_wary_trips = 1;
+	mutable uint32_t m_outings_cut = 0;
+	void note_off_sick(resident& who, uint32_t minute_count, int minute_of_day, CONSTANTS::DAY_OF_THE_WEEK day) const;
 	// Whether being wary keeps them from this one: a trip decided this minute, or a club decided once for the day.
 	bool too_wary(size_t person, uint32_t minute_count, uint32_t what, uint32_t when, keyed::purpose why) const;
+	// Whether being short of money keeps them from this one, which only a place that costs money can be. Ask last.
+	bool cuts_back(size_t person, building_type type, uint32_t what, uint32_t when, keyed::purpose why) const;
+	// The same for a club, which is asked about every minute, and counted once a day at most.
+	bool cuts_club(size_t person, building_type type, uint32_t which, uint32_t day) const;
 	uint32_t m_next_meet_up = 0;
 	double m_asks_friends = 0; // times how sociable they are: the chance of asking anyone; 0 and nothing is ever arranged
 	void arrange_meetings(const Places& places);

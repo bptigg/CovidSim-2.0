@@ -77,6 +77,21 @@ Police::Police(const scenario& town, const Places& places, const population_plan
 	if (!m_officers.empty()) m_strength = (m_plan.level * m_hours_a_week / (double)population.people.size()) / (0.5 * 80 / 600);
 }
 
+void Police::give_job(size_t person, const job& one, bool at_a_station)
+{
+	m_people[person].staff = true;
+	m_people[person].daily_place = one.place;
+	set_shift(person, one.shift_starts, one.shift_ends, one.rest_days);
+	if (!at_a_station) return; //an officer who has left is never on duty, as they are never at work there again
+	for (officer& who : m_officers)
+	{
+		if (who.person != (uint32_t)person) continue;
+		who.police_station = (size_t)one.place;
+		return;
+	}
+	m_officers.push_back({ (uint32_t)person, (size_t)one.place });
+}
+
 police_day& Police::on(uint32_t count)
 {
 	size_t day = count / MINUTES_IN_DAY;
@@ -285,8 +300,11 @@ void Police::end_what_is_over(uint32_t count, const Crime&, const police_view& v
 
 bool misses_a_shift(const person_plan& plan, size_t person, const crime_moment& moment, const police_view& view)
 {
-	return plan.staff && plan.daily_place != NOWHERE && moment.of_day == (int)plan.shift_starts && !plan.rests_on(moment.today)
-		&& !view.agents[person]->hurt() && !view.behaviour.shut_out(person, view.places.at((size_t)plan.daily_place));
+	if (!plan.staff || plan.daily_place == NOWHERE || moment.of_day != (int)plan.shift_starts || plan.rests_on(moment.today)) return false;
+	//with budgets, someone locked up cannot work from home either, and would have been paid for staying away while hurt or
+	//while the place was damaged
+	if (view.money != nullptr && view.money->budgets()) return true;
+	return !view.agents[person]->hurt() && !view.behaviour.shut_out(person, view.places.at((size_t)plan.daily_place));
 }
 
 //Whoever is held as their shift begins loses that day's pay
@@ -296,7 +314,7 @@ void Police::miss_shifts(const crime_moment& moment, const police_view& view)
 	for (const detainee& one : m_held)
 	{
 		if (!misses_a_shift(m_people[one.person], one.person, moment, view)) continue;
-		view.money->take(one.person, 1);
+		view.money->miss_a_day(one.person, moment.count / MINUTES_IN_DAY);
 		on(moment.count).pay_lost += 1;
 	}
 }
