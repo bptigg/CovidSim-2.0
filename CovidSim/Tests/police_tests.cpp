@@ -128,7 +128,7 @@ TEST("police: two officers cover eighty hours and every day of the week, and oth
 		editor.start(scenario());
 		std::ostringstream out;
 		for (const std::string& command : { std::string("fill house 0 0 5 9"), std::string("place hospital 15 5 staff=12"),
-			std::string("place shop 7 3 staff=6"), "place police 3 9 staff=" + std::to_string(officers) })
+			std::string("place shop 7 3 staff=7"), "place police 3 9 staff=" + std::to_string(officers) })
 		{
 			CHECK_EQUAL(run_command(editor, command, out), "");
 		}
