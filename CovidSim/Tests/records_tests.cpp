@@ -137,50 +137,58 @@ namespace
 TEST("records: infections.csv has a line for every fall in suceptible, none of them an outsider")
 {
 	simulation_options options;
-	options.seed = 3;
 	options.town = busy_town();
-	files found = run_of(options, 8 * 1440);
 
-	const lines& caught = found["infections.csv"];
-	CHECK(!caught.empty());
-	if (caught.empty()) return;
-	CHECK_EQUAL(caught[0], "minute,person,caught in,place,x,y");
-
-	//everyone but the first case starts out able to catch it, and nobody is so again within a week
-	long long before = (long long)options.town.people - 1, fallen = 0;
-	for (const std::string& line : found["suceptible.CVO"])
+	//an outbreak can die out, and Windows draws other numbers, so seeds are tried until one has got about
+	bool got_about = false, on_a_ride = false;
+	for (unsigned seed = 1; seed <= 12 && !(got_about && on_a_ride); seed++)
 	{
-		long long now = std::stoll(line);
-		if (now < before) fallen += before - now;
-		before = now;
-	}
-	CHECK(fallen > 20);
-	CHECK_EQUAL((long long)caught.size() - 1, fallen);
+		options.seed = seed;
+		files found = run_of(options, 8 * 1440);
 
-	const std::vector<std::string> kinds = { "home", "school", "work", "hosp", "venue", "trans", "car", "out" };
-	lines on_the_way;
-	for (size_t i = 1; i < caught.size(); i++)
-	{
-		std::vector<std::string> one = cells(caught[i]);
-		CHECK_EQUAL(one.size(), 6u);
-		if (one.size() != 6) return;
-		CHECK(std::stoul(one[1]) < options.town.people);
-		CHECK(std::find(kinds.begin(), kinds.end(), one[2]) != kinds.end());
-		if (one[3] == "-1") CHECK_EQUAL(one[2], "out");
-		CHECK(std::stoul(one[4]) < options.town.grid_size && std::stoul(one[5]) < options.town.grid_size);
-		if (one[2] == "trans") on_the_way.push_back(one[0] + "," + one[1]);
-	}
+		const lines& caught = found["infections.csv"];
+		CHECK(!caught.empty());
+		if (caught.empty()) return;
+		CHECK_EQUAL(caught[0], "minute,person,caught in,place,x,y");
 
-	lines on_transport;
-	const lines& transport = found["transport infections.csv"];
-	for (size_t i = 1; i < transport.size(); i++)
-	{
-		std::vector<std::string> one = cells(transport[i]);
-		on_transport.push_back(one[0] + "," + one[1]);
+		//everyone but the first case starts out able to catch it, and nobody is so again within a week
+		long long before = (long long)options.town.people - 1, fallen = 0;
+		for (const std::string& line : found["suceptible.CVO"])
+		{
+			long long now = std::stoll(line);
+			if (now < before) fallen += before - now;
+			before = now;
+		}
+		got_about = got_about || fallen > 20;
+		CHECK_EQUAL((long long)caught.size() - 1, fallen);
+
+		const std::vector<std::string> kinds = { "home", "school", "work", "hosp", "venue", "trans", "car", "out" };
+		lines on_the_way;
+		for (size_t i = 1; i < caught.size(); i++)
+		{
+			std::vector<std::string> one = cells(caught[i]);
+			CHECK_EQUAL(one.size(), 6u);
+			if (one.size() != 6) return;
+			CHECK(std::stoul(one[1]) < options.town.people);
+			CHECK(std::find(kinds.begin(), kinds.end(), one[2]) != kinds.end());
+			if (one[3] == "-1") CHECK_EQUAL(one[2], "out");
+			CHECK(std::stoul(one[4]) < options.town.grid_size && std::stoul(one[5]) < options.town.grid_size);
+			if (one[2] == "trans") on_the_way.push_back(one[0] + "," + one[1]);
+		}
+
+		lines on_transport;
+		const lines& transport = found["transport infections.csv"];
+		for (size_t i = 1; i < transport.size(); i++)
+		{
+			std::vector<std::string> one = cells(transport[i]);
+			on_transport.push_back(one[0] + "," + one[1]);
+		}
+		on_a_ride = on_a_ride || !on_transport.empty();
+		CHECK_EQUAL(on_the_way.size(), on_transport.size());
+		CHECK(on_the_way == on_transport);
 	}
-	CHECK(!on_transport.empty());
-	CHECK_EQUAL(on_the_way.size(), on_transport.size());
-	CHECK(on_the_way == on_transport);
+	CHECK(got_about);
+	CHECK(on_a_ride);
 }
 
 TEST("records: events.csv has each change of the government's orders, and no other line")
