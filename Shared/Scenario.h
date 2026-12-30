@@ -300,6 +300,16 @@ struct travel_settings
 	bool operator==(const travel_settings&) const = default;
 };
 
+// How people's lives are arranged. Each is as it always was unless a town asks.
+struct life_settings
+{
+	bool families = false; // children live with their brothers and sisters, in the shares of real families
+	double work_share = 1;         // of grown-ups under 65, the share who want work; the rest are never hired
+	double work_share_over_65 = 1; // and of those of 65 and over
+
+	bool operator==(const life_settings&) const = default;
+};
+
 struct scenario
 {
 	std::string name = "Default town";
@@ -315,6 +325,7 @@ struct scenario
 	car_settings cars;
 	parking_settings parking;
 	behaviour_model behaviour = behaviour_model::RULES;
+	life_settings life;
 	double meet_ups = 0; // the chance that the most sociable person, about to go out, asks friends along; 0 for never
 	travel_settings travel;
 	government_settings government; // none, unless a scenario asks for one

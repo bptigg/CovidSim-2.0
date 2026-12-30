@@ -36,6 +36,7 @@ struct budget_settings
 	double sick_pay = 1;        // the share of a day's pay that somebody off ill is still paid
 	double job_found = 0.02;    // the chance each day that somebody without work finds it, if a job is free
 	double cut_back = 0.8;      // the share of paid outings dropped by the most disgruntled
+	double pension = 0;         // for each of 65 and over without work, a share of their own needs; 0 for no pension
 
 	bool operator==(const budget_settings&) const = default;
 };

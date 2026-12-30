@@ -57,7 +57,7 @@ void write_approval(std::ostream& file, const Approval& approval)
 void write_money_headings(std::ostream& file)
 {
 	file << "day,average savings,homes with none,homes disgruntled,homes desperate,disgruntled,desperate,pay,furlough,sick pay,benefit,"
-		"not paid of fines and losses,without work,jobs lost,jobs found,outings cut\n";
+		"not paid of fines and losses,without work,jobs lost,jobs found,outings cut,pension\n";
 }
 
 void write_money(std::ostream& file, const Money& money)
@@ -65,7 +65,7 @@ void write_money(std::ostream& file, const Money& money)
 	const money_day& now = money.today();
 	file << money.days_ended() << ',' << now.average_savings << ',' << now.with_none << ',' << now.homes_disgruntled << ',' << now.homes_desperate
 		<< ',' << now.disgruntled << ',' << now.desperate << ',' << now.pay << ',' << now.furlough << ',' << now.sick_pay << ',' << now.benefit
-		<< ',' << now.not_paid << ',' << now.without_work << ',' << now.jobs_lost << ',' << now.jobs_found << ',' << now.outings_cut << '\n';
+		<< ',' << now.not_paid << ',' << now.without_work << ',' << now.jobs_lost << ',' << now.jobs_found << ',' << now.outings_cut << ',' << now.pension << '\n';
 }
 
 void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tell)

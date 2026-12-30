@@ -30,6 +30,11 @@ jobs:
           build/release/cvsn edit market-town.cvsn < ../Scenarios/market-town.txt
           build/release/cvsn map market-town.cvsn
           build/release/CovidSim --scenario market-town.cvsn --seed 1
+      - name: Build and run the town of ten thousand
+        run: |
+          python3 ../Scenarios/make_town.py | cmp - ../Scenarios/base-town.txt
+          build/release/cvsn edit base-town.cvsn < ../Scenarios/base-town.txt
+          build/release/CovidSim --scenario base-town.cvsn --seed 1 --days 2
       - name: Speed (for information, never fails on a slow machine)
         run: make benchmark
 

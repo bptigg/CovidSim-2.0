@@ -1,3 +1,4 @@
+#include <fstream>
 #include <map>
 #include <algorithm>
 #include <sstream>
@@ -274,5 +275,249 @@ TEST("population: two or more staff are never all off on the same day, and two o
 				CHECK_EQUAL(bare, std::string());
 			}
 		}
+	}
+}
+
+namespace
+{
+	// So many homes of each size, several to a square, in the shares of the 2021 census, sizes taking turns along the list.
+	scenario census_town(uint32_t people, uint32_t homes)
+	{
+		scenario town;
+		town.people = people;
+		town.grid_size = 100;
+		const uint32_t SHARE[] = { 30, 34, 16, 13, 4, 3 };
+		uint32_t made = 0, kind = 0;
+		for (uint32_t i = 0; i < homes; i++)
+		{
+			while (made >= SHARE[kind]) { made = 0; kind = (kind + 1) % 6; }
+			made++;
+			scenario_building home;
+			home.x = i / 12 % 100;
+			home.y = i / 1200;
+			home.capacity = kind + 1;
+			town.buildings.push_back(home);
+		}
+		return town;
+	}
+
+	scenario homes_of(uint32_t people, uint32_t homes, uint32_t capacity)
+	{
+		scenario town = census_town(people, homes);
+		for (auto& home : town.buildings) home.capacity = capacity;
+		return town;
+	}
+
+	struct household { uint32_t adults = 0, children = 0, holds = 0; };
+
+	struct households
+	{
+		std::vector<household> all;
+		size_t unhoused_adults = 0, unhoused_children = 0, with_children = 0, two_or_more = 0, lone = 0, overfull = 0, alone = 0, empty_of_grown_ups = 0;
+	};
+
+	households households_of(const scenario& town, uint32_t seed)
+	{
+		Places places(town);
+		rng::set_seed(seed);
+		population_plan plan = plan_population(town, places);
+		households found;
+		found.all.resize(plan.houses.size());
+		for (size_t i = 0; i < plan.houses.size(); i++) found.all[i].holds = places.at(plan.houses[i]).capacity;
+		for (auto& person : plan.people)
+		{
+			bool child = person.age < ADULT;
+			if (person.house == NOWHERE) (child ? found.unhoused_children : found.unhoused_adults)++;
+			else (child ? found.all[(size_t)person.house].children : found.all[(size_t)person.house].adults)++;
+		}
+		for (auto& home : found.all)
+		{
+			found.overfull += home.adults + home.children > home.holds;
+			found.alone += home.children > 0 && home.adults == 0;
+			if (home.children == 0) continue;
+			found.with_children++;
+			found.two_or_more += home.children > 1;
+			found.lone += home.adults == 1;
+		}
+		return found;
+	}
+
+	scenario with_families(scenario town)
+	{
+		CHECK_EQUAL(change_scenario(town, "homes.families", "on"), "");
+		return town;
+	}
+}
+
+TEST("households: in a town with families most children have a brother or sister, and about one home in four has one parent")
+{
+	scenario town = with_families(census_town(10000, 4300));
+	for (uint32_t seed = 1; seed <= 20; seed++)
+	{
+		households found = households_of(town, seed);
+		CHECK_EQUAL(found.unhoused_adults + found.unhoused_children, 0u);
+		CHECK_EQUAL(found.overfull, 0u);
+		CHECK_EQUAL(found.alone, 0u);
+		double two = (double)found.two_or_more / (double)found.with_children, lone = (double)found.lone / (double)found.with_children;
+		CHECK(two >= 0.45 && two <= 0.65);
+		CHECK(lone >= 0.15 && lone <= 0.32);
+		if (two < 0.45 || two > 0.65 || lone < 0.15 || lone > 0.32) std::cout << "    seed " << seed << ": two or more " << two << ", one adult " << lone << "\n";
+	}
+}
+
+TEST("households: families fit towns with too few homes, room to spare, no children and homes all of one size")
+{
+	for (uint32_t seed = 1; seed <= 5; seed++)
+	{
+		households crowded = households_of(with_families(census_town(2000, 300)), seed);
+		CHECK_EQUAL(crowded.overfull + crowded.alone, 0u);
+		size_t room = 0, taken = 0;
+		for (auto& home : crowded.all) { room += home.holds; taken += home.adults + home.children; }
+		CHECK_EQUAL(taken, room);
+
+		households roomy = households_of(with_families(census_town(2000, 3000)), seed);
+		CHECK_EQUAL(roomy.overfull + roomy.alone + roomy.unhoused_adults + roomy.unhoused_children, 0u);
+
+		scenario grown = with_families(census_town(2000, 900));
+		grown.ages = { { 0, 0, 60, 20, 20 } };
+		households no_children = households_of(grown, seed);
+		CHECK_EQUAL(no_children.overfull + no_children.unhoused_adults + no_children.with_children, 0u);
+
+		for (uint32_t size : { 1u, 4u, 10u })
+		{
+			households same = households_of(with_families(homes_of(2000, 2000 / size + 20, size)), seed);
+			CHECK_EQUAL(same.overfull + same.alone + same.unhoused_adults, 0u);
+			if (size > 1) CHECK_EQUAL(same.unhoused_children, 0u);
+		}
+
+		//more children than grown-ups
+		scenario young = with_families(census_town(2000, 850));
+		young.ages = { { 30, 40, 30, 0, 0 } };
+		households many_children = households_of(young, seed);
+		CHECK_EQUAL(many_children.overfull + many_children.alone, 0u);
+	}
+}
+
+TEST("households: whether a town has families is saved, and only when it has")
+{
+	auto bytes = [](const scenario& town)
+	{
+		std::string path = harness::temp_file("covidsim_life.cvsn");
+		CHECK_EQUAL(save_scenario(town, path), "");
+		std::ifstream file(path, std::ios::binary);
+		return std::string{ std::istreambuf_iterator<char>(file), {} };
+	};
+	scenario town = with_families(scenario());
+	CHECK(bytes(town).find("LIFE") != std::string::npos);
+	CHECK(bytes(scenario()).find("LIFE") == std::string::npos);
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, harness::temp_file("covidsim_life.cvsn")), "");
+	CHECK(loaded == scenario());
+	CHECK_EQUAL(save_scenario(town, harness::temp_file("covidsim_life.cvsn")), "");
+	CHECK_EQUAL(load_scenario(loaded, harness::temp_file("covidsim_life.cvsn")), "");
+	CHECK(loaded == town);
+	CHECK(describe_scenario(loaded).find("homes.families = on\n") != std::string::npos);
+}
+
+namespace
+{
+	// The census homes, with a police station, a school, a hospital and one great workplace of so many jobs.
+	scenario town_with_jobs(uint32_t people, uint32_t homes, uint32_t office_jobs)
+	{
+		scenario town = census_town(people, homes);
+		auto put = [&](building_type type, uint32_t x, uint32_t staff, uint32_t capacity)
+		{
+			scenario_building one;
+			one.type = type;
+			one.x = x;
+			one.y = 99;
+			one.staff = staff;
+			one.capacity = capacity;
+			town.buildings.push_back(one);
+		};
+		put(building_type::GENERIC_WORK, 0, office_jobs, office_jobs);
+		put(building_type::POLICE, 1, 10, 6);
+		put(building_type::PRIMARY_SCHOOL, 2, 35, 1000);
+		put(building_type::HOSPITAL, 3, 120, 200);
+		return town;
+	}
+
+	size_t homes_with_no_worker(const population_plan& plan)
+	{
+		std::vector<uint32_t> grown(plan.houses.size()), working(plan.houses.size());
+		for (auto& person : plan.people)
+		{
+			if (person.house == NOWHERE || person.age < ADULT) continue;
+			grown[(size_t)person.house]++;
+			working[(size_t)person.house] += person.staff;
+		}
+		size_t none = 0;
+		for (size_t i = 0; i < grown.size(); i++) none += grown[i] > 0 && working[i] == 0;
+		return none;
+	}
+}
+
+TEST("workforce: the asked-for shares want work, nobody else is hired, and the posts that come first are still filled")
+{
+	scenario town = town_with_jobs(10000, 4300, 8000);
+	CHECK_EQUAL(change_scenario(town, "work.share", "0.77"), "");
+	CHECK_EQUAL(change_scenario(town, "work.share_over_65", "0.12"), "");
+	for (uint32_t seed = 1; seed <= 20; seed++)
+	{
+		Places places(town);
+		rng::set_seed(seed);
+		population_plan plan = plan_population(town, places);
+		double under = 0, wanting_under = 0, over = 0, wanting_over = 0;
+		size_t hired_outside = 0, police = 0, teachers = 0, nurses = 0;
+		for (auto& person : plan.people)
+		{
+			if (person.age < ADULT) continue;
+			(person.age < 65 ? under : over)++;
+			if (person.in_workforce) (person.age < 65 ? wanting_under : wanting_over)++;
+			if (!person.staff) continue;
+			hired_outside += !person.in_workforce;
+			building_type at = places.at((size_t)person.daily_place).type;
+			police += at == building_type::POLICE;
+			teachers += at == building_type::PRIMARY_SCHOOL;
+			nurses += at == building_type::HOSPITAL;
+		}
+		CHECK(std::abs(wanting_under / under - 0.77) < 0.03);
+		CHECK(std::abs(wanting_over / over - 0.12) < 0.03);
+		CHECK_EQUAL(hired_outside, 0u);
+		CHECK_EQUAL(police, 10u);
+		CHECK_EQUAL(teachers, 35u);
+		CHECK_EQUAL(nurses, 120u);
+		CHECK(homes_with_no_worker(plan) > 0);
+	}
+}
+
+TEST("workforce: with some out of it, jobs are not handed out in the order that homes were")
+{
+	scenario town = town_with_jobs(2000, 850, 700);
+	town.ages = { { 0, 0, 60, 40, 0 } };
+	rng::set_seed(4);
+	CHECK_EQUAL(homes_with_no_worker(plan_population(town, Places(town))), 0u); //as it has always been
+	CHECK_EQUAL(change_scenario(town, "work.share_over_65", "0.5"), ""); //which puts nobody out here, as none are over 65
+	rng::set_seed(4);
+	CHECK(homes_with_no_worker(plan_population(town, Places(town))) > 85);
+}
+
+TEST("workforce: the shares are saved, and one that is not a share is refused")
+{
+	scenario town;
+	CHECK_EQUAL(change_scenario(town, "work.share", "0.77"), "");
+	CHECK_EQUAL(change_scenario(town, "work.share_over_65", "0.12"), "");
+	CHECK_EQUAL(save_scenario(town, harness::temp_file("covidsim_work.cvsn")), "");
+	scenario loaded;
+	CHECK_EQUAL(load_scenario(loaded, harness::temp_file("covidsim_work.cvsn")), "");
+	CHECK(loaded == town);
+	CHECK(describe_scenario(loaded).find("work.share = 0.77\n") != std::string::npos);
+	CHECK(describe_scenario(loaded).find("work.share_over_65 = 0.12\n") != std::string::npos);
+	for (const char* value : { "-0.1", "1.1", "nan" })
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		CHECK(!editor.set("work.share", value).empty());
+		CHECK(!editor.set("work.share_over_65", value).empty());
 	}
 }

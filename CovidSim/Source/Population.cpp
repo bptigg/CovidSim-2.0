@@ -9,6 +9,7 @@ namespace
 {
 	const uint32_t ADULT_AGE = 18;
 	const uint32_t OLDEST_STUDENT_AGE = 21;
+	const uint32_t RETIRING_AGE = 65;
 	const double GOES_TO_UNIVERSITY = 0.4; //of those old enough, where there is room
 
 	//Draws an age for everyone, following the bands in the scenario.
@@ -75,6 +76,102 @@ namespace
 		}
 	}
 
+	//The chance that a home of so many people has one child, two, or three, worked out to give the shares of real families
+	//and about the right number of children. Bigger homes go by the last row.
+	const int LARGEST_ROW = 6;
+	const double CHILDREN_IN[LARGEST_ROW + 1][3] = { {}, {}, { 0.09, 0, 0 }, { 0.53, 0.22, 0 }, { 0.11, 0.60, 0 }, { 0, 0.15, 0.59 }, { 0, 0, 0.57 } };
+	const uint32_t OLDEST_PARENT = 54, YOUNGEST_PARENT = 20;
+
+	//The same, but children are put together as brothers and sisters. How many are to live in each home is settled first,
+	//then how many of them are children, and then who.
+	void give_families(const Places& places, population_plan& plan, std::vector<uint32_t>& adults, std::vector<uint32_t>& children)
+	{
+		std::vector<uint32_t> room(plan.houses.size());
+		for (size_t i = 0; i < room.size(); i++) room[i] = places.at(plan.houses[i]).capacity;
+		std::vector<size_t> order;
+		for (size_t i = 0; i < room.size(); i++) if (room[i] > 0) order.push_back(i);
+		rng::shuffle(order);
+		//there are no more households than there are grown-ups to head them: the roomiest homes are taken first
+		if (order.size() > adults.size())
+		{
+			std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return room[a] > room[b]; });
+			order.resize(adults.size());
+			rng::shuffle(order);
+		}
+
+		std::vector<uint32_t> living(room.size()), young(room.size()), grown(room.size());
+		places_to_fill spaces;
+		for (size_t home : order) spaces.add(home, room[home]);
+		for (size_t i = 0; i < plan.people.size() && spaces.any(); i++) living[(size_t)spaces.take()]++;
+
+		uint32_t left = (uint32_t)children.size();
+		for (size_t home : order)
+		{
+			if (living[home] < 2) continue;
+			const double* chance = CHILDREN_IN[std::min<uint32_t>(living[home], LARGEST_ROW)];
+			double drawn = rng::Luck(), so_far = 0;
+			for (uint32_t many = 1; many <= 3; many++)
+			{
+				so_far += chance[many - 1];
+				if (drawn >= so_far) continue;
+				young[home] = std::min({ many, living[home] - 1, left });
+				break;
+			}
+			left -= young[home];
+		}
+		//children left over go where there are most grown-ups, and any places for children not taken go to grown-ups
+		while (left > 0)
+		{
+			uint32_t most = 0;
+			for (size_t home : order) most = std::max(most, living[home] - young[home]);
+			if (most < 2) break;
+			for (size_t home : order)
+			{
+				if (left == 0 || living[home] - young[home] != most) continue;
+				young[home]++;
+				left--;
+			}
+		}
+
+		//those of an age to be parents, and the others, each in the order they were shuffled into
+		struct queue { std::vector<uint32_t> waiting; size_t next = 0; };
+		queue parents, others;
+		for (uint32_t who : adults)
+		{
+			uint32_t age = plan.people[who].age;
+			(age >= YOUNGEST_PARENT && age <= OLDEST_PARENT ? parents : others).waiting.push_back(who);
+		}
+		auto move_in = [&](size_t home, queue& first, queue& then)
+		{
+			queue& from = first.next < first.waiting.size() ? first : then;
+			if (from.next == from.waiting.size()) return false;
+			plan.people[from.waiting[from.next++]].house = (int)home;
+			grown[home]++;
+			return true;
+		};
+		//every home has one grown-up before any has a second
+		for (size_t home : order) if (young[home] > 0) move_in(home, parents, others);
+		for (size_t home : order) if (young[home] == 0 && living[home] > 0) move_in(home, others, parents);
+		for (bool with_children : { true, false })
+		{
+			for (bool moved = true; moved;)
+			{
+				moved = false;
+				for (size_t home : order)
+				{
+					if ((young[home] > 0) != with_children || grown[home] + young[home] >= living[home]) continue;
+					moved = (with_children ? move_in(home, parents, others) : move_in(home, others, parents)) || moved;
+				}
+			}
+		}
+
+		size_t next_child = 0;
+		for (size_t home : order)
+		{
+			for (uint32_t i = 0; i < young[home] && grown[home] > 0; i++) plan.people[children[next_child++]].house = (int)home;
+		}
+	}
+
 	const uint8_t WEEKEND = (1 << (int)CONSTANTS::DAY_OF_THE_WEEK::SATURDAY) | (1 << (int)CONSTANTS::DAY_OF_THE_WEEK::SUNDAY);
 	const int DAYS_IN_WEEK = 7;
 
@@ -124,6 +221,7 @@ namespace
 		while (jobs.any() && next_adult < adults.size())
 		{
 			person_plan& person = plan.people[adults[next_adult++]];
+			if (!person.in_workforce) continue;
 			person.daily_place = jobs.take();
 			person.staff = true;
 			hired[(size_t)person.daily_place]++;
@@ -133,6 +231,7 @@ namespace
 		for (size_t i = 0; i < next_adult; i++)
 		{
 			person_plan& person = plan.people[adults[i]];
+			if (!person.staff) continue; //not everyone passed over above was looking for work
 			size_t place = (size_t)person.daily_place;
 			give_shift(places, person, place, given[place]++, hired[place]);
 		}
@@ -153,7 +252,7 @@ namespace
 		for (size_t i = from; i < adults.size() && jobs.any(); i++)
 		{
 			person_plan& person = plan.people[adults[i]];
-			if (person.daily_place != NOWHERE) continue;
+			if (person.daily_place != NOWHERE || !person.in_workforce) continue;
 			person.daily_place = jobs.take();
 			person.staff = true;
 			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++, 0); //offices: all work the same days
@@ -226,7 +325,19 @@ population_plan plan_population(const scenario& town, const Places& places)
 	rng::shuffle(adults);
 	rng::shuffle(children);
 
-	give_homes(places, plan, adults, children);
+	if (town.life.families) give_families(places, plan, adults, children);
+	else give_homes(places, plan, adults, children);
+	//Where not everyone wants work, the grown-ups are shuffled again: homes were handed out in their order, so hiring in
+	//the same order would give every home a worker before any home had two
+	if (town.life.work_share < 1 || town.life.work_share_over_65 < 1)
+	{
+		rng::shuffle(adults);
+		for (uint32_t grown : adults)
+		{
+			person_plan& person = plan.people[grown];
+			person.in_workforce = rng::Chance(person.age < RETIRING_AGE ? town.life.work_share : town.life.work_share_over_65);
+		}
+	}
 	size_t next_adult = give_jobs(town, places, plan, adults);
 	give_school_places(town, places, plan, children, adults);
 	give_other_jobs(town, places, plan, adults, next_adult);

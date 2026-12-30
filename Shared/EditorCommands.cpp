@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace
 {
@@ -276,14 +277,16 @@ namespace
 
 	void look(const scenario& town, uint32_t x, uint32_t y, std::ostream& out)
 	{
+		bool built = false;
 		for (auto& building : town.buildings)
 		{
 			if (building.x != x || building.y != y) continue;
 			out << type_name(building.type) << ", " << type_name(building.size) << ", capacity " << building.capacity << ", staff " << building.staff
 				<< (building.beds > 0 ? ", beds " + std::to_string(building.beds) : "")
 				<< (building.opens == building.closes ? ", always open" : ", open " + hours(building)) << "\n";
-			return;
+			built = true; // other homes may share the square
 		}
+		if (built) return;
 		for (size_t i = 0; i < town.stations.size(); i++)
 		{
 			auto& station = town.stations[i];
@@ -387,6 +390,7 @@ namespace
 		static const std::vector<std::pair<std::string, std::string>> all = {
 			{ "place", "place <type> <x> <y> [size] [garden] [staff=N] [capacity=N] [beds=N] [hours=09:00-17:30]" },
 			{ "fill", "fill <type> <x1> <y1> <x2> <y2> [size] [garden] [staff=N] [capacity=N] [beds=N] [hours=09:00-17:30]" },
+			{ "homes", "homes <x> <y> <3,2,1,4> [garden]" },
 			{ "change", "change <x> <y> [size=large] [garden=yes] [staff=N] [capacity=N] [beds=N] [hours=09:00-17:30]" },
 			{ "clear", "clear <x> <y> [x2 y2]" },
 			{ "station", "station <x> <y> <transport>[,transport...] [staff=N] [capacity=N]" },
@@ -465,6 +469,21 @@ namespace
 			area where{};
 			for (auto* corner : { &where.x1, &where.y1, &where.x2, &where.y2 }) *corner = in.number();
 			return editor.fill(type, where, in.details());
+		}
+		if (command == "homes")
+		{
+			uint32_t x = in.number(), y = in.number();
+			std::string list = in.word() + ",";
+			std::vector<uint32_t> capacities;
+			for (size_t from = 0, comma; (comma = list.find(',', from)) != std::string::npos; from = comma + 1) capacities.push_back(to_number(list.substr(from, comma - from)));
+			bool garden = false;
+			if (in.more())
+			{
+				if (in.word() != "garden") return "Use: " + usage->second;
+				garden = true;
+			}
+			in.done();
+			return editor.add_homes(x, y, capacities, garden);
 		}
 		if (command == "change")
 		{
@@ -805,12 +824,29 @@ std::string write_script(const scenario& town)
 	for (const std::string& command : last) say(command);
 
 	auto& list = town.buildings;
+	auto key = [](uint32_t x, uint32_t y) { return ((uint64_t)x << 32) | y; };
+	std::unordered_map<uint64_t, size_t> on_square;
+	for (auto& building : list) on_square[key(building.x, building.y)]++;
+	auto shared = [&](uint32_t x, uint32_t y) { auto found = on_square.find(key(x, y)); return found != on_square.end() && found->second > 1; };
 	for (size_t i = 0; i < list.size();)
 	{
+		if (shared(list[i].x, list[i].y))
+		{
+			//homes that share a square: those listed one after another go in one command
+			uint32_t x = list[i].x, y = list[i].y;
+			bool garden = list[i].garden;
+			std::string holds;
+			for (; i < list.size() && list[i].x == x && list[i].y == y && list[i].garden == garden; i++)
+			{
+				holds += (holds.empty() ? "" : ",") + std::to_string(list[i].capacity);
+			}
+			say("homes " + std::to_string(x) + " " + std::to_string(y) + " " + holds + (garden ? " garden" : ""));
+			continue;
+		}
 		// blocks of matching buildings, in the order fill would have made them, become one command
 		auto matches = [&](size_t at, uint32_t x, uint32_t y)
 		{
-			if (at >= list.size()) return false;
+			if (at >= list.size() || shared(x, y)) return false; // fill would replace every home on a shared square
 			scenario_building expected = list[i];
 			expected.x = x;
 			expected.y = y;

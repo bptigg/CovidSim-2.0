@@ -12,6 +12,7 @@
 #include <iterator>
 #include <set>
 #include <stdexcept>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace
@@ -771,7 +772,7 @@ namespace
 		return std::vector<decltype(&budget.rent)>{ &budget.wage_office, &budget.wage_health, &budget.wage_school, &budget.wage_police,
 			&budget.wage_transport, &budget.wage_other, &budget.wage_shop, &budget.wage_venue, &budget.rent, &budget.needs_adult,
 			&budget.needs_child, &budget.wants_adult, &budget.savings, &budget.savings_spread, &budget.cushion, &budget.sinks_in,
-			&budget.benefit, &budget.sick_pay, &budget.job_found, &budget.cut_back };
+			&budget.benefit, &budget.sick_pay, &budget.job_found, &budget.cut_back, &budget.pension };
 	}
 	void write_budget(writer& out, const scenario& town)
 	{
@@ -779,6 +780,7 @@ namespace
 		out.number((uint8_t)town.budget.on);
 		out.number(town.budget.benefit_after);
 		auto numbers = each_number_of(town.budget);
+		if (town.budget.pension == 0) numbers.pop_back(); // added later, and left out so that a town without one has the file it had
 		out.number((uint8_t)numbers.size());
 		for (const double* number : numbers) out.real(*number);
 	}
@@ -790,6 +792,25 @@ namespace
 		size_t many = in.number<uint8_t>();
 		if (many > numbers.size()) throw std::runtime_error("it uses a setting for household money this version does not know");
 		for (size_t i = 0; i < many; i++) *numbers[i] = in.real();
+	}
+
+	// How lives are arranged. Left out when every setting is usual. The numbers say how many there are, so that more can be
+	// added at the end.
+	void write_life(writer& out, const scenario& town)
+	{
+		if (town.life == life_settings()) return;
+		out.number((uint8_t)town.life.families);
+		out.number((uint8_t)2); // numbers
+		out.real(town.life.work_share);
+		out.real(town.life.work_share_over_65);
+	}
+	void read_life(reader& in, scenario& town)
+	{
+		town.life.families = in.number<uint8_t>() != 0;
+		double* const known[] = { &town.life.work_share, &town.life.work_share_over_65 };
+		size_t many = in.number<uint8_t>();
+		if (many > std::size(known)) throw std::runtime_error("it uses a setting for how people live that this version does not know");
+		for (size_t i = 0; i < many; i++) *known[i] = in.real();
 	}
 
 	const section SECTIONS[] = {
@@ -819,6 +840,7 @@ namespace
 		{ "APRV", write_approval, read_approval },
 		{ "CRIM", write_crime, read_crime },
 		{ "MONY", write_budget, read_budget },
+		{ "LIFE", write_life, read_life },
 	};
 
 	// The settings that can be read and changed by name.
@@ -1071,6 +1093,10 @@ namespace
 			SETTING("money.sick_pay", budget.sick_pay),
 			SETTING("money.job_found", budget.job_found),
 			SETTING("money.cut_back", budget.cut_back),
+			SETTING("money.pension", budget.pension),
+			SETTING("homes.families", life.families),
+			SETTING("work.share", life.work_share),
+			SETTING("work.share_over_65", life.work_share_over_65),
 			SETTING("approval", approval.on), // after the others: some are only checked against each other when it is on
 			SETTING("crime.offences", crime.offences),
 			SETTING("crime.breaches", crime.breaches),
@@ -1245,6 +1271,11 @@ std::string check_scenario(const scenario& town)
 	std::string budget_problem = check_budget(town.budget);
 	if (!budget_problem.empty()) return budget_problem;
 
+	for (double share : { town.life.work_share, town.life.work_share_over_65 })
+	{
+		if (!between(share, 0, 1)) return "The share who want work needs to be between 0 and 1.";
+	}
+
 	std::string crime_problem = check_crime(town.crime);
 	if (!crime_problem.empty()) return crime_problem;
 
@@ -1298,21 +1329,32 @@ std::string check_scenario(const scenario& town)
 		if (!problem.empty()) return problem;
 	}
 
-	std::unordered_set<uint64_t> used;
-	auto taken = [&used](uint32_t x, uint32_t y) { return !used.insert(((uint64_t)x << 32) | y).second; };
+	// What is on each square: the first building there, or nothing for a station. Only homes can share one, and only
+	// plain ones, so that "homes" can write them down again.
+	std::unordered_map<uint64_t, const scenario_building*> used;
+	auto plain_home = [](const scenario_building& one)
+	{
+		return one.type == building_type::HOUSE && one.size == building_size::MEDIUM && one.staff == 0 && one.opens == 0 && one.closes == 0;
+	};
 	for (auto& building : town.buildings)
 	{
 		if (building.type >= building_type::COUNT || building.size >= building_size::COUNT) return "A building has an unknown type or size.";
 		if (building.type == building_type::PRISON) return "A prison is not put on the map: a town with police has one anyway (see prison.on).";
 		if (!on_grid(building.x, building.y)) return "A building is outside the town.";
-		if (taken(building.x, building.y)) return "Two things are on the same square.";
+		auto [there, alone] = used.emplace(((uint64_t)building.x << 32) | building.y, &building);
+		if (!alone)
+		{
+			if (there->second->type != building_type::HOUSE || building.type != building_type::HOUSE)
+				return "Two things are on the same square. Only homes can share a square.";
+			if (!plain_home(*there->second) || !plain_home(building)) return "Homes that share a square cannot have staff, hours or a size of their own.";
+		}
 		if (building.beds > 0 && building.type != building_type::HOSPITAL) return "Only a hospital has beds.";
 		if (building.opens > MINUTES_IN_DAY || building.closes > MINUTES_IN_DAY) return "A building opens or closes after the end of the day.";
 	}
 	for (auto& station : town.stations)
 	{
 		if (!on_grid(station.x, station.y)) return "A station is outside the town.";
-		if (taken(station.x, station.y)) return "Two things are on the same square.";
+		if (!used.emplace(((uint64_t)station.x << 32) | station.y, nullptr).second) return "Two things are on the same square.";
 		if (station.types.empty() || station.types.size() > (size_t)transport_type::COUNT) return "A station needs between one and four types of transport.";
 		for (auto type : station.types) if (type >= transport_type::COUNT) return "A station has an unknown type of transport.";
 	}
