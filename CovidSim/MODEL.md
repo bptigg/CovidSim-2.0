@@ -657,6 +657,8 @@ grown-ups at home. Those in prison, or waiting to go, are not paid. A pension is
 how long a home has had none, and then makes up only what the pension falls short of. The money comes from nowhere: there
 is no tax. It is off, at 0, unless a town asks.
 
+**Benefits.** With `benefits.on`, the single benefit above is not paid, and those under "Benefits" below are.
+
 `money.csv` has a line a day. "Outings cut" counts the times someone thought better of going, and "pension", the last
 column, is what was paid in pensions.
 
@@ -664,6 +666,87 @@ column, is what was paid in pensions.
 their home's food bill. Everyone over 65 who has a job goes on working. Guards are paid by the week they began with,
 whatever their rota does. Someone newly hired at a hospital does not change the number of hospital staff that protective
 equipment is counted by, or the order of vaccination.
+
+## Benefits
+
+Off unless a scenario asks (`set benefits.on on`), and they count only with household budgets. With them off every file is
+as it was. They take the place of `money.benefit`, and each can be switched off alone: `benefits.low_pay`,
+`benefits.child`, `benefits.lost_job` and `benefits.pension_top_up`.
+
+**The unit** is an average day's pay after tax, which is taken to be 130.35 pounds: the full-time median of April 2026,
+811.20 pounds a week [3], less income tax [4] and National Insurance [5], over 5 days. The model has no tax, so its pay is
+take-home pay. Every rate is for a calendar day. The sources were read by whoever planned this and not checked again when
+it was built.
+
+| Setting (`benefits.` and) | Usual value | Real figure it comes from |
+|---|---|---|
+| `single`, `couple` | 0.107, 0.168 | Universal credit, 25 and over: 424.90 and 666.97 pounds a month [6] |
+| `further_adult` | 0.107 | **Guess**: as much as someone alone |
+| `per_child` | 0.077 | 303.94 pounds a month [6], for every child since April 2026 [7] |
+| `rent_share` | 1 | **Guess**: rent is paid in full. Real help is often capped |
+| `work_allowance` | 0.108 | 427 pounds a month, for homes with children [8] |
+| `taper` | 0.55 | 55p in the pound [8] |
+| `savings_from`, `savings_to` | 46, 123 | 6,000 and 16,000 pounds [6] |
+| `savings_count` | 0.00057 | 4.35 pounds a month for each 250 pounds over [6] |
+| `averaged_over` | 30 days | **Guess**, standing for monthly assessment |
+| `claimed_by` | 1 | **Guess**: every home claims what it can |
+| `first_child`, `next_child` | 0.030, 0.020 | Child benefit, 27.05 and 17.90 pounds a week [9]; the page gives no tax year |
+| `claw_from`, `claw_to` | 1.013, 1.351 | 60,000 and 80,000 pounds a year [10]. These are before tax, and are kept as they are |
+| `lost_job_pay`, `lost_job_days` | 0.105, 182 | 95.55 pounds a week for 182 days [11] |
+| `old_single`, `old_couple` | 0.261, 0.398 | Pension credit and the like, 238.00 and 363.25 pounds a week [6] |
+
+**Each midnight** each home's benefits are worked out from the facts of that day. The dead, and whoever is in prison or
+waiting to go, are left out of the claim, though those inside still count in the home's food bill.
+- **Low pay**, as universal credit, for a home with anyone of 18 to 64, in work or not: the allowance for its grown-ups of
+  that age, plus `per_child` for each child, plus `rent_share` of the rent times the share of its grown-ups who are under
+  65; less `taper` of the pay above the work allowance (which only a home with children has), less any lost job pay, less
+  `savings_count` of the savings above `savings_from`. Never below nothing, and nothing with savings above `savings_to`.
+- **Child benefit** for every home with children: `first_child`, and `next_child` for each further one. It shrinks evenly to
+  nothing as the best paid's daily pay goes from `claw_from` to `claw_to`. On the wages as they are **it is taken from
+  nobody**: the best paid earn 1.2 for a day worked, about 0.86 averaged over the week.
+- **Lost job pay** for whoever lost a job during the run, is 18 to 64 and still without one, for up to `lost_job_days`.
+- **Pension top-up** for a home with nobody under 65: up to `old_single`, or `old_couple` for two or more, plus the rent,
+  less its pensions and pay. In the town of 10,000 it is paid to about 700 homes, about 70 a day in all, because a pension
+  of 1.1 times a pensioner's own needs, 0.462 for someone alone, is below 0.261 plus a rent of 0.3.
+
+Pay means wages, sick pay and furlough, and both low pay and child benefit go by its average over `averaged_over` days.
+Judged day by day every worker would look jobless on a day off. The average starts at each home's usual pay, so after a job
+is lost the help builds over about a month, much as a real first payment takes about 5 weeks [12]. Whether a home claims is
+drawn once, by looked-up luck, and holds for every benefit. What a home gets on the first day is part of what it is used to.
+
+**Governments.** A government's orders say of each benefit what its full rate, before anything is taken off, is multiplied
+by and what is added to it, and it is told what benefits cost on the day that ended. A change is first paid at the next
+midnight, and does not count as a change of orders for trust. The rules change them only by lockdown level:
+`government.low_pay_at` (1 to 3, or 0 for never) and `government.low_pay_extra`, and the same for `child`, `lost_job` and
+`pension_top_up`. `low_pay_extra` is 0.022, the 20 pounds a week added in the pandemic [13]. The other three extras are 0,
+so give them a figure as well as a level. A government cannot switch on a benefit that the scenario has off.
+
+`benefits.csv`, written only with benefits on, has a line a day: what each came to and how many homes had it, and the
+child benefit that high pay took off. The total is in the `benefit` column of `money.csv` as before.
+
+**What it shows, and what it does not.** It shows that the town can be solvent, not that real poverty is as low as it is
+here. The allowance (0.107) happens to nearly match the need chosen for the town (0.12), and the rent is paid whatever it
+is, so passing is partly built in. In a trial with only 80 in 100 of the rent paid, 3 to 4 homes in 100 were desperate
+after 60 days and 5.1 after a year. The money comes from nowhere until there is tax. Nobody is worse off for not working,
+because looking for work takes no account of money. A real couple of mixed age makes one claim, not the split one here.
+Left out: disability, the benefit cap, rates for those under 25, help with council tax, and sanctions.
+
+**Sources.**
+[1] [Universal Credit statistics, August 2026](https://www.gov.uk/government/statistics/universal-credit-statistics-29-april-2013-to-13-august-2026/universal-credit-quarterly-statistics-29-april-2013-to-13-august-2026) ·
+[2] [Households, ONS 2025](https://www.ons.gov.uk/peoplepopulationandcommunity/birthsdeathsandmarriages/families/bulletins/familiesandhouseholds/2025) ·
+[3] [Earnings, ONS 2026](https://www.ons.gov.uk/employmentandlabourmarket/peopleinwork/earningsandworkinghours/bulletins/annualsurveyofhoursandearnings/2026) ·
+[4] [Income tax](https://www.gov.uk/income-tax-rates) ·
+[5] [National Insurance](https://www.gov.uk/government/publications/rates-and-allowances-national-insurance-contributions/rates-and-allowances-national-insurance-contributions) ·
+[6] [Benefit rates 2026-27](https://www.gov.uk/government/publications/benefit-and-pension-rates-2026-to-2027/proposed-benefit-and-pension-rates-2026-to-2027) ·
+[7] [Citizens Advice](https://www.citizensadvice.org.uk/benefits/universal-credit/claiming/check-how-universal-credit-is-changing-in-2026/) ·
+[8] [Wages and universal credit](https://www.gov.uk/universal-credit/how-your-wages-affect-your-payments) ·
+[9] [Child Benefit](https://www.gov.uk/child-benefit/what-youll-get) ·
+[10] [High income charge](https://www.gov.uk/child-benefit-tax-charge) ·
+[11] [New Style JSA](https://www.gov.uk/jobseekers-allowance/what-youll-get) ·
+[12] [First payment](https://www.gov.uk/universal-credit/how-youre-paid) ·
+[13] [The 20 pound uplift, 2021 regulations](https://legislation.gov.uk/uksi/2021/313/pdfs/uksiem_20210313_en.pdf).
+Sources 1 and 2 are for comparison: 7.2 million households on universal credit, about a quarter of all, at an average of
+1,090 pounds a month. In the town of 10,000 low pay help goes to about a third of homes, at about 1,000 pounds a month.
 
 ## Crime
 
@@ -927,23 +1010,26 @@ guess. The median journey to work or school is about 1.0 km in a straight line, 
 **Money** is off, as is approval, crime and government: each study turns on its own. What they need is filled in ready: the
 prison has 40 places, 14 of them for outsiders, and 15 guards (139 in 100,000 are inside in England and Wales). Rent is
 0.3 a day and needs 0.12 for a grown-up and 0.06 for a child, with wants of 0.15, lower than the model's usual values.
-These were chosen by the project's owner, so that one wage could pay a home's way, and nobody has measured them. It does
-not do so for every home: pay comes only for days worked, about five in seven, so a shop or venue wage comes to about half
-a unit a day, and two grown-ups with no children already need 0.54. There is no top-up for low pay.
+These were chosen by the project's owner, so that one wage could pay a home's way, and nobody has measured them. On wages alone
+it does not do so for every home: pay comes only for days worked, about five in seven, so a shop or venue wage comes to about half
+a unit a day, and two grown-ups with no children already need 0.54. Benefits, below, make up the rest.
 
-**The money check: FAILED.** With household budgets on and nobody infected, the town was run for 60 days. To pass, under
-5% of homes may be desperate at the end, and no more than 1 point above day 30.
+**The money check: PASSED, with benefits.** The town has `benefits.on on`, which counts only when a study turns budgets
+on. With budgets on and nobody infected, under 5% of homes may be desperate at day 59, the last day counted, and no more
+than 1 point above day 30. Money alone, which steps in a second what the whole town takes many minutes over:
 
-| Seed | Desperate, day 30 | Desperate, day 59 (the last) |
-|---|---|---|
-| 1 | 9.2% | 12.6% |
-| 2 | 7.7% | 11.7% |
-| 3 | 8.6% | 12.3% |
+| Seed | Desperate, day 30 | Desperate, day 59 | With low pay help off, day 59 |
+|---|---|---|---|
+| 1 | 0.2% | 0.7% | 12.8% |
+| 2 | 0.1% | 0.4% | 11.9% |
+| 3 | 0.3% | 0.7% | 12.6% |
 
-Most of the desperate homes have nobody in work: 86 to 87% of them at day 59 on seeds 1 and 2 (seed 3 was not broken
-down). Homes made up only of people of 65 and over are not among them. The benefit gives a home with no pay half its
-needs, after a week, so once its savings are gone it goes short. **The town is not solvent, so do not use it to study
-money or businesses until this is fixed.**
+Over 10 seeds the average was 0.57% at day 59, 0.88% at day 120 and 0.93% at day 365 (0.66 to 1.13), so it levels off.
+Without benefits, on seeds 1 to 3, it was 11.7 to 12.6% at day 59: most of the desperate homes then had nobody in work,
+and pay comes only for days worked, so that a shop or venue wage is about half a unit a day where two grown-ups with no
+children need 0.54. It is low pay help that mends this; child benefit alone does not. At day 59 low pay help comes to 338
+to 358 a day to 1,345 to 1,438 homes and child benefit to 53 to 57 a day to 1,197 to 1,307.
+The whole simulator, run for 60 days on seeds 1 to 3, gives the same shares desperate at days 30 and 59.
 
 **What it is not.**
 - Nobody commutes in or out: everyone who works, works in the town. Real small towns send many out.
