@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <set>
 #include <sstream>
@@ -9,6 +10,7 @@
 
 #include "Editor.h"
 #include "EditorCommands.h"
+#include "Money.h"
 #include "Places.h"
 #include "Population.h"
 #include "Random.h"
@@ -125,6 +127,27 @@ TEST("base town: everyone is housed, every child has a school place, jobs are fi
 		std::nth_element(away.begin(), away.begin() + (std::ptrdiff_t)(away.size() / 2), away.end());
 		double median = away.empty() ? 0 : away[away.size() / 2];
 		CHECK(median >= 0.8 && median <= 2.0);
+	}
+}
+
+//Money alone, which steps in a moment what the whole town would take an hour over. No one is ill, and nothing is shut.
+TEST("base town: with household budgets on, benefits leave under 3 in 100 homes desperate after two months")
+{
+	scenario town = base_town();
+	CHECK(town.benefits.on);
+	town.budget.on = true;
+	Places places(town);
+	for (uint32_t seed = 1; seed <= 3; seed++)
+	{
+		rng::set_seed(seed);
+		population_plan plan = plan_population(town, places);
+		std::vector<std::shared_ptr<Agent>> agents;
+		for (size_t i = 0; i < plan.people.size(); i++) agents.push_back(std::make_shared<Agent>());
+		Money money(town.money, plan, town.budget, &places, seed, town.benefits);
+		for (uint32_t day = 0; day < 59; day++) money.end_the_day(places, (CONSTANTS::DAY_OF_THE_WEEK)(day % 7), agents);
+		double share = 100.0 * money.today().homes_desperate / (double)plan.houses.size();
+		std::cout << "    seed " << seed << ": " << share << " in 100 desperate at day 59\n";
+		CHECK(share < 3);
 	}
 }
 

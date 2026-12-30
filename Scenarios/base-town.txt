@@ -14,6 +14,7 @@ set money.rent 0.3
 set money.needs_adult 0.12
 set money.needs_child 0.06
 set money.wants_adult 0.15
+set benefits.on on
 set cars.owned 0.78
 set meet_ups 0.3
 set travel.leave_in_time on
