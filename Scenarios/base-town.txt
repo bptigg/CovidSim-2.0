@@ -650,14 +650,24 @@ stop "Cross 2" 10 10
 stop "Cross 2" 3 17
 road "East 0" road 0 0 20 0
 road "North 0" road 0 0 0 20
+road "East 2" street 0 2 20 2
+road "North 2" street 2 0 2 20
 road "East 4" street 0 4 20 4
 road "North 4" street 4 0 4 20
-road "East 8" street 0 8 20 8
-road "North 8" street 8 0 8 20
+road "East 6" street 0 6 20 6
+road "North 6" street 6 0 6 20
+road "East 8" road 0 8 20 8
+road "North 8" road 8 0 8 20
+road "East 10" street 0 10 20 10
+road "North 10" street 10 0 10 20
 road "East 12" street 0 12 20 12
 road "North 12" street 12 0 12 20
+road "East 14" street 0 14 20 14
+road "North 14" street 14 0 14 20
 road "East 16" road 0 16 20 16
 road "North 16" road 16 0 16 20
+road "East 18" street 0 18 20 18
+road "North 18" street 18 0 18 20
 road "East 20" street 0 20 20 20
 road "North 20" street 20 0 20 20
 car-park 11 11 spaces=100

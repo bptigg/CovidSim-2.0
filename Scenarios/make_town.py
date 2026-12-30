@@ -251,7 +251,7 @@ def build(people, per_square, spacing):
 
 
 HOMES_PER_SQUARE = 24  # about 37 dwellings to the hectare, which makes the town about 1.7 km across
-ROAD_SPACING = 4  # squares from one road or street to the next
+ROAD_SPACING = 2  # squares from one road or street to the next; fewer streets leave too little room to park
 
 
 def main():
