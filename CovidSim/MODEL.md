@@ -874,6 +874,65 @@ no air passes between cells; two to a cell; and the air of a hospital ward.
 `prison.csv` has each day and `prison sentences.csv` each sentence. "Turned away" counts prisoners who needed a bed and
 found none; "turned away while an outsider had a bed" counts anyone in the town.
 
+## The base town
+
+`Scenarios/base-town.txt` is one English town of 10,000, meant for business economics and for calibration to stand on.
+`Scenarios/make_town.py` writes it, and the file is never edited by hand:
+
+```
+cd Scenarios && python3 make_town.py --people 10000 > base-town.txt
+cvsn edit base-town.cvsn < Scenarios/base-town.txt
+```
+
+The same arguments give the same bytes on every machine. `--people` takes 2,000 to 100,000, and the number of places
+follows it. A town smaller than 10,000 has one of each kind at least, made smaller where less than one is its share.
+`--homes-per-square` and `--road-spacing` change the layout. The market town of 600 stays as it was, for quick tests.
+
+| In the town of 10,000 | Number | Staff each | Where the figure comes from |
+|---|---|---|---|
+| Homes of 1, 2, 3, 4, 5 and 6 people, in 100: 30, 34, 16, 13, 4, 3 | 4,239 | | Census 2021, England and Wales |
+| Nurseries, for 95 children | 8 | 15 | Guess; the model sends every under-5 |
+| Primary schools, 300 places | 3 | 35 | Average of 272 pupils (DfE, 2024-25); staff guessed |
+| Secondary school, 720; sixth form, 320 | 1 each | 80; 40 | Guess: the real average is 1,062, but the town has about 580 pupils |
+| Hospital, 24 beds | 1 | 120 | 2.4 beds per 1,000 in the UK (BMA); staff guessed |
+| Police station, 6 cells | 1 | 10 | From officers in local policing, England and Wales, 2026 |
+| Pubs, cafes, restaurants | 5, 6, 9 | 12, 8, 12 | 5.4, 5.4 and 5.6 per 10,000 (whito.co.uk), extra restaurants standing for takeaways; staff guessed |
+| Supermarkets; shops | 2; 45 | 100; 8 | Guess. Retail and wholesale are 15.0% of workers (ONS), a little more than these 560 jobs |
+| Cinema; places of worship | 1; 6 | 20; 4 | Guess |
+| Parks, playgrounds, sports grounds, nature reserve | 4, 5, 2, 1 | none | Guess |
+| Offices, factories, surgeries, care homes (`work`) | 144 | 4 to 120 | What is left of the jobs; the sizes are guessed |
+| Bus stops, a station with trains, bus lines | 8, 1, 3 | 2; 4 | Guess |
+
+**Jobs and people.** There are 4,640 jobs: 57.1% of over-16s in English towns of 5,000 to 20,000 work (ONS, Census 2021).
+Of grown-ups under 65, 77% want work, and of those 65 and over 12% (about 75% of 16 to 64s work, GOV.UK 2026; about 12%
+of over-65s, worked out from ONS 2022). Those of 65 and over without work draw a pension of 1.1 times their own needs
+(guess). Children live with their brothers and sisters: of homes with children about 55% have two or more (ONS families,
+2025).
+
+**Layout.** 24 homes to a square of 80 metres, about 37 dwellings to the hectare, so that the town is 21 squares, 1.7 km,
+across: England's built-up areas hold roughly 36 people to the hectare, a figure worked out from ONS and England's
+population as remembered, and so a guess. Buildings stand on squares with a road through them as well as between roads. A
+road or street runs every second square each way; with fewer, one car in eleven had nowhere to be kept. Shops, pubs and
+the police are in the middle, three clusters of four shops are among the homes, schools and parks are spread about, the
+big workplaces are on the west side and the car parks in the centre. 78 households in 100 have a car. All the layout is a
+guess. The median journey to work or school is about 1.0 km in a straight line, and one in ten is over 1.55 km.
+
+**Money** is off, as is approval, crime and government: each study turns on its own. What they need is filled in ready: the
+prison has 40 places, 14 of them for outsiders, and 15 guards (139 in 100,000 are inside in England and Wales). Rent is
+0.3 a day and needs 0.12 for a grown-up and 0.06 for a child, with wants of 0.15, lower than the model's usual values so
+that one wage can pay a home's way. These were chosen by the project's owner, and nobody has measured them.
+
+**What it is not.**
+- Nobody commutes in or out: everyone who works, works in the town. Real small towns send many out.
+- Its one hospital stands for a share of a bigger one that serves several towns. Its beds will run out in a big outbreak.
+- `outside_the_home` has not been fitted again for this town. At its usual value the calibrate tool gave an R0 of about
+  7 for a trial town of this size, against about 3 for the market town, so **do not use this town for infection results
+  until calibration is done**.
+- Ages are even within each band, so there are as many people of 95 as of 66, which overstates deaths.
+- Friends are picked from the whole town, not the street or the school.
+- Nearby homes may see and burgle each other more than in a town with one home to a square, so crime rates need fitting
+  again.
+
 ## What is deliberately left out
 
 Air flow within a room, droplet sizes, surfaces, wind and which way people are facing. Each would cost work every
