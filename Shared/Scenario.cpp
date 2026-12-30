@@ -477,7 +477,12 @@ namespace
 	void write_government(writer& out, const scenario& town)
 	{
 		const government_settings& government = town.government;
-		if (government == government_settings()) return;
+		//what it does with benefits is saved with them, so does not count here
+		government_settings without = government;
+		const government_settings usual;
+		std::copy(std::begin(usual.benefit_at), std::end(usual.benefit_at), without.benefit_at);
+		std::copy(std::begin(usual.benefit_extra), std::end(usual.benefit_extra), without.benefit_extra);
+		if (without == government_settings()) return;
 		out.number((uint8_t)government.model);
 		out.number((uint8_t)government_settings::LEVELS);
 		for (double cases : government.cases_for_level) out.real(cases);
@@ -828,9 +833,15 @@ namespace
 	{
 		return std::vector<decltype(&b.averaged_over)>{ &b.averaged_over, &b.lost_job_days };
 	}
+	bool usual_benefit_orders(const government_settings& government)
+	{
+		const government_settings usual;
+		return std::equal(std::begin(usual.benefit_at), std::end(usual.benefit_at), government.benefit_at)
+			&& std::equal(std::begin(usual.benefit_extra), std::end(usual.benefit_extra), government.benefit_extra);
+	}
 	void write_benefits(writer& out, const scenario& town)
 	{
-		if (town.benefits == benefit_settings()) return;
+		if (town.benefits == benefit_settings() && usual_benefit_orders(town.government)) return;
 		auto switches = switches_of(town.benefits);
 		out.number((uint8_t)switches.size());
 		for (const bool* on : switches) out.number((uint8_t)*on);
@@ -840,6 +851,9 @@ namespace
 		auto wholes = wholes_of(town.benefits);
 		out.number((uint8_t)wholes.size());
 		for (const uint32_t* whole : wholes) out.number(*whole);
+		out.number((uint8_t)benefit_settings::COUNT); // and what the government does with each
+		for (uint32_t level : town.government.benefit_at) out.number((uint8_t)level);
+		for (double extra : town.government.benefit_extra) out.real(extra);
 	}
 	void read_benefits(reader& in, scenario& town)
 	{
@@ -856,6 +870,10 @@ namespace
 		many = in.number<uint8_t>();
 		if (many > wholes.size()) throw unknown();
 		for (size_t i = 0; i < many; i++) *wholes[i] = in.number<uint32_t>();
+		many = in.number<uint8_t>();
+		if (many > benefit_settings::COUNT) throw unknown();
+		for (size_t i = 0; i < many; i++) town.government.benefit_at[i] = in.number<uint8_t>();
+		for (size_t i = 0; i < many; i++) town.government.benefit_extra[i] = in.real();
 	}
 
 	const section SECTIONS[] = {
@@ -1071,6 +1089,14 @@ namespace
 			SETTING("government.shut_schools_at", government.measure_at[(size_t)measure::SHUT_SCHOOLS]),
 			SETTING("government.work_from_home_at", government.measure_at[(size_t)measure::WORK_FROM_HOME]),
 			SETTING("government.stay_at_home_at", government.measure_at[(size_t)measure::STAY_AT_HOME]),
+			SETTING("government.low_pay_at", government.benefit_at[(size_t)benefit::LOW_PAY]),
+			SETTING("government.low_pay_extra", government.benefit_extra[(size_t)benefit::LOW_PAY]),
+			SETTING("government.child_at", government.benefit_at[(size_t)benefit::CHILD]),
+			SETTING("government.child_extra", government.benefit_extra[(size_t)benefit::CHILD]),
+			SETTING("government.lost_job_at", government.benefit_at[(size_t)benefit::LOST_JOB]),
+			SETTING("government.lost_job_extra", government.benefit_extra[(size_t)benefit::LOST_JOB]),
+			SETTING("government.pension_top_up_at", government.benefit_at[(size_t)benefit::PENSION_TOP_UP]),
+			SETTING("government.pension_top_up_extra", government.benefit_extra[(size_t)benefit::PENSION_TOP_UP]),
 			SETTING("government.compliance", government.compliance),
 			SETTING("government.testing_finds", government.testing_finds),
 			SETTING("government.reports_take", government.reports_take),

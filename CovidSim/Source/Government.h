@@ -26,6 +26,17 @@ struct situation
 	double vaccinated = 0;        // share of people who have had a dose
 	bool vaccine_ready = false;
 	double public_anger = 0;      // 1 less average approval, at the weekly poll a week ago; 0 until one is in, or with approval off
+	double benefit_cost = 0;      // paid out in benefits on the day that ended, in days' pay; 0 with benefits off
+};
+
+// What is ordered of one benefit: its full rate, before anything is taken off, is multiplied and then added to.
+struct benefit_order
+{
+	double times = 1;
+	double extra = 0; // a day
+
+	double of(double full) const { return full * times + extra; }
+	bool operator==(const benefit_order&) const = default;
 };
 
 // What is in force until the government next speaks.
@@ -34,6 +45,7 @@ struct orders
 	uint32_t level = 0; // for the record; what follows from it is spelt out below
 	bool in_force[government_settings::MEASURES] = {};
 	bool vaccinate = false;
+	benefit_order benefits[benefit_settings::COUNT]; // in the order of the enum; as the scenario has them unless said
 
 	bool has(measure what) const { return in_force[(size_t)what]; }
 	bool operator==(const orders&) const = default;

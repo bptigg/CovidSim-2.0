@@ -487,8 +487,12 @@ void Simulation::step()
 	}
 
 	take_the_mood(today); //before the government speaks, so that what people think today is about yesterday
+	//What benefits came to is what the government hears of them, and what it orders of them is paid from the next midnight
+	bool paying = money != nullptr && money->benefits();
+	if (governance != nullptr && paying) governance->set_benefit_cost(money->today().benefit);
 	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	else wear_masks_unasked();
+	if (governance != nullptr && paying) money->set_orders(governance->in_force());
 	//After the government has spoken, so that today's rules are the ones broken. It looks at the town and changes nothing.
 	if (crime != nullptr)
 	{

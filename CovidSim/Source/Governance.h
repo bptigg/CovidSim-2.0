@@ -51,6 +51,8 @@ public:
 	void pass_a_minute(uint32_t minute_count, Places& places, const std::vector<std::shared_ptr<Agent>>& agents);
 
 	const orders& in_force() const { return m_orders; }
+	// What the government is to be told that benefits came to. Say before pass_a_minute on the first minute of a day.
+	void set_benefit_cost(double cost) { m_today.benefit_cost = cost; }
 	const situation& what_it_knows() const { return m_today; } // as it was told at the start of the day
 
 	// What Behaviour asks. Shut doors are shut to everyone; the rest is up to whoever does as they are told.

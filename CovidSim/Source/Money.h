@@ -65,6 +65,8 @@ public:
 
 	// Benefits count only with budgets, and then take the place of money.benefit.
 	bool benefits() const { return budgets() && m_benefits.on; }
+	// What the government has ordered of them, from the next midnight that money is counted.
+	void set_orders(const orders& ordered) { m_orders = ordered; }
 
 	// Call once a day at midnight, before the government speaks, with the day of the week that has just ended.
 	// Those kept from work are whom crime has hurt, or burnt out: they lose the day where it is not paid for.
@@ -142,6 +144,7 @@ private:
 	std::vector<double> m_average_pay, m_average_own;
 	std::vector<uint32_t> m_lost_job_days;
 	uint32_t m_seed = 0;
+	orders m_orders; // the latest, of which only what they say of benefits counts here
 	uint32_t m_days_ended = 0, m_jobs_lost = 0;
 	double m_not_paid = 0;
 	money_day m_today;

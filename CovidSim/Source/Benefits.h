@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "BenefitSettings.h"
+#include "Government.h"
 
 // One home as a claim sees it. Whoever is dead or held counts for nothing.
 struct benefit_home
@@ -29,4 +30,5 @@ struct benefit_sums
 	double total() const;
 };
 
-benefit_sums benefits_for(const benefit_settings& benefits, const benefit_home& home);
+// What a government has ordered of them changes the full rates; it cannot switch on one that the scenario has off.
+benefit_sums benefits_for(const benefit_settings& benefits, const benefit_home& home, const orders& ordered = {});

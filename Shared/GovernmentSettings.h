@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <string>
 
+#include "BenefitSettings.h"
+
 // Who governs. A trained network may be added at the end later, and compared with the rules on the same town.
 enum class government_model : uint8_t
 {
@@ -80,6 +82,12 @@ struct government_settings
 	double vaccine_against_catching = 0.6;
 	double vaccine_against_illness = 0.8; // of those who catch it anyway, how many fewer need a bed or die
 	uint32_t vaccine_takes = 14;        // days from the jab until it works
+
+	// Benefits, in the order of the enum: the level at which each is raised, 0 for never, and what is added a day to its
+	// full rate while it is. Only the first figure has a source: the 20 pounds a week added to universal credit in the
+	// pandemic. These are saved with the benefits, not with the government.
+	uint32_t benefit_at[benefit_settings::COUNT] = {};
+	double benefit_extra[benefit_settings::COUNT] = { 0.022, 0, 0, 0 };
 
 	bool operator==(const government_settings&) const = default;
 };

@@ -311,7 +311,7 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 				claimant[i].rent = has_a_house[i] ? m_budget.rent : 0;
 				claimant[i].savings = home.savings;
 				claimant[i].pension = pensions[i];
-				benefit_sums sums = benefits_for(m_benefits, claimant[i]);
+				benefit_sums sums = benefits_for(m_benefits, claimant[i], m_orders);
 				home.benefit = sums.total();
 				today.benefit += home.benefit;
 				today.clawed_back += sums.clawed_back;

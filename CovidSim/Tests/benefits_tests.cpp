@@ -8,6 +8,7 @@
 #include "harness.h"
 
 #include "Benefits.h"
+#include "Simulation.h"
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Scenario.h"
@@ -258,4 +259,157 @@ TEST("benefits: nothing is paid when they are off, and each can be switched off 
 		CHECK(benefits_for(usual(), home).of(which) > 0);
 		CHECK_EQUAL(benefits_for(benefits, home).of(which), 0.0);
 	}
+}
+
+TEST("benefits: what a government orders changes the full rate, before anything is taken off")
+{
+	orders ordered;
+	ordered.benefits[(size_t)LOW].extra = 0.022;
+	CHECK(near(benefits_for(usual(), housed(1), ordered).of(LOW), 0.429));
+	benefit_home earning = housed(1);
+	earning.average_pay = 0.76; //0.418 comes off, which the rise brings back within reach
+	CHECK_EQUAL(benefits_for(usual(), earning).of(LOW), 0.0);
+	CHECK(near(benefits_for(usual(), earning, ordered).of(LOW), 0.429 - 0.418));
+	CHECK_EQUAL(benefits_for(usual(), housed(0, 1), ordered).of(LOW), 0.0); //nothing for a home that could not claim
+
+	ordered = orders();
+	benefit_home family = housed(1, 0, 1);
+	family.lost_job = 1;
+	for (benefit which : { LOW, CHILD, LOST, TOP_UP }) ordered.benefits[(size_t)which] = { 2, 0.01 };
+	benefit_sums sums = benefits_for(usual(), family, ordered);
+	CHECK(near(sums.of(CHILD), 0.07));
+	CHECK(near(sums.of(LOST), 0.22));
+	CHECK(near(sums.of(LOW), (0.107 + 0.077 + 0.3) * 2 + 0.01 - 0.22));
+	CHECK(near(benefits_for(usual(), housed(0, 1), ordered).of(TOP_UP), 0.261 * 2 + 0.01 + 0.3));
+	CHECK_EQUAL(benefits_for(usual(), housed(2), ordered).of(LOST), 0.0); //nobody there lost a job
+	for (benefit which : { LOW, CHILD, LOST, TOP_UP }) ordered.benefits[(size_t)which] = { 0, -1 };
+	CHECK_EQUAL(benefits_for(usual(), family, ordered).total(), 0.0); //never below nothing
+	ordered.benefits[(size_t)LOW] = { 1, 5 };
+	CHECK_EQUAL(benefits_for(benefit_settings(), family, ordered).total(), 0.0); //off is off
+}
+
+namespace
+{
+	const std::vector<std::pair<std::string, std::string>> ORDER_CHANGES = {
+		{ "government.low_pay_at", "1" }, { "government.low_pay_extra", "0.031" }, { "government.child_at", "2" },
+		{ "government.child_extra", "0.032" }, { "government.lost_job_at", "3" }, { "government.lost_job_extra", "-0.033" },
+		{ "government.pension_top_up_at", "1" }, { "government.pension_top_up_extra", "0.034" },
+	};
+}
+
+TEST("benefits: what a government is to do with them is saved with them, and not with the government")
+{
+	survives(ORDER_CHANGES);
+	scenario_editor editor;
+	editor.start(scenario());
+	std::ostringstream out;
+	for (const char* command : { "set government.low_pay_at 4", "set government.child_extra nan", "set government.lost_job_extra 101" })
+	{
+		if (run_command(editor, command, out).empty()) CHECK_EQUAL(command, "refused");
+	}
+	CHECK_EQUAL(run_command(editor, "set government.low_pay_at 2", out), "");
+	std::string bytes = bytes_of(editor.town());
+	CHECK(bytes.find("BENE") != std::string::npos);
+	CHECK(bytes.find("GOVT") == std::string::npos);
+}
+
+TEST("benefits: the rules raise each at its level, and drop it when the level eases")
+{
+	government_settings settings;
+	settings.model = government_model::RULES;
+	settings.eases_after = 2;
+	settings.benefit_at[(size_t)LOW] = 1;
+	settings.benefit_at[(size_t)CHILD] = 2;
+	settings.benefit_extra[(size_t)CHILD] = 0.01;
+	RuleGovernment government(settings);
+	situation today;
+	today.people = 1000;
+	auto extra = [&](benefit which) { return government.decide(today).benefits[(size_t)which].extra; };
+	CHECK_EQUAL(extra(LOW), 0.0);
+	today.cases_this_week = 3; //level 2 needs 6
+	CHECK_EQUAL(extra(LOW), 0.022);
+	CHECK_EQUAL(extra(CHILD), 0.0);
+	today.cases_this_week = 6;
+	CHECK_EQUAL(extra(CHILD), 0.01);
+	today.cases_this_week = 0;
+	CHECK_EQUAL(extra(CHILD), 0.01); //one quiet day of two
+	CHECK_EQUAL(extra(CHILD), 0.0);
+	CHECK_EQUAL(extra(LOW), 0.022); //still level 1
+	CHECK_EQUAL(extra(LOW), 0.0);
+	CHECK(government.decide(today).benefits[(size_t)LOST] == benefit_order());
+}
+
+namespace
+{
+	// Orders a rise in low pay help on days 1 and 2 of the run only, and notes what it is told benefits cost.
+	struct Raises : Government
+	{
+		double by;
+		std::vector<double>* told;
+		Raises(double extra, std::vector<double>* costs) : by(extra), told(costs) {}
+		orders decide(const situation& today) override
+		{
+			if (told != nullptr) told->push_back(today.benefit_cost);
+			orders now;
+			if (today.day == 1 || today.day == 2) now.benefits[(size_t)benefit::LOW_PAY].extra = by;
+			return now;
+		}
+	};
+
+	struct run
+	{
+		std::vector<double> paid, told, trust; // at each midnight
+	};
+
+	run four_days(double extra, bool benefits)
+	{
+		scenario_editor editor;
+		editor.start(scenario());
+		std::ostringstream out;
+		for (const char* command : { "fill house 0 0 5 9", "place work 9 5 staff=40 capacity=40", "place hospital 15 5 staff=9 capacity=2",
+			"set government rules", "set money.budgets on", "set approval on", "set approval.money off", "set approval.trust_reversal 0.05", "set approval.trust_steady 0.01",
+			"set approval.trust_days 2" }) //money off, so that only what trust goes by could move these
+		{
+			CHECK_EQUAL(run_command(editor, command, out), "");
+		}
+		run result;
+		simulation_options options;
+		options.seed = 17;
+		options.town = editor.town();
+		options.town.people = 200;
+		options.town.disease.infection_chance = 0;
+		options.town.benefits.on = benefits;
+		options.government = [&](const government_settings&) { return std::make_unique<Raises>(extra, &result.told); };
+		Simulation simulation(options);
+		simulation.infection->start_them_off({});
+		simulation.agents[0]->set_infection_state(Agent::infection_state::SUCEPTIBLE);
+		for (uint32_t minute = 0; minute <= 4 * 1440; minute++)
+		{
+			simulation.step();
+			if (minute == 0 || minute % 1440 != 0) continue;
+			result.paid.push_back(simulation.money->today().benefit);
+			result.trust.push_back(simulation.approval->summary().parts[(size_t)approval_part::TRUST]);
+		}
+		return result;
+	}
+}
+
+TEST("benefits: a government's change is first paid the next midnight, and costs it no trust")
+{
+	run same = four_days(0, true), raised = four_days(0.05, true);
+	CHECK_EQUAL(raised.paid.size(), 4u);
+	CHECK(same.paid[0] > 0);
+	//ordered at the start of days 1 and 2, so paid at the midnights that end them
+	CHECK_EQUAL(raised.paid[0], same.paid[0]);
+	CHECK(raised.paid[1] > same.paid[1] + 1);
+	CHECK(raised.paid[2] > same.paid[2] + 1);
+	CHECK(raised.paid[3] < same.paid[3] + 0.5);
+	CHECK(raised.trust == same.trust);
+	CHECK(same.trust.back() > same.trust.front()); //which was moving all the while
+
+	//and it is told what the day that ended cost
+	CHECK_EQUAL(raised.told.size(), 5u);
+	CHECK_EQUAL(raised.told[0], 0.0);
+	for (size_t day = 1; day < raised.told.size(); day++) CHECK_EQUAL(raised.told[day], raised.paid[day - 1]);
+	for (double cost : four_days(0.05, false).told) CHECK_EQUAL(cost, 0.0);
 }
