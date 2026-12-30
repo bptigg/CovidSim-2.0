@@ -99,6 +99,7 @@ class Reading(Folders):
         self.assertIsNone(run.events)
         self.assertIsNone(run.places)
         self.assertEqual((run.money, run.approval, run.crime, run.police, run.prison), ({}, {}, {}, {}, {}))
+        self.assertEqual(run.benefits, {})
         self.assertNotIn("level", run.series)
 
     def test_a_run_stopped_half_way_is_read_as_far_as_it_got(self):
@@ -336,6 +337,40 @@ class Drawing(Pages):
         out = os.path.join(self.root, "elsewhere.html")
         dashboard.main([path, "-o", out])
         self.assertTrue(os.path.isfile(out))
+
+
+class Benefits(Pages):
+    def benefits_folder(self, name="run"):
+        path = self.full_folder(name)
+        write(path, "benefits.csv", csv_of(
+            ["day", "low pay", "homes with low pay", "child", "homes with child", "lost job", "homes with lost job",
+             "pension top-up", "homes with pension top-up", "clawed back"],
+            [1, 3.5, 4, 1.25, 2, 0, 0, 0.5, 1, 0.1], [2, 4, 5, 1.25, 2, 0, 0, 0.5, 1, 0.1]))
+        return path
+
+    def test_benefits_csv_is_read_on_the_same_time_scale_as_money(self):
+        run = dashboard.load(self.benefits_folder())
+        self.assertEqual(run.benefits["low pay"], [(0.5, 3.5), (1.5, 4)])
+
+    def test_each_benefit_that_was_paid_has_a_chart(self):
+        _, charts = self.page(self.benefits_folder())
+        titles = self.titles(charts)
+        for name in ("low pay", "child", "pension top-up"):
+            self.assertIn("All homes' %s benefit, a day" % name, titles)
+        self.assertNotIn("All homes' lost job benefit, a day", titles)  # nothing was paid of it
+
+    def test_two_runs_share_a_chart_of_a_benefit(self):
+        _, charts = self.page(self.benefits_folder("a"), self.benefits_folder("b"))
+        chart = next(chart for chart in charts if chart["title"] == "All homes' low pay benefit, a day")
+        self.assertEqual([line["class"] for line in chart["lines"]], ["s1", "s2 dashed"])
+
+    def test_a_change_of_a_benefit_is_an_event_line(self):
+        path = self.benefits_folder()
+        write(path, "events.csv", csv_of(["minute", "what", "from", "to"],
+                                         [1440, "low pay benefit extra a day", 0, 0.022]))
+        text, charts = self.page(path)
+        self.assertIn("low pay benefit extra a day 0 to 0.022", text)
+        self.assertEqual(next(chart for chart in charts if chart["along"] == "days")["events"], 1)
 
 
 class TwoRuns(Pages):

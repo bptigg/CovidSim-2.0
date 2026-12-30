@@ -78,7 +78,7 @@ On Windows type `python` or `py` for `python3`. Without `-o` the page is `dashbo
 shows infections, an estimate of R, deaths and hospital, where people caught it, what the government ordered, approval,
 money, crime and a map of squares, leaving out whatever was off. It reads four files that every run writes for it:
 `run.csv` (which run it was), `places.csv`, `infections.csv` (when, who, what kind of place, which square) and, with a
-government, `events.csv` (each change of its orders). One run is one roll of the dice, so compare several seeds before
+government, `events.csv` (each change of its orders, benefits included). One run is one roll of the dice, so compare several seeds before
 believing a difference.
 
 ## Speed and checks

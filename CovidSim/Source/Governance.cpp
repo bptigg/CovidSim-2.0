@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <sstream>
 
 #include "Approval.h"
 #include "Behaviour.h"
@@ -110,6 +111,7 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 		return population.people[one].age > population.people[other].age;
 	});
 	m_ppe_sets = m_settings.ppe_stock * m_hospital_staff;
+	for (size_t i = 0; i < benefit_settings::COUNT; i++) m_benefit_paid[i] = town.budget.on && town.benefits.is_on((benefit)i);
 
 	m_today.people = (uint32_t)m_people.size();
 	for (const Places::building& place : places.all())
@@ -169,6 +171,18 @@ void Governance::note_changes(uint32_t minute, const orders& before)
 	bool vaccinating = m_orders.vaccinate && m_today.vaccine_ready;
 	if (vaccinating != m_vaccinating) m_changes.push_back({ minute, "vaccination", state(m_vaccinating), state(vaccinating) });
 	m_vaccinating = vaccinating;
+
+	const char* const BENEFITS[] = { "low pay", "child", "lost job", "pension top-up" };
+	static_assert(std::size(BENEFITS) == benefit_settings::COUNT);
+	auto figure = [](double value) { std::ostringstream text; text << value; return text.str(); };
+	for (size_t i = 0; i < benefit_settings::COUNT; i++)
+	{
+		if (!m_benefit_paid[i]) continue;
+		const benefit_order &was = before.benefits[i], &now = m_orders.benefits[i];
+		std::string name = std::string(BENEFITS[i]) + " benefit ";
+		if (was.times != now.times) m_changes.push_back({ minute, name + "multiplier", figure(was.times), figure(now.times) });
+		if (was.extra != now.extra) m_changes.push_back({ minute, name + "extra a day", figure(was.extra), figure(now.extra) });
+	}
 }
 
 void Governance::start_the_day(int day, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)

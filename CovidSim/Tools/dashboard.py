@@ -126,6 +126,7 @@ class Run:
         # count days from 0, and are put in the middle of theirs
         self.approval = _columns(_table(folder, "approval.csv"), 0.0)
         self.money = _columns(_table(folder, "money.csv"), -0.5)
+        self.benefits = _columns(_table(folder, "benefits.csv"), -0.5)  # written only with benefits on
         self.police = _columns(_table(folder, "police.csv"), 0.5)
         self.prison = _columns(_table(folder, "prison.csv"), 0.5)
 
@@ -468,6 +469,7 @@ KINDS = [("home", "home"), ("school", "school"), ("work", "work"), ("hosp", "hos
          ("trans", "transport"), ("car", "car"), ("out", "outdoors")]
 PARTS = ["trust", "worry", "patience", "money", "fairness"]
 PAY = ["pay", "furlough", "sick pay", "benefit", "pension"]
+BENEFITS = ["low pay", "child", "lost job", "pension top-up"]  # which add up to "benefit"
 
 
 def said_of(event):
@@ -588,6 +590,9 @@ def over_time(run):
         for column in PAY:
             if any(value for _, value in run.money.get(column, [])):
                 money.append(chart("All homes' %s, a day" % column, Line(column, run.money[column], "s1")))
+        for column in BENEFITS:
+            if any(value for _, value in run.benefits.get(column, [])):
+                money.append(chart("All homes' %s benefit, a day" % column, Line(column, run.benefits[column], "s1")))
         found["Money"] = money
 
     if not run.crime:

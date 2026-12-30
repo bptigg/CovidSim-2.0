@@ -61,7 +61,8 @@ public:
 	const orders& in_force() const { return m_orders; }
 	// What the government is to be told that benefits came to. Say before pass_a_minute on the first minute of a day.
 	void set_benefit_cost(double cost) { m_today.benefit_cost = cost; }
-	// Every change of them since the run began: the level, each measure on or off, and vaccination.
+	// Every change of them since the run began: the level, each measure on or off, vaccination, and what is added to or
+	// multiplies each benefit that is paid.
 	const std::vector<government_change>& changes() const { return m_changes; }
 	const situation& what_it_knows() const { return m_today; } // as it was told at the start of the day
 
@@ -110,6 +111,7 @@ private:
 	orders m_orders;
 	std::vector<government_change> m_changes;
 	bool m_vaccinating = false; // ordered, and there is a vaccine to give
+	bool m_benefit_paid[benefit_settings::COUNT] = {}; // by this town: an order about any other comes to nothing
 	void note_changes(uint32_t minute, const orders& before);
 	situation m_today;
 	double m_poll = 0; // anger at the latest poll, which has not come in yet

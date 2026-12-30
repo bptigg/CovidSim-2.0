@@ -115,6 +115,23 @@ namespace
 			return now;
 		}
 	};
+
+	// Changes what is ordered of three benefits, and nothing else.
+	class raises_benefits : public Government
+	{
+	public:
+		orders decide(const situation& today) override
+		{
+			orders now;
+			if (today.day >= 1)
+			{
+				now.benefits[(size_t)benefit::CHILD].extra = 0.1;
+				if (today.day < 3) now.benefits[(size_t)benefit::LOW_PAY].extra = 0.022;
+			}
+			if (today.day >= 2) now.benefits[(size_t)benefit::LOST_JOB].times = 1.5;
+			return now;
+		}
+	};
 }
 
 TEST("records: infections.csv has a line for every fall in suceptible, none of them an outsider")
@@ -178,6 +195,30 @@ TEST("records: events.csv has each change of the government's orders, and no oth
 	const lines expected = { "minute,what,from,to", "1440,level,0,2", "2880,masks,off,on", "4320,vaccination,off,on", "5760,masks,on,off" };
 	CHECK_EQUAL(events.size(), expected.size());
 	for (size_t i = 0; i < events.size() && i < expected.size(); i++) CHECK_EQUAL(events[i], expected[i]);
+}
+
+TEST("records: events.csv has each change of the benefits the government orders, and only of those that are paid")
+{
+	simulation_options options;
+	options.seed = 5;
+	options.town = small_place();
+	options.town.budget.on = true;
+	options.town.benefits.on = true;
+	options.town.benefits.child = false; //ordered all the same, but nothing comes of it
+	options.government = [](const government_settings&) { return std::make_unique<raises_benefits>(); };
+	lines events = run_of(options, 4 * 1440)["events.csv"];
+
+	const lines expected = { "minute,what,from,to", "1440,low pay benefit extra a day,0,0.022", "2880,lost job benefit multiplier,1,1.5",
+		"4320,low pay benefit extra a day,0.022,0" };
+	CHECK_EQUAL(events.size(), expected.size());
+	for (size_t i = 0; i < events.size() && i < expected.size(); i++) CHECK_EQUAL(events[i], expected[i]);
+
+	//benefits are paid only with benefits and household budgets both on
+	options.town.benefits.on = false;
+	CHECK_EQUAL(run_of(options, 4 * 1440)["events.csv"].size(), 1u);
+	options.town.benefits.on = true;
+	options.town.budget.on = false;
+	CHECK_EQUAL(run_of(options, 4 * 1440)["events.csv"].size(), 1u);
 }
 
 TEST("records: a town with no government has no events.csv")
