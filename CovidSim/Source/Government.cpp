@@ -31,6 +31,11 @@ orders RuleGovernment::decide(const situation& today)
 	{
 		now.in_force[i] = m_settings.measure_at[i] > 0 && m_level >= m_settings.measure_at[i];
 	}
+	for (size_t i = 0; i < benefit_settings::COUNT; i++)
+	{
+		uint32_t at = m_settings.benefit_at[i];
+		if (at > 0 && m_level >= at) now.benefits[i].extra = m_settings.benefit_extra[i];
+	}
 	now.vaccinate = today.vaccine_ready;
 	return now;
 }

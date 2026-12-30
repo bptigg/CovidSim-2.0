@@ -17,6 +17,11 @@ std::string check_government(const government_settings& settings)
 	{
 		if (level > government_settings::LEVELS) return "Each measure comes in at level 1, 2 or 3, or 0 for never.";
 	}
+	for (size_t which = 0; which < benefit_settings::COUNT; which++)
+	{
+		if (settings.benefit_at[which] > government_settings::LEVELS) return "Each benefit is raised at level 1, 2 or 3, or 0 for never.";
+		if (!between(settings.benefit_extra[which], -100, 100)) return "What is added to a benefit needs to be between -100 and 100 days' pay.";
+	}
 	for (double share : { settings.compliance, settings.testing_finds, settings.key_workers, settings.mask_protects_others,
 		settings.mask_protects_wearer, settings.ppe_protects, settings.vaccine_a_day, settings.vaccine_uptake,
 		settings.vaccine_against_catching, settings.vaccine_against_illness })

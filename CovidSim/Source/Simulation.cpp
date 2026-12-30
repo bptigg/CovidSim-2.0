@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "setting_kind.h"
+
 Simulation::Simulation(const simulation_options& options)
 {
 	rng::set_seed(options.seed);
@@ -105,7 +107,8 @@ Simulation::Simulation(const simulation_options& options)
 
 	if (options.town.approval.on || options.town.crime.offences || options.town.budget.on)
 	{
-		money = std::make_unique<Money>(options.town.money, population, options.town.budget, &places, options.seed);
+		money = std::make_unique<Money>(options.town.money, population, options.town.budget, &places, options.seed,
+			options.town.benefits);
 		m_seed = options.seed;
 		m_job_found = options.town.budget.job_found;
 	}
@@ -486,8 +489,12 @@ void Simulation::step()
 	}
 
 	take_the_mood(today); //before the government speaks, so that what people think today is about yesterday
+	//What benefits came to is what the government hears of them, and what it orders of them is paid from the next midnight
+	bool paying = money != nullptr && money->benefits();
+	if (governance != nullptr && paying) governance->set_benefit_cost(money->today().benefit);
 	if (governance != nullptr) governance->pass_a_minute(m_minute_count, places, agents);
 	else wear_masks_unasked();
+	if (governance != nullptr && paying) money->set_orders(governance->in_force());
 	//After the government has spoken, so that today's rules are the ones broken. It looks at the town and changes nothing.
 	if (crime != nullptr)
 	{
@@ -506,6 +513,12 @@ void Simulation::step()
 	}
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
+	for (const Agent* agent : infection->just_caught_it())
+	{
+		if (agent->outsider()) continue; //left out of the town's figures, so of this too
+		auto [x, y] = agent->get_location();
+		catchings.push_back({ m_minute_count, agent->number(), (uint8_t)kind_of(places, agent->get_inside()), agent->get_inside(), x, y });
+	}
 	if (harm != nullptr) harm->note_infections(m_minute_count, infection->just_caught_it(), governance.get(), agents);
 	if (police != nullptr)
 	{

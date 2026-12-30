@@ -38,6 +38,16 @@ struct simulation_options
 	std::function<std::unique_ptr<Government>(const government_settings&)> government;
 };
 
+//One of the town's people catching it: when, what kind of place they were in, and the square. For infections.csv.
+struct catching
+{
+	uint32_t minute = 0;
+	uint32_t person = 0;
+	uint8_t in = 0; //a setting_kind, from setting_kind.h, whose short names are not for every file that has this one
+	int place = NOWHERE;
+	uint32_t x = 0, y = 0;
+};
+
 //The town and everyone in it. One step is one minute.
 class Simulation
 {
@@ -61,6 +71,7 @@ public:
 	std::unique_ptr<Harm> harm;             //what they do to the town; only if the scenario asks for that too
 	std::unique_ptr<Police> police;         //what is done about them; only if the scenario asks for that
 	std::unique_ptr<Prison> prison;         //and where some are sent; only with police, unless switched off
+	std::vector<catching> catchings;        //every time one of the town caught it since the run began, in order
 private:
 	//the same people, with their homes as place numbers rather than places in the list of houses
 	std::vector<person_plan> m_located;

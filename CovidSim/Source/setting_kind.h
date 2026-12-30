@@ -1,6 +1,6 @@
 #pragma once
 
-// Which kind of place somebody caught it in, for the tools that count infections by setting.
+// Which kind of place somebody caught it in, for infections.csv and the tools that count infections by setting.
 
 #include "Governance.h"
 #include "Places.h"

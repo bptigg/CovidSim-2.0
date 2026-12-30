@@ -477,7 +477,12 @@ namespace
 	void write_government(writer& out, const scenario& town)
 	{
 		const government_settings& government = town.government;
-		if (government == government_settings()) return;
+		//what it does with benefits is saved with them, so does not count here
+		government_settings without = government;
+		const government_settings usual;
+		std::copy(std::begin(usual.benefit_at), std::end(usual.benefit_at), without.benefit_at);
+		std::copy(std::begin(usual.benefit_extra), std::end(usual.benefit_extra), without.benefit_extra);
+		if (without == government_settings()) return;
 		out.number((uint8_t)government.model);
 		out.number((uint8_t)government_settings::LEVELS);
 		for (double cases : government.cases_for_level) out.real(cases);
@@ -813,6 +818,64 @@ namespace
 		for (size_t i = 0; i < many; i++) *known[i] = in.real();
 	}
 
+	// Benefits. Left out when every setting is usual. Each list says how long it is, so that more can be added at the end.
+	template<typename Benefits> auto switches_of(Benefits& b)
+	{
+		return std::vector<decltype(&b.on)>{ &b.on, &b.low_pay, &b.child, &b.lost_job, &b.pension_top_up };
+	}
+	template<typename Benefits> auto reals_of(Benefits& b)
+	{
+		return std::vector<decltype(&b.single)>{ &b.single, &b.couple, &b.further_adult, &b.per_child, &b.rent_share, &b.work_allowance,
+			&b.taper, &b.savings_from, &b.savings_to, &b.savings_count, &b.claimed_by, &b.first_child, &b.next_child, &b.claw_from,
+			&b.claw_to, &b.lost_job_pay, &b.old_single, &b.old_couple };
+	}
+	template<typename Benefits> auto wholes_of(Benefits& b)
+	{
+		return std::vector<decltype(&b.averaged_over)>{ &b.averaged_over, &b.lost_job_days };
+	}
+	bool usual_benefit_orders(const government_settings& government)
+	{
+		const government_settings usual;
+		return std::equal(std::begin(usual.benefit_at), std::end(usual.benefit_at), government.benefit_at)
+			&& std::equal(std::begin(usual.benefit_extra), std::end(usual.benefit_extra), government.benefit_extra);
+	}
+	void write_benefits(writer& out, const scenario& town)
+	{
+		if (town.benefits == benefit_settings() && usual_benefit_orders(town.government)) return;
+		auto switches = switches_of(town.benefits);
+		out.number((uint8_t)switches.size());
+		for (const bool* on : switches) out.number((uint8_t)*on);
+		auto reals = reals_of(town.benefits);
+		out.number((uint8_t)reals.size());
+		for (const double* real : reals) out.real(*real);
+		auto wholes = wholes_of(town.benefits);
+		out.number((uint8_t)wholes.size());
+		for (const uint32_t* whole : wholes) out.number(*whole);
+		out.number((uint8_t)benefit_settings::COUNT); // and what the government does with each
+		for (uint32_t level : town.government.benefit_at) out.number((uint8_t)level);
+		for (double extra : town.government.benefit_extra) out.real(extra);
+	}
+	void read_benefits(reader& in, scenario& town)
+	{
+		auto unknown = []() { return std::runtime_error("it uses a setting for benefits this version does not know"); };
+		auto switches = switches_of(town.benefits);
+		size_t many = in.number<uint8_t>();
+		if (many > switches.size()) throw unknown();
+		for (size_t i = 0; i < many; i++) *switches[i] = in.number<uint8_t>() != 0;
+		auto reals = reals_of(town.benefits);
+		many = in.number<uint8_t>();
+		if (many > reals.size()) throw unknown();
+		for (size_t i = 0; i < many; i++) *reals[i] = in.real();
+		auto wholes = wholes_of(town.benefits);
+		many = in.number<uint8_t>();
+		if (many > wholes.size()) throw unknown();
+		for (size_t i = 0; i < many; i++) *wholes[i] = in.number<uint32_t>();
+		many = in.number<uint8_t>();
+		if (many > benefit_settings::COUNT) throw unknown();
+		for (size_t i = 0; i < many; i++) town.government.benefit_at[i] = in.number<uint8_t>();
+		for (size_t i = 0; i < many; i++) town.government.benefit_extra[i] = in.real();
+	}
+
 	const section SECTIONS[] = {
 		{ "INFO", write_info, read_info },
 		{ "DISE", write_disease, read_disease },
@@ -841,6 +904,7 @@ namespace
 		{ "CRIM", write_crime, read_crime },
 		{ "MONY", write_budget, read_budget },
 		{ "LIFE", write_life, read_life },
+		{ "BENE", write_benefits, read_benefits },
 	};
 
 	// The settings that can be read and changed by name.
@@ -1025,6 +1089,14 @@ namespace
 			SETTING("government.shut_schools_at", government.measure_at[(size_t)measure::SHUT_SCHOOLS]),
 			SETTING("government.work_from_home_at", government.measure_at[(size_t)measure::WORK_FROM_HOME]),
 			SETTING("government.stay_at_home_at", government.measure_at[(size_t)measure::STAY_AT_HOME]),
+			SETTING("government.low_pay_at", government.benefit_at[(size_t)benefit::LOW_PAY]),
+			SETTING("government.low_pay_extra", government.benefit_extra[(size_t)benefit::LOW_PAY]),
+			SETTING("government.child_at", government.benefit_at[(size_t)benefit::CHILD]),
+			SETTING("government.child_extra", government.benefit_extra[(size_t)benefit::CHILD]),
+			SETTING("government.lost_job_at", government.benefit_at[(size_t)benefit::LOST_JOB]),
+			SETTING("government.lost_job_extra", government.benefit_extra[(size_t)benefit::LOST_JOB]),
+			SETTING("government.pension_top_up_at", government.benefit_at[(size_t)benefit::PENSION_TOP_UP]),
+			SETTING("government.pension_top_up_extra", government.benefit_extra[(size_t)benefit::PENSION_TOP_UP]),
 			SETTING("government.compliance", government.compliance),
 			SETTING("government.testing_finds", government.testing_finds),
 			SETTING("government.reports_take", government.reports_take),
@@ -1094,6 +1166,31 @@ namespace
 			SETTING("money.job_found", budget.job_found),
 			SETTING("money.cut_back", budget.cut_back),
 			SETTING("money.pension", budget.pension),
+			SETTING("benefits.on", benefits.on),
+			SETTING("benefits.low_pay", benefits.low_pay),
+			SETTING("benefits.child", benefits.child),
+			SETTING("benefits.lost_job", benefits.lost_job),
+			SETTING("benefits.pension_top_up", benefits.pension_top_up),
+			SETTING("benefits.single", benefits.single),
+			SETTING("benefits.couple", benefits.couple),
+			SETTING("benefits.further_adult", benefits.further_adult),
+			SETTING("benefits.per_child", benefits.per_child),
+			SETTING("benefits.rent_share", benefits.rent_share),
+			SETTING("benefits.work_allowance", benefits.work_allowance),
+			SETTING("benefits.taper", benefits.taper),
+			SETTING("benefits.savings_from", benefits.savings_from),
+			SETTING("benefits.savings_to", benefits.savings_to),
+			SETTING("benefits.savings_count", benefits.savings_count),
+			SETTING("benefits.averaged_over", benefits.averaged_over),
+			SETTING("benefits.claimed_by", benefits.claimed_by),
+			SETTING("benefits.first_child", benefits.first_child),
+			SETTING("benefits.next_child", benefits.next_child),
+			SETTING("benefits.claw_from", benefits.claw_from),
+			SETTING("benefits.claw_to", benefits.claw_to),
+			SETTING("benefits.lost_job_pay", benefits.lost_job_pay),
+			SETTING("benefits.lost_job_days", benefits.lost_job_days),
+			SETTING("benefits.old_single", benefits.old_single),
+			SETTING("benefits.old_couple", benefits.old_couple),
 			SETTING("homes.families", life.families),
 			SETTING("work.share", life.work_share),
 			SETTING("work.share_over_65", life.work_share_over_65),
@@ -1275,6 +1372,9 @@ std::string check_scenario(const scenario& town)
 	{
 		if (!between(share, 0, 1)) return "The share who want work needs to be between 0 and 1.";
 	}
+
+	std::string benefit_problem = check_benefits(town.benefits);
+	if (!benefit_problem.empty()) return benefit_problem;
 
 	std::string crime_problem = check_crime(town.crime);
 	if (!crime_problem.empty()) return crime_problem;

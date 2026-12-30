@@ -808,7 +808,7 @@ std::string write_script(const scenario& town)
 	// never longer than the longest on the way.
 	const std::string lows[] = { "disease.latent_min", "crime.hurt_from", "crime.bed_from", "crime.no_car_from", "crime.shut_from",
 		"crime.held_from", "crime.prison",
-		"prison.age_from" };
+		"prison.age_from", "benefits.savings_from", "benefits.claw_from" };
 	for (const std::string& low : lows) say("set " + low + " 0");
 	std::vector<std::string> last;
 	std::string settings = describe_scenario(town);
