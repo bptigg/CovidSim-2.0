@@ -1,5 +1,12 @@
 #include "Output.h"
 
+#include <set>
+#include <sstream>
+
+#include "Editor.h"
+#include "Simulation.h"
+#include "setting_kind.h"
+
 void output::open(std::ofstream& file, DATA state, const std::string& name)
 {
 	if (state == DATA::OFF)
@@ -35,6 +42,7 @@ void output::record()
 		if (m_benefits_file.is_open()) write_benefits(m_benefits_file, *m_money);
 	}
 	if (m_vaccinated.is_open()) { m_vaccinated << m_governance->doses_given() << '\n'; }
+	if (m_simulation != nullptr) record_run();
 }
 
 void write_approval_headings(std::ostream& file)
@@ -295,4 +303,92 @@ void output::write_prison(const Prison& prison)
 			<< one.lost_job << '\n';
 	}
 	if (!daily || !sentences) Log::error("COULD NOT WRITE THE RECORD OF THE PRISON", __FILE__, __LINE__);
+}
+
+//A value of a CSV file, in quotes if it needs them: the town's name may hold anything.
+static std::string as_cell(const std::string& value)
+{
+	if (value.find_first_of(",\"\r\n") == std::string::npos) return value;
+	std::string quoted = "\"";
+	for (char c : value)
+	{
+		if (c == '"') quoted += '"';
+		quoted += c;
+	}
+	return quoted + '"';
+}
+
+//The settings by name that are not as a new town has them. Those with lines of their own in run.csv are left out.
+static std::vector<std::pair<std::string, std::string>> unusual_settings(const scenario& town)
+{
+	std::istringstream mine(describe_scenario(town)), usual(describe_scenario(scenario()));
+	std::set<std::string> as_usual;
+	for (std::string line; std::getline(usual, line);) as_usual.insert(line);
+
+	std::vector<std::pair<std::string, std::string>> found;
+	for (std::string line; std::getline(mine, line);)
+	{
+		size_t equals = line.find(" = ");
+		if (equals == std::string::npos || as_usual.count(line)) continue;
+		std::string name = line.substr(0, equals);
+		if (name == "name" || name == "people" || name == "days" || name == "grid_size" || name == "metres_per_square") continue;
+		found.push_back({ name, line.substr(equals + 3) });
+	}
+	return found;
+}
+
+void output::add_run(const Simulation& simulation, const scenario& town, unsigned int seed)
+{
+	m_simulation = &simulation;
+
+	//those with no house are a home each, as their money is counted
+	std::set<int> houses;
+	size_t homeless = 0;
+	for (const person_plan& person : simulation.population.people)
+	{
+		if (person.house == NOWHERE) homeless++;
+		else houses.insert(person.house);
+	}
+
+	std::ofstream run(m_filepath + "/run.csv");
+	run << "name,value\n";
+	run << "town," << as_cell(town.name) << "\nseed," << seed << "\npeople," << town.people << "\nhomes," << houses.size() + homeless
+		<< "\ndays," << town.days << "\ngrid size," << town.grid_size << "\nmetres to a square," << town.metres_per_square
+		<< "\nfirst cases,1\nlatent minutes least," << town.disease.latent_min << "\nlatent minutes most," << town.disease.latent_max
+		<< "\ninfectious minutes mean," << town.disease.infectious_mean << '\n';
+	for (const auto& [name, value] : unusual_settings(town)) run << "setting " << name << ',' << as_cell(value) << '\n';
+
+	std::ofstream places(m_filepath + "/places.csv");
+	places << "place,type,x,y\n";
+	for (size_t i = 0; i < simulation.places.count(); i++)
+	{
+		const Places::building& place = simulation.places.at(i);
+		if (place.vehicle || place.car) continue; //they have no square of their own
+		places << i << ',' << (place.station ? std::string("station") : type_name(place.type)) << ',' << place.x << ',' << place.y << '\n';
+	}
+	if (!run || !places) Log::error("COULD NOT WRITE WHAT RUN THIS IS", __FILE__, __LINE__);
+
+	m_infections_file.open(m_filepath + "/infections.csv");
+	m_infections_file << "minute,person,caught in,place,x,y\n";
+	if (!m_infections_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
+	if (simulation.governance == nullptr) return;
+	m_events_file.open(m_filepath + "/events.csv");
+	m_events_file << "minute,what,from,to\n";
+	if (!m_events_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
+}
+
+void output::record_run()
+{
+	for (; m_infections_written < m_simulation->catchings.size(); m_infections_written++)
+	{
+		const catching& one = m_simulation->catchings[m_infections_written];
+		m_infections_file << one.minute << ',' << one.person << ',' << KIND_NAMES[one.in] << ',' << one.place << ',' << one.x << ',' << one.y << '\n';
+	}
+	if (!m_events_file.is_open()) return;
+	const std::vector<government_change>& changes = m_simulation->governance->changes();
+	for (; m_events_written < changes.size(); m_events_written++)
+	{
+		const government_change& one = changes[m_events_written];
+		m_events_file << one.minute << ',' << one.what << ',' << one.from << ',' << one.to << '\n';
+	}
 }

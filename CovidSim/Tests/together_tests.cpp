@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "../Tools/setting_kind.h"
+#include "setting_kind.h"
 #include "Editor.h"
 #include "EditorCommands.h"
 #include "Simulation.h"

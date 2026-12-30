@@ -121,7 +121,12 @@ Governance::Governance(const scenario& town, const Places& places, const populat
 void Governance::pass_a_minute(uint32_t minute_count, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)
 {
 	bool new_day = minute_count % MINUTES_IN_DAY == 0;
-	if (new_day) start_the_day((int)(minute_count / MINUTES_IN_DAY), places, agents);
+	if (new_day)
+	{
+		orders before = m_orders;
+		start_the_day((int)(minute_count / MINUTES_IN_DAY), places, agents);
+		note_changes(minute_count, before);
+	}
 
 	//Orders, deliveries and vaccines all come at the start of a day. For the rest of it only those who have gone in or
 	//out of somewhere can have anything to put on or take off, which in a big town is few of them.
@@ -145,6 +150,25 @@ void Governance::pass_a_minute(uint32_t minute_count, Places& places, const std:
 		m_something_worn = anything_to_wear;
 	}
 	moved.clear();
+}
+
+void Governance::note_changes(uint32_t minute, const orders& before)
+{
+	const char* const MEASURES[] = { "masks", "hospital protective equipment", "hospitality shut", "no mixing", "shops shut", "schools shut",
+		"work from home", "stay at home" };
+	static_assert(std::size(MEASURES) == government_settings::MEASURES);
+	auto state = [](bool on) { return on ? "on" : "off"; };
+	if (before.level != m_orders.level) m_changes.push_back({ minute, "level", std::to_string(before.level), std::to_string(m_orders.level) });
+	for (size_t i = 0; i < government_settings::MEASURES; i++)
+	{
+		if (before.in_force[i] != m_orders.in_force[i])
+		{
+			m_changes.push_back({ minute, MEASURES[i], state(before.in_force[i]), state(m_orders.in_force[i]) });
+		}
+	}
+	bool vaccinating = m_orders.vaccinate && m_today.vaccine_ready;
+	if (vaccinating != m_vaccinating) m_changes.push_back({ minute, "vaccination", state(m_vaccinating), state(vaccinating) });
+	m_vaccinating = vaccinating;
 }
 
 void Governance::start_the_day(int day, Places& places, const std::vector<std::shared_ptr<Agent>>& agents)

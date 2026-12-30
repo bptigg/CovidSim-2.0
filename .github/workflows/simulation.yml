@@ -25,11 +25,13 @@ jobs:
       - uses: actions/checkout@v5
       - run: make -j4
       - run: make test
+      - run: python3 Tests/dashboard_tests.py
       - name: Build and run the example town
         run: |
           build/release/cvsn edit market-town.cvsn < ../Scenarios/market-town.txt
           build/release/cvsn map market-town.cvsn
           build/release/CovidSim --scenario market-town.cvsn --seed 1
+          python3 Tools/dashboard.py . -o market-town.html
       - name: Build and run the town of ten thousand
         run: |
           python3 ../Scenarios/make_town.py | cmp - ../Scenarios/base-town.txt
@@ -64,3 +66,5 @@ jobs:
       - run: cmake -S CovidSim -B build
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
+      # python, not python3: it is the name that both runners have
+      - run: python CovidSim/Tests/dashboard_tests.py

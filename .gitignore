@@ -37,6 +37,7 @@ Debug/
 .vs/
 Release/
 Output/
+__pycache__/
 doc/
 bin/
 

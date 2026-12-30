@@ -104,6 +104,7 @@ int main(int argc, char* argv[])
 	if (simulation.governance != nullptr) data_out.add_governance(simulation.governance.get());
 	if (simulation.approval != nullptr) data_out.add_approval(simulation.approval.get());
 	if (simulation.money != nullptr && simulation.money->budgets()) data_out.add_money(simulation.money.get());
+	data_out.add_run(simulation, options.town, options.seed);
 
 	Log::info("MODEL STARTS");
 

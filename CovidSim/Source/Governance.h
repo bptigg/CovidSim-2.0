@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "Agent.h"
@@ -41,6 +42,13 @@ bool old_enough_for_a_mask(uint32_t age);
 // Where someone who is staying at home still goes, once a day: for the shopping or some air, as England was told in March 2020.
 bool allowed_while_staying_in(building_type type, bool been_out_today);
 
+// One thing that changed in what the government orders, for events.csv.
+struct government_change
+{
+	uint32_t minute = 0;
+	std::string what, from, to;
+};
+
 class Governance
 {
 public:
@@ -53,6 +61,8 @@ public:
 	const orders& in_force() const { return m_orders; }
 	// What the government is to be told that benefits came to. Say before pass_a_minute on the first minute of a day.
 	void set_benefit_cost(double cost) { m_today.benefit_cost = cost; }
+	// Every change of them since the run began: the level, each measure on or off, and vaccination.
+	const std::vector<government_change>& changes() const { return m_changes; }
 	const situation& what_it_knows() const { return m_today; } // as it was told at the start of the day
 
 	// What Behaviour asks. Shut doors are shut to everyone; the rest is up to whoever does as they are told.
@@ -98,6 +108,9 @@ private:
 	rng::stream m_luck;
 	std::unique_ptr<Government> m_government;
 	orders m_orders;
+	std::vector<government_change> m_changes;
+	bool m_vaccinating = false; // ordered, and there is a vaccine to give
+	void note_changes(uint32_t minute, const orders& before);
 	situation m_today;
 	double m_poll = 0; // anger at the latest poll, which has not come in yet
 	std::vector<subject> m_people;

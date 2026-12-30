@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "setting_kind.h"
+
 Simulation::Simulation(const simulation_options& options)
 {
 	rng::set_seed(options.seed);
@@ -511,6 +513,12 @@ void Simulation::step()
 	}
 	infection->run_infection(Infection::infection_type::EVERYWHERE);
 	transport.note_infections(infection->just_caught_it(), m_minute_count, places);
+	for (const Agent* agent : infection->just_caught_it())
+	{
+		if (agent->outsider()) continue; //left out of the town's figures, so of this too
+		auto [x, y] = agent->get_location();
+		catchings.push_back({ m_minute_count, agent->number(), (uint8_t)kind_of(places, agent->get_inside()), agent->get_inside(), x, y });
+	}
 	if (harm != nullptr) harm->note_infections(m_minute_count, infection->just_caught_it(), governance.get(), agents);
 	if (police != nullptr)
 	{

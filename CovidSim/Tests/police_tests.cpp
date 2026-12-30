@@ -5,7 +5,7 @@
 #include "harness.h"
 
 #include "../Tools/fingerprint.h"
-#include "../Tools/setting_kind.h"
+#include "setting_kind.h"
 #include "Crime.h"
 #include "Harm.h"
 #include "Governance.h"
