@@ -39,6 +39,7 @@
     <ClCompile Include="Source\task.cpp" />
     <ClCompile Include="Source\task_builder.cpp" />
     <ClCompile Include="Source\weather.cpp" />
+    <ClCompile Include="..\Shared\BenefitSettings.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Source\Building types\education_building.h" />
@@ -63,6 +64,7 @@
     <ClInclude Include="Source\task.h" />
     <ClInclude Include="Source\task_builder.h" />
     <ClInclude Include="Source\weather.h" />
+    <ClInclude Include="..\Shared\BenefitSettings.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>16.0</VCProjectVersion>
