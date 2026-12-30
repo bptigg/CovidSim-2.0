@@ -1,13 +1,47 @@
-// Times the simulation at several town sizes: covidsim_benchmark [people ...]
+// Times the simulation at several town sizes, on empty grids: covidsim_benchmark [people ...]
+// Or on a real town, from eight in the morning of its first day: covidsim_benchmark --town file.cvsn
 #include <chrono>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <string>
 
 #include "Simulation.h"
 
+namespace
+{
+	const int FROM_MINUTE = 8 * 60, TIMED_MINUTES = 200;
+
+	int time_town(const char* filepath)
+	{
+		simulation_options options;
+		options.seed = 1;
+		std::string problem = load_scenario(options.town, filepath);
+		if (!problem.empty())
+		{
+			std::cerr << problem << std::endl;
+			return 1;
+		}
+		using clock = std::chrono::steady_clock;
+		auto start = clock::now();
+		Simulation simulation(options);
+		auto ready = clock::now();
+		for (int minute = 0; minute < FROM_MINUTE; minute++) simulation.step();
+		auto morning = clock::now();
+		for (int minute = 0; minute < TIMED_MINUTES; minute++) simulation.step();
+		auto seconds = [](clock::duration time) { return std::chrono::duration<double>(time).count(); };
+		double per_minute = seconds(clock::now() - morning) / TIMED_MINUTES;
+		std::cout << std::fixed << std::setprecision(1) << options.town.name << " of " << options.town.people << " people: startup "
+			<< seconds(ready - start) << " s, " << std::setprecision(3) << per_minute * 1e3 << " ms per simulated minute over the "
+			<< TIMED_MINUTES << " from 08:00, " << per_minute * 1e9 / options.town.people << " ns per person per minute" << std::endl;
+		return 0;
+	}
+}
+
 int main(int argc, char* argv[])
 {
+	if (argc == 3 && std::string(argv[1]) == "--town") return time_town(argv[2]);
+
 	std::vector<unsigned int> sizes;
 	for (int i = 1; i < argc; i++) sizes.push_back((unsigned int)std::atoi(argv[i]));
 	if (sizes.empty()) sizes = { 200, 1000, 5000, 30000 };

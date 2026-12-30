@@ -3,7 +3,7 @@
 #   make              build the simulation, the cvsn scenario tool and the tests
 #   make test         build and run the tests
 #   make run          build and run; pass options with ARGS="--seed 1 --days 21"
-#   make benchmark    time the simulation at several town sizes
+#   make benchmark    time the simulation at several town sizes, and a real town of fifty thousand (needs python3)
 #   make DEBUG=1      build with debug information and memory checks
 #   make clean        remove everything this file built
 
@@ -58,8 +58,14 @@ test: all
 run: $(PROGRAM)
 	./$(PROGRAM) $(ARGS)
 
-benchmark: $(BENCH)
+# The second is a real town, made on the spot by the generator. Neither passes or fails.
+SPEED_TOWN = $(BUILD)/speed-town
+benchmark: $(BENCH) $(TOOL)
 	./$(BENCH) $(ARGS)
+	python3 ../Scenarios/make_town.py --people 50000 > $(SPEED_TOWN).txt
+	rm -f $(SPEED_TOWN).cvsn
+	./$(TOOL) edit $(SPEED_TOWN).cvsn < $(SPEED_TOWN).txt > /dev/null
+	./$(BENCH) --town $(SPEED_TOWN).cvsn
 
 clean:
 	rm -rf build/debug build/release
