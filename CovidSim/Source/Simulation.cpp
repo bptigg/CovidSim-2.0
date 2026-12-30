@@ -105,7 +105,8 @@ Simulation::Simulation(const simulation_options& options)
 
 	if (options.town.approval.on || options.town.crime.offences || options.town.budget.on)
 	{
-		money = std::make_unique<Money>(options.town.money, population, options.town.budget, &places, options.seed);
+		money = std::make_unique<Money>(options.town.money, population, options.town.budget, &places, options.seed,
+			options.town.benefits);
 		m_seed = options.seed;
 		m_job_found = options.town.budget.job_found;
 	}

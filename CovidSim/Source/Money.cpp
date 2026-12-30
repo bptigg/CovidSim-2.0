@@ -63,8 +63,9 @@ static double disgruntled_of(const home_money& home)
 }
 
 Money::Money(const money_settings& settings, const population_plan& population, const budget_settings& budget, const Places* places,
-	uint32_t seed)
-	: m_settings(settings), m_budget(budget), m_people(population.people), m_households(population.houses.size())
+	uint32_t seed, const benefit_settings& benefits)
+	: m_settings(settings), m_budget(budget), m_benefits(benefits), m_seed(seed), m_people(population.people),
+	m_households(population.houses.size())
 {
 	for (const person_plan& person : m_people)
 	{
@@ -95,17 +96,33 @@ Money::Money(const money_settings& settings, const population_plan& population, 
 		m_wages[i] = wage_at(budget, places->at((size_t)person.daily_place));
 		usual_pay[m_lives_in[i]] += m_wages[i] * (7 - std::popcount(person.rest_days)) / 7;
 	}
+	//averages start where they would settle, so that nobody looks jobless on the first morning
+	m_average_pay = usual_pay;
+	m_average_own.resize(m_people.size());
+	m_lost_job_days.resize(m_people.size());
+	for (size_t i = 0; i < m_people.size(); i++) m_average_own[i] = m_wages[i] * (7 - std::popcount(m_people[i].rest_days)) / 7;
 	//a pension is paid every day, so it is part of what a home is used to
+	std::vector<double> pensions(m_homes.size());
+	std::vector<benefit_home> claimant = this->benefits() ? claimants(nullptr, {}) : std::vector<benefit_home>();
 	for (size_t i = 0; i < m_people.size(); i++)
 	{
 		size_t at = m_lives_in[i];
-		if (draws_pension(m_people[i])) usual_pay[at] += budget.pension * share_of_needs(at, has_a_house[at], grown_ups[at]);
+		if (draws_pension(m_people[i])) pensions[at] += budget.pension * share_of_needs(at, has_a_house[at], grown_ups[at]);
 	}
+	for (size_t i = 0; i < m_homes.size(); i++) usual_pay[i] += pensions[i];
 	for (size_t i = 0; i < m_homes.size(); i++)
 	{
 		home_money& home = m_homes[i];
 		if (has_a_house[i]) home.needs += budget.rent;
 		home.savings = home.at_start = savings_at_start(budget, seed, (uint32_t)i, home.needs);
+		//and so are benefits, as they come to on the first day
+		if (this->benefits() && claims(i))
+		{
+			claimant[i].rent = has_a_house[i] ? budget.rent : 0;
+			claimant[i].savings = home.savings;
+			claimant[i].pension = pensions[i];
+			usual_pay[i] += benefits_for(m_benefits, claimant[i]).total();
+		}
 		//Nobody minds what they were going without already: from the savings they have, or the pay they usually get
 		if (home.wants > 0)
 		{
@@ -128,6 +145,38 @@ bool Money::draws_pension(const person_plan& person) const
 double Money::share_of_needs(size_t home, bool has_a_house, uint32_t grown_ups) const
 {
 	return m_budget.needs_adult + (has_a_house ? m_budget.rent / std::max(1u, grown_ups) : 0);
+}
+
+std::vector<benefit_home> Money::claimants(const std::vector<std::shared_ptr<Agent>>* agents, const std::vector<bool>& away) const
+{
+	std::vector<benefit_home> homes(m_homes.size());
+	for (size_t i = 0; i < m_people.size(); i++)
+	{
+		if (agents != nullptr && (*agents)[i]->get_infection_state() == Agent::infection_state::DEAD) continue;
+		if (i < away.size() && away[i]) continue;
+		const person_plan& person = m_people[i];
+		benefit_home& home = homes[m_lives_in[i]];
+		if (person.age < ADULT) home.children++;
+		else if (person.age < RETIRED) home.working_age++;
+		else home.old++;
+		home.lost_job += due_lost_job_pay(i);
+		home.top_pay = std::max(home.top_pay, m_average_own[i]);
+	}
+	for (size_t i = 0; i < m_homes.size(); i++) homes[i].average_pay = m_average_pay[i];
+	return homes;
+}
+
+bool Money::claims(size_t home) const
+{
+	return keyed::luck(m_seed, (uint32_t)home, 0, (uint32_t)keyed::purpose::BENEFIT_CLAIMED) < m_benefits.claimed_by;
+}
+
+// Lost a job in the run, of an age to work and still without one, and not yet had all the days of it.
+bool Money::due_lost_job_pay(size_t person) const
+{
+	const person_plan& plan = m_people[person];
+	return m_lost_job[person] && !(plan.staff && plan.daily_place != NOWHERE) && of_working_age(plan.age)
+		&& m_lost_job_days[person] < m_benefits.lost_job_days;
 }
 
 double Money::disgruntled(size_t person) const
@@ -154,6 +203,7 @@ void Money::lose_job(size_t person)
 	{
 		m_jobs_lost++;
 		m_lost_job[person] = true;
+		m_lost_job_days[person] = 0;
 	}
 	m_people[person].staff = false;
 	m_people[person].daily_place = NOWHERE;
@@ -184,7 +234,7 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 	money_day today;
 
 	//Pay
-	std::vector<double> in(m_homes.size());
+	std::vector<double> in(m_homes.size()), own_pay(m_people.size());
 	std::vector<uint32_t> living(m_homes.size()), grown_ups(m_homes.size());
 	std::vector<bool> has_a_house(m_homes.size());
 	std::vector<size_t> pensioners;
@@ -226,6 +276,7 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 			today.pay += paid;
 		}
 		in[at] += paid;
+		own_pay[i] = paid;
 	}
 	std::vector<double> pensions(m_homes.size());
 	for (size_t i : pensioners)
@@ -236,6 +287,15 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		today.pension += paid;
 	}
 
+	//Benefits go by pay averaged over the days lately, so that a day off does not look like a lost job
+	std::vector<benefit_home> claimant;
+	if (benefits())
+	{
+		for (size_t i = 0; i < m_homes.size(); i++) m_average_pay[i] += (in[i] - m_average_pay[i]) / m_benefits.averaged_over;
+		for (size_t i = 0; i < m_people.size(); i++) m_average_own[i] += (own_pay[i] - m_average_own[i]) / m_benefits.averaged_over;
+		claimant = claimants(&agents, away);
+	}
+
 	//Then each home's bills, what it would like besides, and how it feels about it
 	uint32_t homes = 0, people = 0;
 	for (size_t i = 0; i < m_homes.size(); i++)
@@ -244,7 +304,25 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		if (living[i] > 0 && has_a_house[i]) home.needs += m_budget.rent;
 		home.days_unpaid = in[i] > 0 ? 0 : home.days_unpaid + 1;
 		//the benefit is for a home with no pay, and makes up only what its pensions fall short of
-		if (home.days_unpaid > m_budget.benefit_after)
+		if (benefits())
+		{
+			if (living[i] > 0 && claims(i))
+			{
+				claimant[i].rent = has_a_house[i] ? m_budget.rent : 0;
+				claimant[i].savings = home.savings;
+				claimant[i].pension = pensions[i];
+				benefit_sums sums = benefits_for(m_benefits, claimant[i]);
+				home.benefit = sums.total();
+				today.benefit += home.benefit;
+				today.clawed_back += sums.clawed_back;
+				for (size_t which = 0; which < benefit_settings::COUNT; which++)
+				{
+					today.benefits_paid[which] += sums.paid[which];
+					today.benefit_homes[which] += sums.paid[which] > 0;
+				}
+			}
+		}
+		else if (home.days_unpaid > m_budget.benefit_after)
 		{
 			home.benefit = std::max(0.0, m_budget.benefit * home.needs - pensions[i]);
 			today.benefit += home.benefit;
@@ -271,6 +349,14 @@ void Money::budget_the_day(const Places& places, CONSTANTS::DAY_OF_THE_WEEK ende
 		today.homes_desperate += home.short_needs > 0.1;
 		today.disgruntled += disgruntled * living[i];
 		today.desperate += home.short_needs * living[i];
+	}
+	//a day of lost job pay is used up for whoever's home had it
+	if (benefits())
+	{
+		for (size_t i = 0; i < m_people.size(); i++)
+		{
+			if (!dead(i) && !is(away, i) && m_benefits.is_on(benefit::LOST_JOB) && due_lost_job_pay(i) && claims(m_lives_in[i])) m_lost_job_days[i]++;
+		}
 	}
 	if (homes > 0) today.average_savings /= homes;
 	if (people > 0)
