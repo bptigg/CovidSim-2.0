@@ -732,6 +732,10 @@ officers from other jobs whether police are on or not.
 Two officers work different shifts and take different days off, so they cover 80 of the week's 168 hours, some on every
 day, and none from midnight to eight.
 
+**Other places** open all week share their staff between shifts, and each has two days off. With two or more staff somebody
+is in every day, though not necessarily on every shift; a single worker leaves two days bare. Offices and schools shut at
+the weekend.
+
 **A case.** Each recorded offence but rule-breaking is one. An officer on duty in the station takes one case at a time.
 There are two kinds of job: screening, the oldest case that nobody has looked at; and casework (arrests among it), taken
 by the offences that come first (`crime.police_first`, violence unless said), then a named suspect, then the oldest.

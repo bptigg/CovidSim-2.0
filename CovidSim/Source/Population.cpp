@@ -79,8 +79,9 @@ namespace
 	const int DAYS_IN_WEEK = 7;
 
 	//Gives a worker a shift and two days off. Offices and schools all work the same hours and take the weekend off.
-	//Shift workers are spread across the shifts and across the week, so that somewhere open all week is always covered.
-	void give_shift(const Places& places, person_plan& person, size_t place, size_t which_worker)
+	//Shift workers are spread across the shifts and across the week, so that somewhere open all week is staffed every day
+	//if it has two or more of them. That takes knowing how many workers the place has in all.
+	void give_shift(const Places& places, person_plan& person, size_t place, size_t which_worker, size_t workers)
 	{
 		const Places::building& work = places.at(place);
 		//Police have a rota of their own: day, evening and then night, and no two days off in common, so that two officers
@@ -94,7 +95,11 @@ namespace
 			person.rest_days = WEEKEND;
 			return;
 		}
-		int first_day_off = (int)((police ? which_worker * DAYS_OFF : which_worker / work.shifts) % DAYS_IN_WEEK);
+		size_t turn = which_worker / work.shifts; //how many before them work the same shift
+		size_t first_day_off = police ? which_worker * DAYS_OFF : turn;
+		//With no more than two to a shift, going by turn alone would rest every one of them on the same day. Instead the
+		//shifts start their days off two apart, and the second on a shift three days after the first.
+		if (!police && workers <= 2 * work.shifts) first_day_off = which_worker % work.shifts * DAYS_OFF + turn * 3;
 		person.rest_days = 0;
 		for (int i = 0; i < DAYS_OFF; i++)
 		{
@@ -121,7 +126,15 @@ namespace
 			person_plan& person = plan.people[adults[next_adult++]];
 			person.daily_place = jobs.take();
 			person.staff = true;
-			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++);
+			hired[(size_t)person.daily_place]++;
+		}
+		//shifts are given out only now that it is known how many each place took on
+		std::vector<size_t> given(places.count(), 0);
+		for (size_t i = 0; i < next_adult; i++)
+		{
+			person_plan& person = plan.people[adults[i]];
+			size_t place = (size_t)person.daily_place;
+			give_shift(places, person, place, given[place]++, hired[place]);
 		}
 		return next_adult;
 	}
@@ -143,7 +156,7 @@ namespace
 			if (person.daily_place != NOWHERE) continue;
 			person.daily_place = jobs.take();
 			person.staff = true;
-			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++);
+			give_shift(places, person, (size_t)person.daily_place, hired[(size_t)person.daily_place]++, 0); //offices: all work the same days
 		}
 	}
 
