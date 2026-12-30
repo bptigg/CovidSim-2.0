@@ -11,7 +11,7 @@ Current Issues:
 
 ## Building and testing the simulation
 
-Build with CMake, on Windows or Linux (the Visual Studio solution in `CovidSim/` is out of date and leaves out most of the newer source files):
+Build with CMake, on Windows or Linux. The Visual Studio project `CovidSim/CovidSim.vcxproj` (and its solution) is out of date and leaves out most of the newer source files. CMake does not build the `calibrate` tool, which fits the disease figures; only `make` does.
 
 ```
 cmake -S CovidSim -B build

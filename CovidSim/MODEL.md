@@ -323,7 +323,7 @@ for 60 people at a bus stop, five of them ill and an `infection_chance` of 0.000
 | 1000 | 0 | 2 |
 
 Stations at their usual capacity, such as all those in the market town, are what they were. A scenario cannot yet say how
-big a station is.
+big a station is: `capacity=N` sets only how many it lets in.
 
 **What is written down.** Each run of a town with stations saves two files beside the others. `transport infections.csv` has a
 row for everyone who caught it at a stop or aboard something: the minute, the person, the line, the stop (the last one called
@@ -739,9 +739,10 @@ officers from other jobs whether police are on or not.
 Two officers work different shifts and take different days off, so they cover 80 of the week's 168 hours, some on every
 day, and none from midnight to eight.
 
-**Other places** open all week share their staff between shifts, and each has two days off. With two or more staff somebody
-is in every day, though not necessarily on every shift; a single worker leaves two days bare. Offices and schools shut at
-the weekend.
+**Other places** open all week share their staff between shifts, and each has two days off. With no more than two to a
+shift their days off are staggered; with more, they go by each person's turn on the shift. With two or more staff somebody
+is in every day, though not necessarily on every shift (with exactly two to a shift, every shift is covered). A single
+worker leaves two days bare. Offices and schools shut at the weekend.
 
 **A case.** Each recorded offence but rule-breaking is one. An officer on duty in the station takes one case at a time.
 There are two kinds of job: screening, the oldest case that nobody has looked at; and casework (arrests among it), taken
@@ -807,10 +808,12 @@ has a source.
 ## Known limits of crime and police
 
 - Every rate and size is a placeholder, a guess or unchecked, and none has been tuned.
-- One check, that theft pushed by lost pay levels off over a long run instead of running away, narrowly failed.
+- One check, that theft pushed by lost pay levels off over a long run instead of running away, narrowly failed. It was run
+  before household budgets, so it speaks only of a town without them. With budgets, a test shows that desperation levels off
+  when people can find work again, but it has no theft in it, and no check of theft in a whole town is on record.
 - What fines do to the amount of theft is not clear.
 - There are no riots. There is no money beyond pay lost and what crime and fines cost.
-- The Windows build is not verified: the tests have not been seen to pass there. `CovidSim.vcxproj` is out of date and
+- GitHub builds and tests the model on Windows with CMake, and the tests pass there. `CovidSim.vcxproj` is out of date and
   leaves out most of the newer source files, so build with CMake.
 
 ## Prison
@@ -923,11 +926,28 @@ guess. The median journey to work or school is about 1.0 km in a straight line, 
 
 **Money** is off, as is approval, crime and government: each study turns on its own. What they need is filled in ready: the
 prison has 40 places, 14 of them for outsiders, and 15 guards (139 in 100,000 are inside in England and Wales). Rent is
-0.3 a day and needs 0.12 for a grown-up and 0.06 for a child, with wants of 0.15, lower than the model's usual values so
-that one wage can pay a home's way. These were chosen by the project's owner, and nobody has measured them.
+0.3 a day and needs 0.12 for a grown-up and 0.06 for a child, with wants of 0.15, lower than the model's usual values.
+These were chosen by the project's owner, so that one wage could pay a home's way, and nobody has measured them. It does
+not do so for every home: pay comes only for days worked, about five in seven, so a shop or venue wage comes to about half
+a unit a day, and two grown-ups with no children already need 0.54. There is no top-up for low pay.
+
+**The money check: FAILED.** With household budgets on and nobody infected, the town was run for 60 days. To pass, under
+5% of homes may be desperate at the end, and no more than 1 point above day 30.
+
+| Seed | Desperate, day 30 | Desperate, day 59 (the last) |
+|---|---|---|
+| 1 | 9.2% | 12.6% |
+| 2 | 7.7% | 11.7% |
+| 3 | 8.6% | 12.3% |
+
+Most of the desperate homes have nobody in work: 86 to 87% of them at day 59 on seeds 1 and 2 (seed 3 was not broken
+down). Homes made up only of people of 65 and over are not among them. The benefit gives a home with no pay half its
+needs, after a week, so once its savings are gone it goes short. **The town is not solvent, so do not use it to study
+money or businesses until this is fixed.**
 
 **What it is not.**
 - Nobody commutes in or out: everyone who works, works in the town. Real small towns send many out.
+- In the check of a normal week, the one cinema was full at its busiest every day on one seed of three.
 - Its one hospital stands for a share of a bigger one that serves several towns. Its beds will run out in a big outbreak.
 - `outside_the_home` has not been fitted again for this town. At its usual value the calibrate tool gave an R0 of about
   7 for a trial town of this size, against about 3 for the market town, so **do not use this town for infection results
