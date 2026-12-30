@@ -13,6 +13,8 @@
 
 #include "Agent.h"
 #include "ApprovalSettings.h"
+#include "BenefitSettings.h"
+#include "Benefits.h"
 #include "Jobs.h"
 #include "Places.h"
 #include "Population.h"
@@ -45,6 +47,10 @@ struct money_day
 	double pay = 0, furlough = 0, sick_pay = 0, benefit = 0, not_paid = 0;  // not paid: of fines and losses
 	double pension = 0;
 	uint32_t without_work = 0, jobs_lost = 0, jobs_found = 0, outings_cut = 0;
+	// With benefits on, what each came to, in the order of the enum, and how many homes had it. They add up to benefit.
+	double benefits_paid[benefit_settings::COUNT] = {};
+	uint32_t benefit_homes[benefit_settings::COUNT] = {};
+	double clawed_back = 0; // child benefit that high pay took off
 };
 
 // What a home with these needs a day has when the run begins. Looked up, so that it changes nobody else's luck.
@@ -55,7 +61,12 @@ class Money
 public:
 	// Budgets need the places, for what each job pays. Without them, only the tally is kept.
 	Money(const money_settings& settings, const population_plan& population, const budget_settings& budget = {},
-		const Places* places = nullptr, uint32_t seed = 0);
+		const Places* places = nullptr, uint32_t seed = 0, const benefit_settings& benefits = {});
+
+	// Benefits count only with budgets, and then take the place of money.benefit.
+	bool benefits() const { return budgets() && m_benefits.on; }
+	// What the government has ordered of them, from the next midnight that money is counted.
+	void set_orders(const orders& ordered) { m_orders = ordered; }
 
 	// Call once a day at midnight, before the government speaks, with the day of the week that has just ended.
 	// Those kept from work are whom crime has hurt, or burnt out: they lose the day where it is not paid for.
@@ -115,14 +126,25 @@ private:
 		const std::vector<bool>& away);
 	bool draws_pension(const person_plan& person) const;
 	double share_of_needs(size_t home, bool has_a_house, uint32_t grown_ups) const;
+	// Every home as a claim sees it, but for its rent, savings and pension, which the caller knows.
+	std::vector<benefit_home> claimants(const std::vector<std::shared_ptr<Agent>>* agents, const std::vector<bool>& away) const;
+	bool claims(size_t home) const;
+	bool due_lost_job_pay(size_t person) const;
 
 	money_settings m_settings;
 	budget_settings m_budget;
+	benefit_settings m_benefits;
 	std::vector<home_money> m_homes;  // as m_households, and empty without budgets
 	std::vector<double> m_wages;      // for a day worked, by person
 	// The day each person last missed, plus 1; two, because the first minute of a day comes before the last one is added up
 	std::vector<uint32_t> m_missed[2];
 	std::vector<bool> m_lost_job;
+	// Kept with benefits on: the pay of each home and of each person, averaged over the days lately, and the days of lost job
+	// pay that each person has had since the job went
+	std::vector<double> m_average_pay, m_average_own;
+	std::vector<uint32_t> m_lost_job_days;
+	uint32_t m_seed = 0;
+	orders m_orders; // the latest, of which only what they say of benefits counts here
 	uint32_t m_days_ended = 0, m_jobs_lost = 0;
 	double m_not_paid = 0;
 	money_day m_today;

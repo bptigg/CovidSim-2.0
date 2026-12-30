@@ -1042,3 +1042,142 @@ TEST("pension: a town without one has the file it had")
 	CHECK_EQUAL(load_scenario(loaded, harness::temp_file("covidsim_pension.cvsn")), "");
 	CHECK_EQUAL(loaded.budget.pension, 1.1);
 }
+
+namespace
+{
+	benefit_settings benefits_on()
+	{
+		benefit_settings benefits;
+		benefits.on = true;
+		return benefits;
+	}
+}
+
+TEST("benefits: they take the place of the old benefit, and count only with budgets")
+{
+	street town; //two couples and one person with no home, and nobody in work
+	Money off(money_settings(), town.population, plain_budget(), &town.places, 1);
+	Money on(money_settings(), town.population, plain_budget(), &town.places, 1, benefits_on());
+	Money tally(money_settings(), town.population, budget_settings(), &town.places, 1, benefits_on());
+	CHECK(!off.benefits());
+	CHECK(on.benefits());
+	CHECK(!tally.benefits());
+	off.end_the_day(town.places, DAY::MONDAY, town.agents);
+	on.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK(near(off.home(0).benefit, 0.45));
+	CHECK(near(on.home(0).benefit, 0.168 + 0.4));
+	CHECK(near(on.home(4).benefit, 0.107)); //no rent to pay
+	CHECK(near(on.today().benefit, 2 * 0.568 + 0.107));
+	CHECK(near(on.today().benefits_paid[(size_t)benefit::LOW_PAY], 2 * 0.568 + 0.107));
+	CHECK_EQUAL(on.today().benefit_homes[(size_t)benefit::LOW_PAY], 3u);
+	CHECK_EQUAL(on.today().benefit_homes[(size_t)benefit::CHILD], 0u);
+	//and are part of what a home is used to, so that nobody minds what they were going without already
+	budget_settings cheap = plain_budget(); //needs that the benefit can more than meet
+	cheap.needs_adult = 0.05;
+	Money without(money_settings(), town.population, cheap, &town.places, 1);
+	Money with(money_settings(), town.population, cheap, &town.places, 1, benefits_on());
+	CHECK(near(without.home(0).used_to, 1));
+	CHECK(near(with.home(0).used_to, 1 - 0.068 / 0.5)); //0.068 of the 0.5 wanted, once needs are paid
+}
+
+TEST("benefits: money in equals money out over 100 days with a death, and nothing jumps on a day off")
+{
+	street town;
+	town.works_at(0, 1); //a pub, with Sundays off
+	town.works_at(2, 2);
+	town.population.people[3].age = 8;
+	for (size_t i : { 0, 2 }) town.population.people[i].rest_days |= 1 << (int)DAY::SATURDAY;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1, benefits_on());
+	double in = 0, last = 0;
+	for (uint32_t day = 0; day < 100; day++)
+	{
+		if (day == 50) town.agents[2]->set_infection_state(Agent::infection_state::DEAD);
+		money.end_the_day(town.places, (DAY)(day % 7), town.agents);
+		const money_day& now = money.today();
+		in += now.pay + now.sick_pay + now.furlough + now.pension + now.benefit;
+		double paid = 0;
+		for (double amount : now.benefits_paid) paid += amount;
+		CHECK(near(paid, now.benefit));
+		CHECK(near(money.home(0).benefit + money.home(2).benefit + money.home(4).benefit, now.benefit));
+		CHECK(money.home(0).benefit > 0); //topping up one wage
+		//judged day by day it would move by more than 0.3 every weekend
+		if (day > 0 && day != 50) CHECK(std::abs(money.home(0).benefit - last) < 0.03);
+		last = money.home(0).benefit;
+		for (size_t i : { 0, 2, 4 })
+		{
+			const home_money& home = money.home(i);
+			CHECK(std::abs(home.savings - (home.at_start + home.came_in - home.spent - home.taken)) < 1e-6);
+		}
+	}
+	CHECK(std::abs(in - money.home(0).came_in - money.home(2).came_in - money.home(4).came_in) < 1e-6);
+}
+
+TEST("benefits: whoever is in prison is no claimant, and a home claims or does not")
+{
+	street town;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1, benefits_on());
+	money.end_the_day(town.places, DAY::MONDAY, town.agents, {}, {}, {}, just(1));
+	CHECK(near(money.home(0).benefit, 0.107 + 0.4)); //as for one living alone
+	CHECK(near(money.home(2).benefit, 0.168 + 0.4));
+	money.end_the_day(town.places, DAY::TUESDAY, town.agents, {}, {}, {}, just(4));
+	CHECK_EQUAL(money.home(4).benefit, 0.0);
+
+	benefit_settings nobody = benefits_on();
+	nobody.claimed_by = 0;
+	Money unclaimed(money_settings(), town.population, plain_budget(), &town.places, 1, nobody);
+	unclaimed.end_the_day(town.places, DAY::MONDAY, town.agents);
+	CHECK_EQUAL(unclaimed.today().benefit, 0.0);
+
+	benefit_settings some = benefits_on();
+	some.claimed_by = 0.5;
+	uint32_t claimed = 0;
+	for (uint32_t seed = 1; seed <= 200; seed++)
+	{
+		Money one(money_settings(), town.population, plain_budget(), &town.places, seed, some);
+		one.end_the_day(town.places, DAY::MONDAY, town.agents);
+		claimed += one.today().benefit_homes[(size_t)benefit::LOW_PAY];
+	}
+	CHECK(claimed > 250 && claimed < 350); //half of 600
+}
+
+TEST("benefits: lost job pay runs for its days, and comes off low pay")
+{
+	street town;
+	town.works_at(4, 1);
+	benefit_settings benefits = benefits_on();
+	benefits.lost_job_days = 3;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1, benefits);
+	uint32_t day = 0;
+	auto next = [&](const flags& away = {})
+	{
+		money.end_the_day(town.places, (DAY)(day++ % 7), town.agents, {}, {}, {}, away);
+		return money.today().benefits_paid[(size_t)benefit::LOST_JOB];
+	};
+	CHECK_EQUAL(next(), 0.0); //in work
+	money.lose_job(4);
+	CHECK_EQUAL(next(just(4)), 0.0); //held, so no claim, and none of the days used up
+	for (int i = 0; i < 3; i++)
+	{
+		CHECK(near(next(), 0.105));
+		CHECK(money.home(4).benefit >= 0.105);
+	}
+	CHECK_EQUAL(next(), 0.0);
+}
+
+TEST("benefits: benefits.csv has a line for each day")
+{
+	street town;
+	town.population.people[3].age = 8;
+	Money money(money_settings(), town.population, plain_budget(), &town.places, 1, benefits_on());
+	money.end_the_day(town.places, DAY::MONDAY, town.agents);
+	std::ostringstream file;
+	write_benefits_headings(file);
+	write_benefits(file, money);
+	const std::string text = file.str();
+	CHECK_EQUAL(text.substr(0, text.find('\n')), "day,low pay,homes with low pay,child,homes with child,lost job,homes with lost job,"
+		"pension top-up,homes with pension top-up,clawed back");
+	std::string line = text.substr(text.find('\n') + 1);
+	CHECK_EQUAL(line.substr(0, 2), "1,");
+	CHECK_EQUAL(std::count(line.begin(), line.end(), ','), 9);
+	CHECK(line.find(",0.03,1,") != std::string::npos); //one child, in one home
+}

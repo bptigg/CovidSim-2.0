@@ -32,6 +32,7 @@ void output::record()
 	{
 		m_money_written = m_money->days_ended();
 		write_money(m_money_file, *m_money);
+		if (m_benefits_file.is_open()) write_benefits(m_benefits_file, *m_money);
 	}
 	if (m_vaccinated.is_open()) { m_vaccinated << m_governance->doses_given() << '\n'; }
 }
@@ -66,6 +67,20 @@ void write_money(std::ostream& file, const Money& money)
 	file << money.days_ended() << ',' << now.average_savings << ',' << now.with_none << ',' << now.homes_disgruntled << ',' << now.homes_desperate
 		<< ',' << now.disgruntled << ',' << now.desperate << ',' << now.pay << ',' << now.furlough << ',' << now.sick_pay << ',' << now.benefit
 		<< ',' << now.not_paid << ',' << now.without_work << ',' << now.jobs_lost << ',' << now.jobs_found << ',' << now.outings_cut << ',' << now.pension << '\n';
+}
+
+void write_benefits_headings(std::ostream& file)
+{
+	file << "day,low pay,homes with low pay,child,homes with child,lost job,homes with lost job,pension top-up,homes with pension top-up,"
+		"clawed back\n";
+}
+
+void write_benefits(std::ostream& file, const Money& money)
+{
+	const money_day& now = money.today();
+	file << money.days_ended();
+	for (size_t i = 0; i < benefit_settings::COUNT; i++) file << ',' << now.benefits_paid[i] << ',' << now.benefit_homes[i];
+	file << ',' << now.clawed_back << '\n';
 }
 
 void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tell)
@@ -181,6 +196,10 @@ void output::add_money(const Money* money)
 	m_money_file.open(m_filepath + "/money.csv");
 	if (!m_money_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
 	write_money_headings(m_money_file);
+	if (!money->benefits()) return;
+	m_benefits_file.open(m_filepath + "/benefits.csv");
+	if (!m_benefits_file) Log::error("COULD NOT CREATE AN OUTPUT FILE", __FILE__, __LINE__);
+	write_benefits_headings(m_benefits_file);
 }
 
 void output::write_transport(const RideRecord& rides, const scenario& town)

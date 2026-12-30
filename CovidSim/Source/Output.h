@@ -21,6 +21,10 @@ void write_approval(std::ostream& file, const Approval& approval);
 void write_money_headings(std::ostream& file);
 void write_money(std::ostream& file, const Money& money);
 
+//And those of benefits.csv, which is written only with benefits on.
+void write_benefits_headings(std::ostream& file);
+void write_benefits(std::ostream& file, const Money& money);
+
 //Everything on the true list, attempts and all, as crime true.csv has it.
 void write_true_crime(std::ostream& file, const Crime& crime, bool anyone_to_tell);
 
@@ -50,7 +54,7 @@ private:
 	std::ofstream m_approval_file;
 	const Approval* m_approval = nullptr;
 	int m_approval_written = -1; //the last day there is a line for
-	std::ofstream m_money_file;
+	std::ofstream m_money_file, m_benefits_file;
 	const Money* m_money = nullptr;
 	uint32_t m_money_written = 0; //how many days there are lines for
 private:
@@ -62,7 +66,8 @@ public:
 	//Writes down what people think of it and how frightened they are, once a day, in approval.csv.
 	void add_approval(const Approval* approval);
 
-	//Writes down the homes' money, added up over the town, once a day, in money.csv. Only with household budgets.
+	//Writes down the homes' money, added up over the town, once a day, in money.csv, and with benefits on what each came to in
+	//benefits.csv. Only with household budgets.
 	void add_money(const Money* money);
 
 	//Writes down who caught it on public transport, and what became of the trips, for a town that has any. Call it at the end.

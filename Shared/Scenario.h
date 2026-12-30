@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ApprovalSettings.h"
+#include "BenefitSettings.h"
 #include "CrimeSettings.h"
 #include "GovernmentSettings.h"
 
@@ -332,6 +333,7 @@ struct scenario
 	approval_settings approval;     // what people think of it; nobody asks, unless a scenario does
 	money_settings money;
 	budget_settings budget;         // each home's savings, pay and bills: not counted, unless a scenario asks
+	benefit_settings benefits;      // money help for homes that fall short: none, unless a scenario asks
 	crime_settings crime;           // none is counted, unless a scenario asks
 
 	// Names of the data files chosen in the editor

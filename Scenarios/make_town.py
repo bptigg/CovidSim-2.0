@@ -56,6 +56,8 @@ SETTINGS = [
     ("money.needs_adult", "0.12"),
     ("money.needs_child", "0.06"),
     ("money.wants_adult", "0.15"),
+    # Benefits at British rates, so that the town is solvent when budgets are on. They too count only then
+    ("benefits.on", "on"),
     ("cars.owned", "0.78"),  # England
     ("meet_ups", "0.3"),
     ("travel.leave_in_time", "on"),
